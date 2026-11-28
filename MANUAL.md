@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.28.2 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.33.1 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -27,6 +27,9 @@ explains every screen. You never need to type commands.
 
 - **In the app:** the **Manual** button (**?** on a phone) at the top of every
   screen opens this manual, with a search box.
+- **Video tutorials (4.30):** a one-minute video for every feature, from
+  **▶ Video tutorials** at the top of the manual in the app, or on the
+  [EaveLuxOS playlist on YouTube](https://www.youtube.com/playlist?list=PLCBJvcrvb6B0).
 - **Version tags:** a small number after a heading, like **4.22**, is the
   version that added it.
 - **Colored boxes:** green **Tip** boxes save you time; red **Important** boxes
@@ -94,6 +97,38 @@ settings.*
 ---
 
 ## What's new
+
+**4.33: colors from a photo**
+- **Lights coming back on at night** (4.33.1): turning them off also tells
+  Trimlight's cloud when it still has them on.
+- **Patterns › Create › From a photo…:** the main colors of a picture as a
+  pattern, read on your device (section 11, *Colors from a photo*).
+
+**4.32: team patterns**
+- **Patterns › Teams:** two ready-made patterns for every team, colors and
+  chase, in the team's own colors (section 10).
+
+**4.31: calendar-driven lights**
+- **Schedule › Calendar:** an event titled "Lights: Eagles colors" in a shared
+  Google, iCloud or Outlook calendar shows that pattern for its hours
+  (section 13, *Calendar*).
+
+**4.30: video tutorials and What's new**
+- **Video tutorials:** a one-minute video for every feature. Open them from
+  the **Manual** (**▶ Video tutorials**) or type "video" in the search box.
+  Each opens on YouTube; **Find a video** narrows the list.
+- **What's new:** after an update, each phone or computer shows a note
+  once: **What's new** lists the changes since it last looked, with
+  **▶ Watch how** for each change that has a video. **Got it** hides it
+  until the next update. A phone or computer opening the app for the first
+  time isn't shown one.
+
+**4.29: invite links**
+- **Lights on late at night after a Quit** (4.29.1): fixed (section 16,
+  *After a restart or a power cut*).
+- **Invite someone** with a link instead of making up their password: they
+  choose their own user name and password. A link works once, for 1 to 7
+  days (section 19, *Accounts*).
 
 **4.28 to 4.22: games on the calendar, control from anywhere, power-cut alerts, community sharing, game-time lights, college game days, animations, Lightning and Snowflake**
 - **Games on the calendar** (4.28): Schedule › Coming up shows your teams'
@@ -181,7 +216,7 @@ screen (they step aside while you type, so they never cover the keyboard).
 | Tab | What's there |
 |---|---|
 | **Home** | What the lights are doing and why, **On** and **Off**, favorites, brightness and speed, tonight and the week ahead, who's home, each controller, and Activity. |
-| **Patterns** | **My patterns** (with folders), **In the Trimlight app**, **Built-in** effects and **Community**. **New pattern** opens the designer; **Studio** builds layered looks and timed shows. |
+| **Patterns** | **My patterns** (with folders), **In the Trimlight app**, **Built-in** effects, **Teams** and **Community**. **New pattern** opens the designer; **Studio** builds layered looks and timed shows. |
 | **Schedule** | **Every night:** rules, night curves and fades. **Special days:** holidays, birthdays and anniversaries, game-time lights and away mode. **Who wins tonight** shows how a night is decided. |
 | **Alerts** | Automations (When · If · Then) and templates, who's home, weather rules and weather looks, severe weather alerts, the security flash, webhooks, Home Assistant, Siri, Alexa and Google. |
 | **Music** | Music shows (the controller's music mode), music from this computer, music zones and mood follow. |
@@ -900,6 +935,18 @@ read from your controller.
   have a pattern with that name, it's added with the controller's name after
   it, for example *Christmas (Front)*.
 
+**Teams** (4.32) has two ready-made patterns for every team in the leagues
+game day follows (NFL, NBA, MLB, NHL, WNBA and college), in the team's own
+colors as ESPN lists them: **colors** stands still and **chase** moves along
+the roofline. Choose the **League** and type part of a **Team** name.
+- **Try** shows one on the lights for 15 minutes.
+- **Add both to my patterns** puts them in My patterns, in the **Teams**
+  folder, to change like any other. A team's *colors* pattern is the one
+  game-time lights use, so a team added in either place isn't added twice.
+- Black is left out (on the lights it's a dark gap, not a color), and white
+  is added to a team with only one color left. The list needs the internet
+  the first time; it's kept for a day.
+
 **Built-in (180)** lists all of Trimlight's built-in effects. Search by color,
 for example "red green", or filter by family (Wave, Snake, Stars, Fire and so
 on).
@@ -1030,6 +1077,24 @@ the same words.
   another, built in, has no limit). If Use AI says the model wasn't found
   (Anthropic retires older models), enter a newer model name under the key
   in **Setup › App › AI pattern ideas**; leave it empty for the default.
+
+### Colors from a photo (4.33)
+
+Under the description box, **From a photo…** takes the main colors of a
+picture: a sunset, a team jersey, your front door, the house in daylight.
+
+1. Choose how many **colors** you want (2 to 8; 4 unless you change it).
+2. Tap **From a photo…** and choose a photo (on a phone you can take one).
+3. The colors appear in order, the most used first, each covering bulbs by
+   how much of the photo it is, and the name comes from the photo's file
+   name. Adjust them, **Try on my lights**, then **Save pattern**.
+
+- The photo is read on your phone or computer and never sent anywhere or
+  kept, not even to the app computer.
+- Black and nearly black are left out (on the lights they're a dark gap),
+  and colors that only differ by light and shadow count as one.
+- The same photo always gives the same colors. A photo the browser can't
+  open (some iPhone HEIC files on a computer) says so: save it as JPEG.
 
 ### Design it yourself
 
@@ -1872,6 +1937,46 @@ The tick box turns a date off without deleting it. Your dates stay on this
 computer: they are never in a shared or exported settings file (an
 encrypted backup keeps them).
 
+### Calendar (4.31)
+
+Put the lights in a shared calendar, so anyone who can add an event (in
+Google Calendar, iCloud or Outlook) can set a look for a party, a team night
+or a visit without opening EaveLuxOS.
+
+1. Make a calendar for the lights (or use your family calendar) and copy its
+   **private address**, the one ending in `.ics`:
+   - **Google Calendar** (on a computer): the calendar's **⋮ › Settings and
+     sharing › Integrate calendar › Secret address in iCal format**.
+   - **iCloud:** in the Calendar app, the calendar's **ⓘ › Public
+     Calendar** on, then **Share Link**. Anyone with that link can see the
+     calendar, so use one just for the lights.
+   - **Outlook.com:** in Outlook's settings (the gear), **Calendar › Shared
+     calendars › Publish a calendar › ICS**.
+2. On **Schedule › Calendar** (Administrators), tick **Use a calendar for
+   the lights**, paste the address and **Save**. It's kept encrypted on the
+   app computer and never shown again; **Remove the address** stops it.
+3. Add an event titled **Lights: Eagles colors** (the word, a colon or a
+   dash, then the name of one of your patterns, in any capitals). It shows
+   that pattern for the event's hours. An **all-day** event shows it from
+   the times under **All-day events** (sunset to 23:00 unless you change
+   them), on each of its days.
+
+- The app computer reads the calendar every 15 minutes (**Read it now** to
+  read it at once) and shows the next two weeks, each event with the pattern
+  it names, or **No pattern named "…"** when there isn't one (check the
+  spelling).
+- Only events titled with your word are read and kept (their titles, dates
+  and times); nothing else in the calendar is stored or shown. You can
+  change the word (**The word titles start with**), for example to House.
+- Repeating events work (every day, week, month or year, with the usual
+  ends and skipped days), and so does one changed or canceled occurrence.
+  Repeats like "the second Sunday" are skipped rather than guessed; add
+  those events one by one. An event's lights last 20 hours at most.
+- Calendar events beat birthdays and holidays; game days still win (see
+  *How overlapping rules are decided*, below). They show in **Coming up**.
+- If the calendar can't be read for a while, the events already read stay,
+  so tonight's lights still come on. The reason shows on the panel.
+
 ### Game-time lights
 
 Your team's colors while they play, instead of the usual pattern: from 15
@@ -2046,7 +2151,8 @@ From highest to lowest:
 4. **Something you turned on or off by hand** (until the next scheduled change).
 5. **A weather rule** (section 14).
 6. **The scheduled rule with the highest priority.** Game days are 250,
-   dated rules 200 and everyday rules 100 unless you change them. If two have
+   calendar events 230 (4.31), birthdays 220, holidays 210, dated rules 200
+   and everyday rules 100 unless you change them. If two have
    the same priority, the one listed first wins. This only decides
    overlapping time: rules at different times of day (morning and evening)
    each run.
@@ -2925,6 +3031,16 @@ the meters and Sound delay work the same; set Sound delay by ear.
   lights are set again, usually within 6 to 10 minutes. Seen on Nov 21,
   2026: unplugged for 77 seconds, the controller came back in its own
   **Timer** mode and later showed its own pattern.
+- **After the controller's own timers ran the lights (4.29.1):** when
+  EaveLuxOS is quit, it hands the lights to the controller's own timers
+  (Timer mode). When it takes them back over the home network, Trimlight's
+  cloud never hears of it and kept Timer mode, and put the controller back
+  into it every few minutes, where its own timers or calendar could turn the
+  lights on late at night. Now, while the cloud still has Timer mode, it's
+  told the switch too (on or off only: never a pattern or a timer); and
+  turning the lights off also tells a cloud that still has them on (4.33.1). If the
+  lights ever come on by themselves, the log says what the cloud and the
+  controller each reported.
 - **Not a change (4.28.2):** Trimlight's cloud hears about a pattern sent over
   the home network late, and describes it its own way. That report is no
   longer taken for a change from outside, so the lights aren't sent again
@@ -3416,6 +3532,25 @@ automatically, AI pattern ideas, version history and Setup and about.
   | **Administrator** | Everything, including accounts, the Trimlight connection, location, controllers, webhooks and the app address. |
   | **Editor** | Create and change patterns, schedules and the house map, turn the lights on and off, run the bulb finder and import patterns ("Add to mine"). |
   | **Viewer** | Look at everything except credentials and tokens. No changes and no light controls. |
+
+  **Invite someone** (4.29): instead of making up a password for someone,
+  send them a link. Choose who it's for (optional, shown to them), what they
+  can do (**Viewer** or **Editor**) and how long the link works (1, 2 or 7
+  days), then **Make invite link**. Send the link by text or email, or let
+  them scan the QR code. They open it, choose their own user name and
+  password, and they're signed in; you never know their password.
+  - A link works **once**. It stops working when it runs out, when you
+    **Cancel** it under **Waiting**, or if the Administrator who made it is
+    removed, disabled or no longer an Administrator.
+  - There's a link for **at home** (your Wi-Fi) and, once **Away from home**
+    is set up (section 19, *Away from home*), one for **anywhere**. The
+    anywhere link works only on a device signed in to your Tailscale
+    network, so invite them to Tailscale too.
+  - The link is shown once. If it gets lost, cancel it and make another.
+  - An **Administrator** is always made by hand, with **Add an account**.
+  - A wrong or used link counts as a failed sign-in (10 in 10 minutes from
+    one address, then a 10-minute wait). The audit log lists who made each
+    link and who joined with one.
 
   **Add an account** with a user name, role and password. **Edit** changes
   the name, role or password, or disables the account; **Delete account**

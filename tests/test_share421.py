@@ -267,7 +267,11 @@ class Browser(ServerBase):
         pg.locator("#dlg .primary").last.click()
         until(lambda: any(a["name"] == "Doorbell (shared)" for a in self.app.store.settings.get("automations", [])), "added")
         # energy in Lights usage
-        pg.wait_for_selector("text=turned off: check it")     # it has gone on to Alerts
+        pg.wait_for_selector("text=turned off: check it")     # it goes on to Alerts
+        # 4.29.1: the toast comes first, then Alerts opens (after the settings
+        # load); going to #app before that sometimes ended on Alerts under load
+        pg.wait_for_function("location.hash === '#alerts'")
+        pg.wait_for_selector("#main >> text=Doorbell (shared)")
         pg.goto(base + "#app")
         pg.reload()
         unfold(pg, "usage")

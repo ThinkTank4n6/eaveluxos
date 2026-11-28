@@ -1196,13 +1196,78 @@ def _personal_rules(pc, effects: dict, order0: int, taken_names=()) -> list:
     return out
 
 
+CALENDAR_PRIORITY = 230    # 4.31: an event you put in the calendar beats birthdays and holidays; game days still win
+
+
+def find_look(look: str, effects: dict):
+    """4.31: the pattern a calendar event names, by its name (any case) or key; None if none."""
+    want = " ".join(str(look or "").split()).lower()
+    if not want:
+        return None
+    for k, e in effects.items():
+        if want in (k.lower(), str(e.label or "").strip().lower()):
+            return k
+    return None
+
+
+def calendar_settings(cc) -> dict:
+    """4.31: the calendar's settings, checked (the address itself is a secret)."""
+    from .calfeed import KEYWORD_RE
+    if cc is None:
+        cc = {}
+    if not isinstance(cc, dict):
+        raise ConfigError("Calendar settings must be an object.")
+    kw = " ".join(str(cc.get("keyword") or "Lights").split())
+    if not KEYWORD_RE.fullmatch(kw):
+        raise ConfigError("The calendar word is 1 to 20 letters, like Lights.")
+    out = {"enabled": bool(cc.get("enabled", False)), "keyword": kw,
+           "allday_on": str(cc.get("allday_on") or "sunset"), "allday_off": str(cc.get("allday_off") or "23:00")}
+    for k in ("allday_on", "allday_off"):
+        try:
+            TimeExpr.parse(out[k])
+        except (ConfigError, ValueError):
+            raise ConfigError(f"All-day events: '{out[k]}' isn't a time like 17:30, sunset or sunset-30.") from None
+    return out
+
+
+def _calendar_rules(cc, events, effects: dict, order0: int, taken_names=()) -> list:
+    """4.31: a rule for each event in the calendar that names one of your
+    patterns, on its date only."""
+    c = calendar_settings(cc)
+    if not c["enabled"]:
+        return []
+    out, used = [], set(taken_names)
+    for e in events or []:
+        key = find_look(e.get("look"), effects)
+        if key is None:
+            continue
+        try:
+            d = date.fromisoformat(e["date"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        label = f"Calendar: {effects[key].label}"
+        n, k = f"{label} ({d.strftime('%b')} {d.day})", 2
+        while n in used:
+            n, k = f"{label} ({d.strftime('%b')} {d.day}, {k})", k + 1
+        used.add(n)
+        on, off = (c["allday_on"], c["allday_off"]) if e.get("allday") else (e.get("start"), e.get("end"))
+        try:
+            r = Rule.from_config(order0 + len(out), {"name": n, "on": on, "off": off, "effect": key, "priority": CALENDAR_PRIORITY}, effects)
+        except ConfigError:
+            continue                    # (an odd event never stops the schedule)
+        r.only_dates, r.holiday = frozenset({d}), label
+        r.calendar = True
+        out.append(r)
+    return out
+
+
 def _fade_check(raw) -> int:
     from .transitions import check
     return check(raw)
 
 
 def build_config(raw: dict, secrets: dict, need_secrets: bool = True, gamedates: dict | None = None,
-                 country_dates: dict | None = None, gamestarts: dict | None = None) -> Config:
+                 country_dates: dict | None = None, gamestarts: dict | None = None, calevents: list | None = None) -> Config:
     """raw: the settings document (same shape as config.toml).
     secrets: client_id, client_secret, ui_password, webhook_token."""
     loc_c = raw.get("location", {})
@@ -1239,6 +1304,7 @@ def build_config(raw: dict, secrets: dict, need_secrets: bool = True, gamedates:
                          loc=loc, gamestarts=gamestarts)
     rules += _holiday_rules(raw.get("holidays"), effects, len(rules), country_dates, [r.name for r in rules])
     rules += _personal_rules(raw.get("dates"), effects, len(rules), [r.name for r in rules])
+    rules += _calendar_rules(raw.get("calendar"), calevents, effects, len(rules), [r.name for r in rules])   # 4.31
     names = [r.name for r in rules]
     if len(names) != len(set(names)):
         raise ConfigError("Two schedule rules have the same name. Give each one its own name.")

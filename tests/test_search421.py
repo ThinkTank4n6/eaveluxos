@@ -33,14 +33,14 @@ class Index(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # 4.18.2: views and panels in the later page scripts count too
-        cls.app = "\n".join((STATIC / f).read_text(encoding="utf-8") for f in ("app.js", "security.js", "triggers.js", "studio.js"))
+        cls.app = "\n".join((STATIC / f).read_text(encoding="utf-8") for f in ("app.js", "security.js", "triggers.js", "studio.js", "tutorials.js"))   # 4.30
         cls.index = (STATIC / "index.html").read_text(encoding="utf-8")
 
     @unittest.skipUnless(shutil.which("node"), "Node.js isn't installed")
     def test_every_entry_points_at_a_real_place(self):
         feats = node("console.log(JSON.stringify(S.FEATURES))")
         self.assertGreater(len(feats), 50)
-        views = set(re.findall(r"^VIEWS\.(\w+) = ", self.app, re.M))
+        views = set(re.findall(r"^\s*VIEWS\.(\w+) = ", self.app, re.M))
         folds = set(re.findall(r"fold\('(\w+)'", self.app))
         for f in feats:
             self.assertIn(f["v"], views, f)

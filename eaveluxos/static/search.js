@@ -24,6 +24,8 @@
     { t: 'Patterns in the Trimlight app', w: 'Patterns', v: 'patterns', x: 'controller', k: 'controller saved trimlight app import each controller front deck library' },
     { t: 'Built-in effects (180)', w: 'Patterns', v: 'patterns', x: 'builtin', k: 'builtin effects chase rainbow twinkle animation' },
     { t: 'Community patterns', w: 'Patterns', v: 'patterns', x: 'community', k: 'shared download others gallery' },
+    { t: 'Colors from a photo', w: 'Patterns › Create', v: 'create', k: 'photo picture image camera colors from jersey door pick extract' },
+    { t: 'Team patterns', w: 'Patterns › Teams', v: 'patterns', x: 'teams', k: 'team teams sports colors ready-made nfl nba mlb nhl college jersey' },
     { t: 'New pattern', w: 'Patterns › Create', v: 'create', k: 'create make design colors paint editor describe ai' },
     { t: 'Combine patterns by zone', w: 'Patterns › Create', v: 'create', k: 'zone zones combine mix different pattern each section garage roof porch' },
     { t: 'Share patterns', w: 'Patterns', v: 'patterns', x: 'mine', k: 'share code send friend export' },
@@ -43,6 +45,7 @@
     { t: 'Game-time lights', w: 'Schedule', v: 'schedule', f: 'game', k: 'game day game-day lights sports team football baseball basketball hockey nfl nba nhl mlb wnba ncaa college eagles score win touchdown' },
     { t: 'Celebrate scores', w: 'Schedule', v: 'schedule', f: 'game', k: 'score goal touchdown flash celebration party live' },
     { t: 'Away mode', w: 'Schedule', v: 'schedule', f: 'away', k: 'vacation away random times travel' },
+    { t: 'Calendar', w: 'Schedule', v: 'schedule', f: 'calendar', k: 'calendar google icloud outlook ical ics event events shared family party' },
     { t: 'Birthdays & anniversaries', w: 'Schedule', v: 'schedule', f: 'dates', k: 'birthday anniversary personal date family wedding every year calendar' },
     { t: 'Studio: layers, gradients and shows', w: 'Patterns', v: 'studio', k: 'studio editor advanced layers gradient keyframes timeline show animation describe words sequence' },
     { t: 'Set up a phone or tablet', w: 'Setup › App', v: 'phone', k: 'iphone ipad android tablet install certificate mkcert home screen qr scan phone setup trust' },
@@ -121,6 +124,7 @@
     { t: 'Version history', w: 'Setup › App', v: 'app', f: 'history', k: 'undo history earlier settings revert' },
     // Manual
     { t: 'Manual', w: 'Help', v: 'manual', k: 'help guide instructions documentation how' },
+    { t: 'Video tutorials', w: 'Help › Manual', v: 'tutorials', k: 'video videos tutorial tutorials youtube watch learn how show me' },
   ];
 
   const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')

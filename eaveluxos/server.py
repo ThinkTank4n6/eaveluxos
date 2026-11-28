@@ -39,12 +39,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from zoneinfo import available_timezones
 
-from . import alerts, automations, autostart, catalog, community, gameday, holidays, keepawake, lanlink, localmode, presence, remote, restore, scores, sharecode, sound, updates, winfirewall
+from . import alerts, automations, autostart, calfeed, catalog, community, gameday, holidays, keepawake, lanlink, localmode, presence, remote, restore, scores, sharecode, sound, updates, winfirewall
 from .api import TrimlightAPI, TrimlightError, port_base
 from .controller import Controller
 from . import safety
 from .safety import SafetyNet
-from .schedule import CELEBRATE_POINTS, ConfigError, Effect, SetupNeeded, add_real, build_config, color_gamma, tz_info, ts
+from .schedule import (CELEBRATE_POINTS, ConfigError, Effect, SetupNeeded, add_real, build_config, calendar_settings, color_gamma,
+                       find_look, tz_info, ts)
 from .store import Conflict, Store, check_password, hash_password, needs_rehash
 
 _DUMMY_HASH = hash_password("timing-equalizer-not-a-password")
@@ -197,7 +198,9 @@ SENSITIVE = {"/api/credentials", "/api/webhook", "/api/port", "/api/autostart", 
              "/api/users", "/api/users/delete", "/api/session_policy",
              "/api/ai/settings",      # a paid key: swapping or removing it needs the password (3.18.2)
              "/api/update/install", "/api/update/rollback", "/api/update/auto",   # 4.15: replacing the program
-             "/api/tokens", "/api/tokens/revoke", "/api/backup/encrypted", "/api/backup/restore"}   # 4.17
+             "/api/tokens", "/api/tokens/revoke", "/api/backup/encrypted", "/api/backup/restore",   # 4.17
+             "/api/invites",   # 4.29: an invite link makes an account
+             "/api/calendar/settings"}   # 4.31: the calendar's private address
 REAUTH_SECONDS = 300
 
 # Roles (3.4). Administrators can do everything. Editors design patterns,
@@ -216,18 +219,20 @@ EDITOR_POSTS = {"/api/community/share", "/api/action", "/api/settings", "/api/ph
                 "/api/textpattern", "/api/mood", "/api/holidays/refresh", "/api/share", "/api/share/open",
                 "/api/musiclink",    # 4.1: a music show from this computer (address, finding and tests: Administrators)
                 "/api/musiczones",   # 4.13: zones that follow the music
-                "/api/health/check"} # 4.15: check the controllers now
+                "/api/health/check", # 4.15: check the controllers now
+                "/api/calendar/refresh"}   # 4.31: read the calendar now
 # Viewers may make a share code: it only reads patterns (3.19.1).
 VIEWER_POSTS = {"/api/share"}
 MOOD_LEVELS = ("calm", "lively", "party")
 MOOD_MINUTES = 3     # a mood pattern ends by itself this long after the last word from the listening page
 AI_PER_MINUTE, AI_PER_DAY = 6, 100   # AI pattern ideas cost money on the owner's key (3.18.2)
 ADMIN_GETS = {"/api/remote", "/api/users", "/api/safety/backup", "/api/backups", "/api/backups/patterns", "/api/alerts", "/api/local",
-              "/api/audit", "/api/tokens"}                       # 4.17
+              "/api/audit", "/api/tokens",                       # 4.17
+              "/api/invites"}                                    # 4.29
 # Household settings only an Administrator may change. "community" is the
 # address the app computer fetches the pattern library from: anyone who could
 # set it could make this computer request any address on the home network.
-HOUSEHOLD_KEYS = ("location", "safety", "weather", "setup_done", "color", "community", "ai", "lan")   # ai: the AI model, which spends the owner's money (3.18.2)
+HOUSEHOLD_KEYS = ("location", "safety", "weather", "setup_done", "color", "community", "ai", "lan", "calendar")   # calendar: 4.31   # ai: the AI model, which spends the owner's money (3.18.2)
 # This home's own, never in an export and never taken from someone's file:
 # away mode reveals when nobody's home, and usage is this home's equipment and
 # electric rate (3.15.1).
@@ -256,11 +261,15 @@ AUDIT_NAMES = {"/api/settings": "Changed settings", "/api/import": "Imported set
                "/api/local/ports": "Changed a controller's ports", "/api/sessions/end_all": "Signed out everywhere",
                "/api/presence": "Marked someone home or away", "/api/weather/looks": "Added the weather looks",
                "/api/studio/play": "Played a Studio show", "/api/studio/save": "Saved a Studio show",
-               "/api/sync": "Started the controllers together", "/api/share/install": "Added from a share code"}
+               "/api/sync": "Started the controllers together", "/api/share/install": "Added from a share code",
+               "/api/invites": "Made an invite link", "/api/invites/cancel": "Canceled an invite link",
+               "/api/invite/accept": "Joined with an invite link",
+               "/api/calendar/settings": "Changed the calendar for the lights", "/api/calendar/refresh": "Read the calendar now"}
 # 4.17: never with an API token, whatever its role: accounts, tokens and the app itself
 TOKEN_NEVER = {"/api/users", "/api/users/delete", "/api/password", "/api/tokens", "/api/tokens/revoke", "/api/quit",
                "/api/update/install", "/api/update/rollback", "/api/backup/encrypted", "/api/backup/restore",
-               "/api/sessions/end_all", "/api/session_policy", "/api/import", "/api/history/restore"}
+               "/api/sessions/end_all", "/api/session_policy", "/api/import", "/api/history/restore",
+               "/api/invites", "/api/invites/cancel"}
 _AUDIT_KEYS = ("action", "effect", "on", "device", "name", "username", "role", "id", "mode", "file", "team", "side",
                "address", "key", "ids", "minutes", "seconds", "version", "person", "state")
 
@@ -458,6 +467,7 @@ class App:
         self.alerts = alerts.Alerts(self.store.dir, probe=self.alert_probe,    # phone alerts (ntfy)
                                     clock=self._alert_clock, note=self._alert_note)
         self.gameday = gameday.GameDays(self.store.dir, on_change=self.rebuild)  # game-day lights
+        self.calendar = calfeed.CalendarFeed(self.store.dir, on_change=self.rebuild)  # calendar-driven lights (4.31)
         self.country = holidays.CountryHolidays(self.store.dir, on_change=self.rebuild)  # public holidays (3.19)
         self._country_checked = {}                                               # code -> last "Check now" (3.19.1)
         self.scores = scores.ScoreWatch(self.on_score, on_game=self.on_game)     # score celebrations (3.16), automations (4.11)
@@ -521,7 +531,7 @@ class App:
             try:
                 cfg = build_config(self.store.settings, self.store.secrets, gamedates=self.gameday.dates(),
                                    gamestarts=self.gameday.starts(),
-                                   country_dates=self.country_dates())
+                                   country_dates=self.country_dates(), calevents=self.calendar.events())
             except SetupNeeded as e:
                 self.problem, self.problem_is_setup = str(e), True
                 return False
@@ -571,6 +581,7 @@ class App:
             self.alerts.start()
             self.gameday.start(self.game_teams, lambda: self.cfg.loc.tz if self.cfg else timezone.utc)
             self.country.start(self.country_code)
+            self.calendar.start(self.calendar_args)                              # 4.31
             self.scores.start(lambda: {**self.cfg.watch, **self.cfg.celebrate} if self.cfg else {}, self.gameday.dates,
                               lambda: self.cfg.loc.now() if self.cfg else datetime.now())
             self.autos.start()
@@ -996,6 +1007,83 @@ class App:
 
     def _team_keys(self) -> set:
         return {gameday.team_key(t["league"], t["team"]) for t in self.game_teams()}
+
+    # ---------------------------------------------------------------- calendar (4.31)
+    def calendar_args(self):
+        """For the calendar's reader: (address, word, time zone, today), or None while off."""
+        try:
+            c = calendar_settings(self.store.settings.get("calendar"))
+        except ConfigError:
+            return None
+        url = self.store.secrets.get("calendar_url")
+        if not (c["enabled"] and url and self.cfg):
+            return None
+        return url, c["keyword"], self.cfg.loc.tz, self.cfg.loc.now().date()
+
+    def calendar_view(self, admin: bool) -> dict:
+        """What Schedule › Calendar shows: the settings, how the last read went,
+        and the events found, each with the pattern it names (or none)."""
+        try:
+            c = calendar_settings(self.store.settings.get("calendar"))
+        except ConfigError:
+            c = calendar_settings(None)
+        effects = {}
+        for k, v in (self.store.settings.get("effects") or {}).items():
+            try:
+                effects[k] = Effect.from_config(k, v)
+            except (ConfigError, ValueError, TypeError):
+                pass
+        today = self.cfg.loc.now().date().isoformat() if self.cfg else ""
+        evs = []
+        for e in self.calendar.events():
+            if e["date"] < today:
+                continue
+            key = find_look(e["look"], effects)
+            evs.append({**e, "pattern": effects[key].label if key else None})
+        url = self.store.secrets.get("calendar_url") or ""
+        return {**c, "has_url": bool(url), "hint": calfeed.hint(url) if admin else "", **self.calendar.status(), "events": evs}
+
+    def calendar_save(self, b: dict) -> dict:
+        """Administrators: the address (a secret: it opens the calendar), the word and the all-day times.
+        Everything is checked before anything is saved."""
+        cur = dict(self.store.settings.get("calendar") or {})
+        new = {**cur, **{k: b[k] for k in ("enabled", "keyword", "allday_on", "allday_off") if k in b}}
+        try:
+            c = calendar_settings(new)
+        except ConfigError as e:
+            raise ApiError(str(e)) from None
+        url_changed = "url" in b
+        url = self.store.secrets.get("calendar_url")
+        if url_changed:
+            url = b.get("url")
+            if url in (None, ""):
+                url = None
+            else:
+                try:
+                    url = calfeed.clean_url(url)
+                except calfeed.CalendarError as e:
+                    raise ApiError(str(e)) from None
+        if c["enabled"] and not url:
+            raise ApiError("Paste the calendar's private address first.")
+        if url_changed:
+            self.store.save_secrets(calendar_url=url)
+            self.calendar.clear()                      # a new address: its own events only
+        s = copy.deepcopy(self.store.settings)
+        s["calendar"] = c
+        self.save_settings(s)
+        if url_changed or c["enabled"]:
+            self.calendar.next_at = 0                  # read it within half a minute
+        if url_changed:
+            self.rebuild()                             # the old address's events are gone
+        return self.calendar_view(True)
+
+    def calendar_refresh(self) -> dict:
+        a = self.calendar_args()
+        if a is None:
+            raise ApiError("Turn the calendar on and paste its address first.")
+        if self.calendar.refresh(*a):
+            self.rebuild()
+        return self.calendar_view(True)
 
     def game_teams(self) -> list[dict]:
         """Teams whose schedules are checked: every team while game-night
@@ -1653,7 +1741,7 @@ class App:
         return {"ok": True, "commands": on}
 
     BACKUP_SECRETS = ("client_id", "client_secret", "webhook_token", "password_hash", "local_login", "ai_key",
-                      "session_idle_hours")
+                      "session_idle_hours", "calendar_url")
 
     def encrypted_backup(self, passphrase, photos: bool = False) -> dict:
         """Administrators (4.17): settings, secrets and accounts (and the house
@@ -3882,6 +3970,10 @@ def make_server(app: App, host: str, port: int):
                 return {"rows": rows}
             if path == "/api/tokens":                 # Administrators (4.17)
                 return app.store.tokens()
+            if path == "/api/invites":                # Administrators (4.29)
+                return app.store.invites()
+            if path == "/api/calendar":               # 4.31: everyone signed in (the address only to Administrators, as a hint)
+                return app.calendar_view(self._is_admin() and not self._user().get("token"))
             if path == "/api/safety":
                 return app.safety_status()
             if path == "/api/history":
@@ -3970,6 +4062,8 @@ def make_server(app: App, host: str, port: int):
                     return self._json(403, {"error": "Missing request header."})
                 if path == "/api/login":
                     return self._login(ip)
+                if path in ("/api/invite/check", "/api/invite/accept"):   # 4.29: before an account exists
+                    return self._invite(path, ip)
                 if path == "/api/logout":
                     tok = self._token()
                     if tok:
@@ -4050,6 +4144,47 @@ def make_server(app: App, host: str, port: int):
             # Also clear the cookie older versions set, so it stops being sent to other ports.
             return self._json(200, {"ok": True, "token": tok},
                               {"Set-Cookie": f"{COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict"})
+
+        def _invite(self, path, ip):
+            """4.29: someone opening an invite link: what it's for, then their
+            own account (they choose the name and password) and a sign-in.
+            Wrong or used links count as failed sign-ins (10 in 10 minutes
+            per address, then a wait)."""
+            if self._too_many(ip):
+                return self._json(429, {"error": "Too many tries. Wait 10 minutes."})
+            b = self._body()
+            tok = b.get("invite")
+            if path == "/api/invite/check":
+                info = app.store.invite_info(tok)
+                if info is None:
+                    self._failed(ip)
+                    return self._json(404, {"error": "This invite link isn't valid any more. Ask for a new one."})
+                return self._json(200, {"ok": True, "role": info["role"], "expires": info["expires"], "note": info["note"]})
+            try:
+                user = app.store.accept_invite(tok, b.get("username"), b.get("password"))
+            except LookupError as e:
+                self._failed(ip)
+                return self._json(404, {"error": f"{e} Ask for a new one."})
+            label = str(b.get("device", self.headers.get("User-Agent", "device")))[:80]
+            tok = app.store.new_session(label, user["id"])
+            self._u = user
+            self._audit(path, {"username": user["username"], "role": user["role"]}, None)
+            return self._json(200, {"ok": True, "token": tok, "user": {"username": user["username"], "role": user["role"]}})
+
+        def invite_links(self, token: str) -> list[dict]:
+            """Where an invite link can be opened: at home (this computer's
+            address on the home network) and, with Tailscale set up (4.27),
+            from anywhere. The invite goes after "#", so it never reaches a log."""
+            port = self.server.server_address[1]
+            links = [{"where": "home", "url": f"{getattr(app, 'scheme', 'http')}://{ip}:{port}/#invite={token}"}
+                     for ip in lan_addresses()[:1]]
+            try:
+                r = remote.look(port)
+            except Exception:
+                r = {}
+            if r.get("name") and r.get("serve"):
+                links.append({"where": "anywhere", "url": f"https://{r['name']}/#invite={token}"})
+            return links
 
         def _post(self, path, b):
             ctrl = app.ctrl
@@ -4312,6 +4447,21 @@ def make_server(app: App, host: str, port: int):
                 return app.encrypted_backup(b.get("passphrase"), bool(b.get("photos")))
             if path == "/api/backup/restore":
                 return app.restore_encrypted(b.get("backup"), b.get("passphrase"), b.get("accounts", True) is not False)
+            if path == "/api/invites":                # Administrators (4.29): an invite link
+                days = b.get("days", 2)
+                if isinstance(days, bool) or not isinstance(days, int):
+                    raise ApiError("Choose how long the link works.")
+                inv = app.store.new_invite(b.get("role"), days, self._user().get("id"), b.get("note") or "")
+                inv["links"] = self.invite_links(inv["token"])
+                return inv
+            if path == "/api/calendar/settings":      # Administrators (4.31)
+                return app.calendar_save(b)
+            if path == "/api/calendar/refresh":       # Editors (4.31)
+                return app.calendar_refresh()
+            if path == "/api/invites/cancel":
+                if not app.store.cancel_invite(str(b.get("id", ""))):
+                    raise ApiError("That invite was used, canceled or has run out already.", 404)
+                return {"ok": True}
             if path == "/api/tokens/revoke":
                 if not app.store.revoke_token(str(b.get("id", ""))):
                     raise ApiError("No such token.", 404)

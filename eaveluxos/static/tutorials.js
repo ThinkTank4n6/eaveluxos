@@ -1,0 +1,147 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Christopher A. Tankelewicz (ThinkTank4n6)
+
+   Video tutorials and What's new (4.30). The one-minute tutorials are a
+   YouTube playlist, in this order (00 to 49); each opens on YouTube in a new
+   tab (nothing is embedded or loaded from YouTube by this page). After an
+   update, each phone or computer is told once what's new since it last
+   looked, with a "Watch how" for each change that has a tutorial.
+   Plain logic first (tested with Node), then the page. Works as a plain
+   <script> (window.Tutorials) and as a Node module (tests). */
+(function (root) {
+  'use strict';
+
+  // The playlist, in order: change this if the videos move.
+  const PLAYLIST = 'PLCBJvcrvb6B0';
+  const LIST = [
+    'Set up EaveLuxOS', 'Home', 'Patterns', 'Lightning and Snowflake', 'Describe a pattern in words',
+    'Design a pattern', 'Paint single bulbs', 'Patterns by zone', 'Studio', 'Your house photo and roofline',
+    'Find a bulb, landmarks and zones', 'Calibrate with the camera', 'House view and scenes', 'Schedule rules', 'Night curve',
+    'A morning schedule', 'Import timers from the Trimlight app', 'Away mode', 'Holidays', 'Birthdays and anniversaries',
+    'Game-time lights', 'Celebrate scores', 'Fades between patterns', 'Coming up and Who wins tonight', 'Pause or run the schedule',
+    'Automations', "Who's home", 'Templates and motion lights', 'Weather rules', 'The weather on the lights',
+    'Severe weather alerts', 'Security flash', 'Phone alerts', 'Webhooks and Home Assistant', 'Siri, Alexa and Google',
+    'Music shows', 'Music from this computer', 'Mood follow', 'Backup timer', 'Lights, controller and health',
+    'Local mode', 'Pattern backups', 'Color correction', 'Location and time', 'Accounts and access',
+    'Phones and tablets', 'Away from home with Tailscale', 'Share a pattern', 'Share to the community library', 'Updates, backups and starting up',
+  ];
+  // Where in the app each one is (the tab it shows), for the list's headings.
+  const GROUPS = [[0, 'Getting started'], [2, 'Patterns'], [9, 'House'], [13, 'Schedule'], [25, 'Alerts'], [35, 'Music'],
+    [38, 'Setup'], [47, 'Sharing'], [49, 'Updates']];
+
+  // What's new, newest first. tut: the tutorial that shows it (or null).
+  const NEWS = [
+    { v: '4.33.1', items: [['Lights no longer come back on at night after EaveLuxOS was quit (the cloud is told when they go off)', null]] },
+    { v: '4.33.0', items: [['Patterns \u203a Create \u203a From a photo: the main colors of a picture as a pattern', 5]] },
+    { v: '4.32.0', items: [['Patterns \u203a Teams: two ready-made patterns for every team, in its own colors', 20]] },
+    { v: '4.31.0', items: [['Calendar: an event titled \u201cLights: Eagles colors\u201d in a shared Google, iCloud or Outlook calendar shows that pattern', null]] },
+    { v: '4.30.0', items: [['Video tutorials: a one-minute video for every feature, from the Manual or the search box', null],
+      ['After an update, this note says what’s new, with a video for each change', null]] },
+    { v: '4.29.1', items: [['The lights no longer come on late at night after EaveLuxOS was quit', null]] },
+    { v: '4.29.0', items: [['Invite someone with a link: they choose their own user name and password', 44]] },
+    { v: '4.28.2', items: [['No more needless re-sends about 7 minutes after every change', null]] },
+    { v: '4.28.0', items: [['Your teams’ games on Schedule › Coming up', 23],
+      ['Game time by default: team colors from 15 minutes before a game to 15 minutes after', 20]] },
+    { v: '4.27.0', items: [['Control your lights from anywhere with Tailscale, set up step by step', 46],
+      ['A phone alert when EaveLuxOS was off (a power cut or restart), and Sent lately', 32]] },
+    { v: '4.26.0', items: [['Share a pattern to the community library with one button', 48]] },
+    { v: '4.25.0', items: [['Game-time lights: team colors only while the game is on', 20]] },
+    { v: '4.24.0', items: [['College sports and the WNBA on game day', 20]] },
+    { v: '4.23.0', items: [['All 23 Trimlight animations', 5]] },
+    { v: '4.22.0', items: [['Lightning and Snowflake on patterns saved on your controller', 3]] },
+  ];
+
+  const parse = v => String(v || '').split('.').map(n => parseInt(n, 10) || 0);
+  function cmp(a, b) {                       // -1, 0, 1, comparing versions like 4.29.1
+    const x = parse(a), y = parse(b);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      const d = (x[i] || 0) - (y[i] || 0);
+      if (d) return d < 0 ? -1 : 1;
+    }
+    return 0;
+  }
+  const url = n => `https://www.youtube.com/watch?list=${encodeURIComponent(PLAYLIST)}&index=${n + 1}`;
+  const playlistUrl = () => `https://www.youtube.com/playlist?list=${encodeURIComponent(PLAYLIST)}`;
+
+  /* The changes after `seen` up to and including `now`, newest first: what a
+     device that last looked at `seen` hasn't been told. Nothing for a device
+     that never looked (it's new, not updated) or that looked at a newer one. */
+  function since(seen, now, news = NEWS) {
+    if (!seen || cmp(seen, now) >= 0) return [];
+    return news.filter(n => cmp(n.v, seen) > 0 && cmp(n.v, now) <= 0);
+  }
+
+  /* The tutorials whose title or group matches the words typed (all of them). */
+  function find(q) {
+    const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    return LIST.map((t, n) => ({ n, t, g: groupOf(n) })).filter(x => words.every(w => (x.t + ' ' + x.g).toLowerCase().includes(w)));
+  }
+  function groupOf(n) {
+    let g = GROUPS[0][1];
+    for (const [at, name] of GROUPS) if (n >= at) g = name;
+    return g;
+  }
+
+  const api = { PLAYLIST, LIST, GROUPS, NEWS, cmp, url, playlistUrl, since, find, groupOf };
+  if (typeof module === 'object' && module.exports) { module.exports = api; return; }
+  root.Tutorials = api;
+
+  /* ---------------------------------------------------------------- the page */
+  const KEY = 'elx.seen';
+  const num = n => String(n).padStart(2, '0');
+  const watch = (n, label = 'Watch') => `<a class="btn small ghost" style="white-space:nowrap" href="${esc(url(n))}" target="_blank" rel="noopener noreferrer" title="Opens on YouTube">▶ ${label}</a>`;
+
+  /* Setup's Manual button and the search box lead here (#tutorials). */
+  VIEWS.tutorials = async () => {
+    const m = $('#main');
+    m.innerHTML = `<div class="view">
+      <div class="panel-head"><h2>Video tutorials</h2><span class="row"><input type="search" id="tq" placeholder="Find a video" aria-label="Find a video" style="max-width:260px">
+        <a class="btn small ghost" href="${esc(playlistUrl())}" target="_blank" rel="noopener noreferrer">All on YouTube</a><button class="small ghost" data-man>Manual</button></span></div>
+      <p class="note">One minute each, for every feature. They open on YouTube.</p>
+      <div id="tlist"></div><p class="note" id="tnone" hidden>No video matches that. Try fewer words, or the Manual.</p></div>`;
+    const draw = q => {
+      const hits = find(q);
+      let g = null, out = '';
+      for (const x of hits) {
+        if (x.g !== g) { if (g !== null) out += '</div></div>'; g = x.g; out += `<div class="panel stack"><h3 style="margin:0">${esc(g)}</h3><div class="list">`; }
+        out += `<div class="item"><div class="grow"><div class="name"><span class="muted">${num(x.n)}</span> ${esc(x.t)}</div></div>${watch(x.n)}</div>`;
+      }
+      if (g !== null) out += '</div></div>';
+      $('#tlist').innerHTML = out;
+      $('#tnone').hidden = hits.length > 0;
+    };
+    draw('');
+    m.oninput = e => { if (e.target.id === 'tq') draw(e.target.value); };
+    m.onclick = e => { if (e.target.closest('[data-man]')) go('manual'); };
+  };
+
+  /* After an update: once per device. A new device starts from here, quietly. */
+  function seen() { try { return localStorage.getItem(KEY); } catch { return null; } }
+  function remember(v) { try { localStorage.setItem(KEY, v); } catch { /* private window */ } }
+  function whatsNew(now) {
+    const bar = $('#newbar');
+    if (!bar || !now) return;
+    const last = seen();
+    if (!last) { remember(now); bar.hidden = true; return; }
+    const news = since(last, now);
+    if (!news.length) { if (cmp(last, now) !== 0) remember(now); bar.hidden = true; return; }
+    bar.innerHTML = `<span class="grow"><b>EaveLuxOS ${esc(now)} is installed.</b> See what’s new since ${esc(last)}.</span>
+      <button class="small primary" data-newshow>What’s new</button><button class="small ghost" data-newok>Got it</button>`;
+    bar.hidden = false;
+    bar.onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.newok !== undefined) { remember(now); bar.hidden = true; }
+      if (b.dataset.newshow !== undefined) {
+        dialog(`<h2>What’s new</h2>${news.map(n => `<h3 style="margin:.6em 0 .2em">${esc(n.v)}</h3><div class="list">${n.items.map(([text, tut]) =>
+          `<div class="item"><div class="grow">${esc(text)}</div>${tut === null || tut === undefined ? '' : watch(tut, 'Watch how')}</div>`).join('')}</div>`).join('')}
+          <p class="note">Every change is in the Manual (What’s new) and in CHANGELOG.md.</p>`,
+        () => { remember(now); bar.hidden = true; },
+        { ok: 'Got it', extraFoot: '<button type="button" class="ghost" data-alltut>All video tutorials</button>' });
+        const d = $('#dlg');
+        const all = $('[data-alltut]', d);
+        if (all) all.onclick = () => { d.close(); remember(now); bar.hidden = true; go('tutorials'); };
+      }
+    };
+  }
+  root.Tutorials.whatsNew = whatsNew;
+})(typeof window !== 'undefined' ? window : globalThis);

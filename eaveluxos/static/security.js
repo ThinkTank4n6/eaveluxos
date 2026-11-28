@@ -47,6 +47,50 @@ async function tokenPanel(box) {
   };
 }
 
+/* ---------------------------------------------------------------- invite links (4.29) */
+const INV_ROLE = { viewer: 'Viewer (look only)', editor: 'Editor (control the lights and change designs)' };
+async function invitePanel(box, made) {
+  const list = await api('invites').catch(e => { box.innerHTML = `<p class="callout warn small">${esc(e.message)}</p>`; return null; });
+  if (!list) return;
+  const where = { home: 'At home, on your Wi-Fi', anywhere: 'Anywhere, with Tailscale', here: 'The address you use now' };
+  // Review #2 (4.29): no home-network address found: the address this page is on
+  if (made && !made.links.length) made.links = [{ where: 'here', url: `${location.origin}${location.pathname}#invite=${made.token}` }];
+  let qr = '';
+  if (made && made.links.length) { try { qr = QR.svg(made.links[0].url, 'M', 4); } catch { qr = ''; } }
+  box.innerHTML = `<p class="note">Send someone a link instead of making up a password for them. They open it, choose their own user name and password, and they're in. A link works <b>once</b>, runs out after the time you choose, and stops working if you cancel it. An Administrator is always made by hand, below.</p>
+    ${made ? `<div class="callout ok stack small"><b>Send this link${made.note ? ' to ' + esc(made.note) : ''}</b> (by text or email). It isn’t shown again; if it gets lost, cancel it and make another.
+      ${made.links.map(l => `<div><div class="small muted">${esc(where[l.where] || l.where)}</div>
+        <div class="row" style="align-items:center"><code class="grow" style="word-break:break-all">${esc(l.url)}</code><button class="small ghost" data-invcopy="${esc(l.url)}">Copy</button></div></div>`).join('')}
+      ${made.links.some(l => l.where === 'anywhere') ? '<span class="note">The Anywhere link works only on a phone or computer signed in to your Tailscale network: invite them there too (Tailscale’s admin page, Share or Invite users).</span>'
+        : '<span class="note">The link works on your home Wi-Fi. To use it from anywhere, set up Away from home (Tailscale) first.</span>'}
+      ${qr ? `<div class="qrbox" style="max-width:200px;background:#fff;padding:8px;border-radius:8px">${qr}</div><span class="note">Or they scan this with their phone’s camera.</span>` : ''}
+      <span class="note">Their phone may warn about the connection the first time, as it did for yours: the Manual, section 8, <i>Phones and tablets</i>, shows what to do.</span></div>` : ''}
+    <label class="field">Who it’s for (optional, shown to them)<input type="text" id="invnote" maxlength="60" placeholder="e.g. Mom"></label>
+    <label class="field">What they can do<select id="invrole"><option value="viewer">${INV_ROLE.viewer}</option><option value="editor">${INV_ROLE.editor}</option></select></label>
+    <label class="field">The link works for<select id="invdays"><option value="1">1 day</option><option value="2" selected>2 days</option><option value="7">7 days</option></select></label>
+    <div><button data-invmake>Make invite link</button></div>
+    ${list.length ? `<h3 style="margin:.4em 0 0">Waiting</h3><div class="list">${list.map(i => `<div class="item"><div class="grow"><div class="name">${esc(i.note || 'Invite')} · ${esc(INV_ROLE[i.role] || i.role)}</div>
+      <div class="sub">made ${esc(secWhen(i.created))}${i.by ? ' by ' + esc(i.by) : ''} · works until ${esc(secWhen(i.expires))}</div></div>
+      <button class="small ghost danger" data-invcancel="${esc(i.id)}">Cancel</button></div>`).join('')}</div>` : ''}`;
+  box.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.invmake !== undefined) {
+      return busy(b, () => api('invites', { body: { role: $('#invrole', box).value, days: +$('#invdays', box).value, note: $('#invnote', box).value.trim() } }))
+        .then(r => invitePanel(box, r)).catch(() => {});
+    }
+    if (b.dataset.invcopy) {
+      const url = b.dataset.invcopy;
+      try { await navigator.clipboard.writeText(url); toast('Copied'); }
+      catch { const c = b.previousElementSibling; const r = document.createRange(); r.selectNodeContents(c); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('Selected. Copy it with Ctrl+C (⌘C on a Mac).'); }
+      return;
+    }
+    if (b.dataset.invcancel) {
+      if (!await confirmBox('Cancel this invite?', 'The link stops working at once.', 'Cancel invite', true)) return;
+      return busy(b, () => api('invites/cancel', { body: { id: b.dataset.invcancel } })).then(() => { toast('Invite canceled'); invitePanel(box); }).catch(() => {});
+    }
+  };
+}
+
 /* ---------------------------------------------------------------- audit log */
 async function auditPanel(box, q = '') {
   const r = await api('audit?limit=300' + (q ? '&q=' + encodeURIComponent(q) : '')).catch(e => { box.innerHTML = `<p class="callout warn small">${esc(e.message)}</p>`; return null; });

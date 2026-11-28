@@ -106,6 +106,7 @@ const SUMS = {
     const i = st.days.findIndex((d, k) => k > 0 && d.on);
     return i < 0 ? 'Nothing in the coming week' : `${i === 1 ? 'Tomorrow' : st.days[i].dow + ' ' + st.days[i].label} ${st.days[i].on} – ${st.days[i].off}: ${st.days[i].effect || ''}`;
   },
+  calendar: () => { const c = S.settings.calendar || {}; return onOff(c.enabled, `events titled “${c.keyword || 'Lights'}: …”`); },
   holidays: () => { const h = S.settings.holidays || {}; const n = (h.list || []).length, nx = S.status?.coming?.holiday;
     return onOff(h.enabled && (n || h.country), [S.status?.holiday && !S.status.holiday.around ? `today: ${S.status.holiday.name}` : nx ? `next: ${nx.name}, ${shortDay(nx.date)}` : '',
       n ? plural(n, 'holiday') : '', h.country ? `public holidays (${h.country.code})` : ''].filter(Boolean).join(' · ')); },
@@ -436,6 +437,7 @@ async function boot() {
   const s = S.session;
   if (s.version) $('#legalver').textContent = `EaveLuxOS ${s.version}`;
   if (s.start) { try { localStorage.setItem('elx.start', JSON.stringify(s.start)); } catch (e) { /* private window */ } }
+  if (inviteInLink()) return inviteGate(inviteInLink());   // 4.29: someone opening an invite link
   if (!s.authed) return gate();
   $('#top').hidden = false;
   const u = s.user || { role: 'admin', local: true };
@@ -451,6 +453,7 @@ async function boot() {
   // only after Home or Music has loaded it; kept fresh while the tab is open.
   refreshStatus().catch(() => {});
   updateBar().catch(() => {});
+  if (window.Tutorials) Tutorials.whatsNew(s.version);   // 4.30: once per device after an update
   clearInterval(boot._pill);
   boot._pill = setInterval(() => { if (!document.hidden) refreshStatus().catch(() => {}); }, 60000);
   go((location.hash || '#home').slice(1), undefined, true);
@@ -659,6 +662,60 @@ function gate() {
   $('#gbtn').onclick = submit;
   $('#gpw').addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
   ($('#guser') || $('#gpw')).focus();
+}
+
+/* 4.29: an invite link (Setup › Accounts & access › Invite someone) opens
+   here: the invite is after "#", so it never reaches a server log. The person
+   chooses their own user name and password, and is signed in. */
+const INVITE_ROLE = { viewer: 'a <b>Viewer</b>: you can see what the lights do and the schedule, but not change them',
+  editor: 'an <b>Editor</b>: you can turn the lights on and off, pick patterns and change designs and schedules' };
+function inviteInLink() {
+  const m = /^#invite=(elxi_[A-Za-z0-9_-]{16,80})$/.exec(location.hash || '');
+  return m ? m[1] : null;
+}
+function inviteDone() { history.replaceState(null, '', location.pathname + location.search); }
+async function inviteGate(inv) {
+  $('#top').hidden = true;
+  $('#viewonly').hidden = true;
+  const m = $('#main');
+  const shell = body => `<div class="gate"><div class="panel stack"><h1 style="font-size:1.6rem">EaveLuxOS</h1>${body}</div></div>`;
+  m.innerHTML = shell('<p class="muted">Checking your invite…</p>');
+  let info;
+  try { info = await api('invite/check', { body: { invite: inv } }); } catch (e) {
+    m.innerHTML = shell(`<p class="callout warn">${esc(e.message)}</p>
+      <p class="note">Invite links work once, for a day or two. The person who sent it can make a new one under Setup › Accounts & access.</p>
+      <div><button data-invskip>Go to sign-in</button></div>`);
+    $('[data-invskip]', m).onclick = () => { inviteDone(); boot(); };
+    return;
+  }
+  const u = S.session.user;
+  const already = S.session.authed && u && !u.local ? `<p class="note">This device is signed in as <b>${esc(u.username)}</b>. Creating this account signs it in as the new one instead.</p>` : '';
+  m.innerHTML = shell(`<h2>You're invited${info.note ? `, ${esc(info.note)}` : ''}</h2>
+    <p>You'll be ${INVITE_ROLE[info.role] || esc(info.role)}. Choose a user name and a password to make your account.</p>
+    ${already}
+    <label class="field">User name<input type="text" id="iuser" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. sam"></label>
+    <label class="field">Password<input type="password" id="ipw" autocomplete="new-password" placeholder="At least 8 characters"></label>
+    <label class="field">Password again<input type="password" id="ipw2" autocomplete="new-password"></label>
+    <div class="row"><button class="primary" id="ibtn">Create my account</button><button class="ghost" data-invskip>Not now</button></div>
+    <p class="note small">This link works once and runs out ${esc(new Date(info.expires * 1000).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.</p>
+    ${location.protocol === 'http:' ? `<p class="note small">This connection isn't encrypted, so others on your network could see the password.</p>` : ''}`);
+  $('[data-invskip]', m).onclick = () => { inviteDone(); boot(); };
+  const submit = () => {
+    const name = $('#iuser').value.trim().toLowerCase(), pw = $('#ipw').value;
+    if (!/^[a-z0-9_.-]{1,64}$/.test(name)) return toast('Use lowercase letters, numbers, dots, underscores or hyphens for the user name.', true);
+    if (pw.length < 8) return toast('Passwords need at least 8 characters.', true);
+    if (pw !== $('#ipw2').value) return toast("The two passwords aren't the same.", true);
+    busy($('#ibtn'), async () => {
+      const r = await api('invite/accept', { body: { invite: inv, username: name, password: pw, device: navigator.userAgent } });
+      token.set(r.token);
+      inviteDone();
+      toast(`Welcome, ${r.user.username}!`);
+      await boot();
+    }).catch(() => {});
+  };
+  $('#ibtn').onclick = submit;
+  $('#ipw2').addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+  $('#iuser').focus();
 }
 
 const WIZ = ['Welcome', 'Trimlight account', 'Controllers', 'Location', 'Phone access', 'Done'];
@@ -1131,7 +1188,7 @@ VIEWS.patterns = async (tab) => {
   S.ptab = tab || S.ptab || 'mine';
   const m = $('#main');
   const head = `<div class="panel-head"><h2>Patterns</h2><div class="seg" role="group" aria-label="Pattern source">
-    ${[['mine', 'My patterns'], ['controller', 'In the Trimlight app'], ['builtin', 'Built-in (180)'], ['community', 'Community']].map(([k, l]) => `<button data-ptab="${k}" aria-pressed="${S.ptab === k}">${l}</button>`).join('')}</div>
+    ${[['mine', 'My patterns'], ['controller', 'In the Trimlight app'], ['builtin', 'Built-in (180)'], ['teams', 'Teams'], ['community', 'Community']].map(([k, l]) => `<button data-ptab="${k}" aria-pressed="${S.ptab === k}">${l}</button>`).join('')}</div>
     <div class="row" style="gap:6px"><button class="ghost" data-studio>Studio</button><button class="primary" data-new>New pattern</button></div></div>`;
   m.innerHTML = `<div class="view">${head}<div id="pbody"><p class="muted">Loading…</p></div></div>`;
   const body = $('#pbody');
@@ -1170,6 +1227,47 @@ VIEWS.patterns = async (tab) => {
       if (!fx || !document.body.contains(body)) return;
       $$('[data-fxk]', body).forEach(s => { const k = fx.mine[s.dataset.fxk]; if (k) s.outerHTML = fxBadge(k, fx.plays ? '' : ' (when shown over your home network: Setup \u203a Local mode)'); });
     });
+  } else if (S.ptab === 'teams') {
+    // 4.32: two ready-made patterns for every team game day follows, in the
+    // team's own colors (ESPN's list, kept a day): standing still and chasing.
+    let gd;
+    try { gd = await api('gameday'); } catch (e) { body.innerHTML = `<p class="callout warn">${esc(e.message)}</p>`; return; }
+    const lg = gd.leagues[S.tlg] ? S.tlg : 'nfl', ro = role() === 'viewer';
+    body.innerHTML = `<div class="panel stack"><div class="row">
+        <label class="field" style="max-width:300px">League<select id="tlg">${Object.entries(gd.leagues).map(([k, n]) => `<option value="${esc(k)}" ${k === lg ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+        <label class="field grow" style="max-width:340px">Team<input type="search" id="tmq" placeholder="e.g. Eagles" value="${esc(S.tmq || '')}"></label></div>
+      <div class="cards" id="tmlist"><p class="muted small">Loading the teams…</p></div>
+      <p class="note">Each team’s own colors (as ESPN lists them; black is left out, since it’s a dark gap on the lights): <b>colors</b> stands still, <b>chase</b> moves along the roofline. Adding one puts it in your patterns, in the Teams folder, to change like any other. Game-time lights use the same <i>colors</i> pattern.</p></div>`;
+    $('#tlg', body).onchange = e => { S.tlg = e.target.value; VIEWS.patterns('teams'); };
+    let teams = [];
+    const draw = () => {
+      const q = ($('#tmq', body).value || '').toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = teams.filter(t => q.every(w => `${t.name} ${t.abbr}`.toLowerCase().includes(w)));
+      const box = $('#tmlist', body); if (!box) return;
+      box.innerHTML = hits.slice(0, 60).map(t => {
+        const ls = Teams.looks(lg, t), have = ls.every(l => (S.settings.effects || {})[l.key]);
+        return `<div class="card"><div class="title"><b>${esc(t.name)}</b></div>
+          ${ls.map((l, i) => `<div class="row" style="align-items:center;gap:8px"><span class="small" style="min-width:3.5em">${i ? 'chase' : 'colors'}</span><span class="grow">${strand(l.def.colors, l.def.counts)}</span>
+            ${ro ? '' : `<button class="small ghost" data-tmtry="${esc(t.team)}" data-tmi="${i}">Try</button>`}</div>`).join('')}
+          <div class="actions">${ro ? '' : have ? '<span class="small muted">✓ In your patterns</span>' : `<button class="small" data-tmadd="${esc(t.team)}">Add both to my patterns</button>`}</div></div>`;
+      }).join('') + (hits.length > 60 ? `<p class="note">${hits.length - 60} more: type a name to find one.</p>` : '') || '<p class="muted">No team matches.</p>';
+    };
+    $('#tmq', body).oninput = e => { S.tmq = e.target.value; draw(); };
+    body.onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const t = teams.find(x => x.team === (b.dataset.tmtry || b.dataset.tmadd)); if (!t) return;
+      const ls = Teams.looks(lg, t);
+      if (b.dataset.tmtry) return tryDef(ls[+b.dataset.tmi].def, b);
+      const n = clone(S.settings);
+      for (const l of ls) if (!n.effects[l.key]) n.effects[l.key] = l.def;
+      busy(b, () => saveSettings(n, `Added ${t.name} colors and chase`)).then(draw).catch(() => {});
+    };
+    try {
+      const r = await api('gameday/teams?league=' + encodeURIComponent(lg));
+      teams = r.teams || [];
+      if (r.error && !teams.length) { $('#tmlist', body).innerHTML = `<p class="callout warn">${esc(r.error)}</p>`; return; }
+    } catch (e) { $('#tmlist', body).innerHTML = `<p class="callout warn">${esc(e.message)}</p>`; return; }
+    if (S.view === 'patterns' && S.ptab === 'teams') draw();
   } else if (S.ptab === 'community') {
     // Reviewed patterns shared by other owners (community.py). Fetched only now.
     let lib;
@@ -1367,6 +1465,10 @@ VIEWS.create = async (opts = {}) => {
               <button class="small primary" data-tmake>Make it</button>${D.desc ? '<button class="small ghost" data-tagain>Try another</button>' : ''}</div>
             <div class="row small">${S.aiOn ? `<label class="check"><input type="checkbox" id="tai" ${D.useAi ? 'checked' : ''}> Use AI (Claude, with your API key)</label>` : '<span class="muted">Built in, free and on this computer. For AI ideas, add an Anthropic API key in Setup › App › AI pattern ideas.</span>'}
               ${D.why ? `<span class="muted">${esc(D.why)}</span>` : ''}</div>
+            <div class="row small" style="align-items:center">
+              <label class="btn small ghost" tabindex="0">From a photo…<input type="file" id="tphoto" accept="image/*" hidden></label>
+              <label class="row" style="gap:6px">colors<select id="tphotok" style="width:auto">${[2, 3, 4, 5, 6, 7, 8].map(k => `<option value="${k}" ${k === (D.photoK || 4) ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+              <span class="muted">The main colors of a sunset, a jersey or your front door. The photo stays on this device.</span></div>
           </div>
           <div class="panel stack">
             <label class="field">Name<input type="text" id="dname" maxlength="40" placeholder="e.g. Candy cane" value="${esc(D.label)}"></label>
@@ -1500,7 +1602,11 @@ VIEWS.create = async (opts = {}) => {
       render();
     }).catch(() => {});
   };
-  m.onchange = e => { painterChange(D, e.target); };
+  m.onchange = e => {
+    if (e.target.id === 'tphotok') { D.photoK = +e.target.value; return; }
+    if (e.target.id === 'tphoto') return fromPhoto(D, e.target, render);       // 4.33
+    painterChange(D, e.target);
+  };
   render();
 };
 
@@ -2433,6 +2539,7 @@ VIEWS.schedule = async () => {
     <div class="stack">
       ${fold('holidays', 'Holidays', '<div class="panel stack" id="holbox"><p class="muted small">Loading…</p></div>')}
       ${fold('dates', 'Birthdays & anniversaries', '<div class="panel stack" id="datebox"><p class="muted small">Loading…</p></div>')}
+      ${fold('calendar', 'Calendar', '<div class="panel stack" id="calbox"><p class="muted small">Loading…</p></div>')}
       ${fold('game', 'Game-time lights', '<div class="panel stack" id="gamebox"><p class="muted small">Loading…</p></div>')}
       ${fold('away', 'Away mode', '<div class="panel stack" id="awaybox"><p class="muted small">Loading…</p></div>')}
     </div></div>`;
@@ -2440,6 +2547,7 @@ VIEWS.schedule = async () => {
   whenOpen('game', () => gamePanel($('#gamebox')));
   whenOpen('holidays', () => holidayPanel($('#holbox')));
   whenOpen('dates', () => datesPanel($('#datebox')));
+  whenOpen('calendar', () => calendarPanel($('#calbox')));      // 4.31
   schedNowPanel($('#schednow'), S.status);
   api('status').then(st => { S.status = st; foldSums(); if (S.view === 'schedule') schedNowPanel($('#schednow'), st); }).catch(() => {});
   api('rulecheck').then(rc => { for (const [name, info] of Object.entries(rc)) {
@@ -3936,6 +4044,7 @@ VIEWS.settings = async (sec) => {
         ${admin ? `<div class="panel stack"><h2>Accounts</h2>
           <p class="note"><b>Administrators</b> can do everything. <b>Editors</b> design patterns, schedules and the house map and control the lights, but can't change accounts, the Trimlight connection, location or other household settings. <b>Viewers</b> can only look. At least one active Administrator always remains.</p>
           <div class="list" id="users"><p class="muted small">Loading…</p></div>
+          <details data-fold-invite><summary>Invite someone</summary><div class="stack" id="invbox" style="margin-top:10px"></div></details>
           <details><summary>Add an account</summary><div class="stack" style="margin-top:10px">
             <label class="field">User name<input type="text" id="nuname" maxlength="64" autocapitalize="none" spellcheck="false" placeholder="e.g. sam"></label>
             <label class="field">Role<select id="nurole"><option value="viewer">Viewer</option><option value="editor">Editor</option><option value="admin">Administrator</option></select></label>
@@ -4045,6 +4154,7 @@ VIEWS.settings = async (sec) => {
   // 4.17: local-first and security (security.js)
   if ($('#remotebox')) remotePanel($('#remotebox'), a);
   if (admin && $('#tokbox')) whenOpen('tokens', () => tokenPanel($('#tokbox')));
+  if (admin && $('#invbox')) invitePanel($('#invbox'));      // 4.29
   if (admin && $('#audbox')) whenOpen('audit', () => auditPanel($('#audbox')));
   if (admin && $('#vaultbox')) vaultPanel($('#vaultbox'));
   if ($('#usagebox')) whenOpen('usage', () => usagePanel($('#usagebox')));
@@ -4136,7 +4246,7 @@ VIEWS.manual = async () => {
   if (!r.ok) { m.innerHTML = `<div class="view"><h2>Manual</h2><p class="callout warn">The manual isn't included in this copy of the app. It's MANUAL.md in the app's download.</p></div>`; return; }
   m.innerHTML = `<div class="view manual">
     <div class="panel-head"><h2>Manual</h2><span class="row"><input type="search" id="mq" placeholder="Find in the manual" aria-label="Find in the manual" style="max-width:260px">
-      <a class="btn small ghost" href="docs/MANUAL.md" target="_blank" rel="noopener">Plain text</a></span></div>
+      <button class="small ghost" data-tutorials>▶ Video tutorials</button><a class="btn small ghost" href="docs/MANUAL.md" target="_blank" rel="noopener">Plain text</a></span></div>
     <p class="note" id="mnone" hidden>No section mentions that.</p>
     <article class="panel md" id="mdoc">${window.Markdown.render(await r.text())}</article></div>`;
   // Group the document into sections (one per h2) for "Find in the manual".
@@ -4158,6 +4268,7 @@ VIEWS.manual = async () => {
   };
   // Links to sections scroll within the manual instead of changing the app's address.
   m.onclick = e => {
+    if (e.target.closest('[data-tutorials]')) return go('tutorials');      // 4.30
     const a = e.target.closest('a[href^="#"]'); if (!a) return;
     e.preventDefault();
     const q = $('#mq'); if (q.value) { q.value = ''; m.oninput({ target: q }); }
@@ -4432,7 +4543,7 @@ function quickEdit() {
 }
 
 /* ---------------------------------------------------------------- start */
-window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (S.session?.authed && v !== S.view && (VIEWS[v] || v in VIEW_ALIAS)) go(v, undefined, true); });
+window.addEventListener('hashchange', () => { if (inviteInLink()) return boot(); const v = location.hash.slice(1); if (S.session?.authed && v !== S.view && (VIEWS[v] || v in VIEW_ALIAS)) go(v, undefined, true); });
 boot().catch(e => {
   // 4.14: opened from the home screen away from home (or the app computer is off): say so plainly
   const away = e instanceof TypeError || !navigator.onLine;
@@ -6148,4 +6259,37 @@ async function safetyPanel(box) {
     if (b.dataset.dailyoff !== undefined && await confirmBox('Turn off the Trimlight app\u2019s daily timers?', 'The controller is backed up first. You can turn them back on in the Trimlight app.', 'Turn off'))
       busy(b, () => api('safety/daily_off', { body: {} })).then(r => { toast(`Turned off ${r.turned_off} daily timer${r.turned_off === 1 ? '' : 's'}`); api('safety/sync', { body: {} }).then(() => safetyPanel(box)); }).catch(() => {});
   };
+}
+
+
+/* ---------------------------------------------------------------- colors from a photo (4.33)
+   Read in the browser (never uploaded): drawn small on a canvas, then the
+   main colors (palette.js) become the pattern's colors, to adjust and save. */
+async function fromPhoto(D, input, render) {
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  if (!/^image\//.test(f.type || 'image/')) return toast('Choose a photo (a picture file).', true);
+  if (f.size > 40e6) return toast('That photo is very large. Choose a smaller one.', true);
+  let px;
+  try {
+    const url = URL.createObjectURL(f);
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('x')); i.src = url; });
+      const s = Math.min(1, 160 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const w = Math.max(1, Math.round(img.naturalWidth * s)), h = Math.max(1, Math.round(img.naturalHeight * s));
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0, w, h);
+      px = g.getImageData(0, 0, w, h).data;
+    } finally { URL.revokeObjectURL(url); }
+  } catch { return toast('That photo couldn’t be read here. Try a JPEG or PNG.', true); }
+  const k = D.photoK || 4, cols = Palette.colors(px, k);
+  if (!cols.length) return toast('No colors found: the photo is nearly all dark.', true);
+  const name = (f.name || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 40);
+  const p = Palette.pattern(cols, name ? name.charAt(0).toUpperCase() + name.slice(1) : 'From a photo');
+  Object.assign(D, { label: D.key ? D.label : p.label, segs: p.colors.map((c, i) => ({ c, n: p.counts[i] })), mode: 0,
+    sel: 0, why: `From your photo: ${cols.map(c => Math.round(c.share * 100) + '%').join(', ')}`, exact: false, paint: null });
+  render();
+  toast(`${cols.length} colors from your photo. Adjust them, preview, then save.`);
 }

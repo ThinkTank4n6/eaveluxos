@@ -1,5 +1,206 @@
 # Changelog
 
+## 4.33.1: lights off tells the cloud too
+
+Chris's log, Nov 28 (still on 4.28.2): after a Quit at 11:53 PM and a
+restart at 11:57, the lights came back on at 12:00, 12:12, 12:18 and 12:30
+AM, and the new log line said "Trimlight's cloud reported: before off; now
+on". 4.29.1 tells the cloud the switch while it still has Timer mode; in this
+cycle it also had a plain "on".
+
+- Turning the lights off over the home network now also tells Trimlight's
+  cloud when it still has them on or in Timer mode (the switch only, never a
+  pattern or a timer). An "off" can't race a pattern sent over the home
+  network; an "on" the cloud hasn't heard of is still left alone, as before.
+- Tests: `tests/test_timerloop4291.py` (off tells a cloud that still has
+  them on) and `tests/repro_min_cloud_on_loop.py` (prints BUG, OK with
+  --fixed).
+
+## 4.33.0: colors from a photo
+
+Asked for: pick colors from a photo, a sunset, a team jersey or your front
+door, and get 2 to 8 main colors as a pattern (one of the features other
+lighting apps have).
+
+- **Patterns › Create › From a photo…** with the number of **colors** (2 to
+  8): the photo is drawn small on a canvas in the browser and its main colors
+  become the pattern's colors, the most used first, each covering bulbs by
+  its share of the photo (2 to 10), named after the file. Adjust, try, save.
+- `static/palette.js` (tested with Node): k-means on up to 6000 sampled
+  pixels, seeded the same way every time (the same photo, the same colors);
+  nearly black and see-through pixels left out; groups that look alike
+  merged with their shares added (a jersey's green in light and shadow is
+  one green); colors kept as in the photo.
+- The photo never leaves the device: nothing is uploaded or kept.
+- Code review (4.33): a big photo gives at most 6000 samples (rounding let
+  a few more through); colors aren't pushed to full strength (a dark team
+  green had turned bright cyan); merged colors keep their share; files over
+  40 MB, unreadable files and all-dark photos each say so.
+- Tests: `tests/test_photo433.py` (a sunset, a jersey in light and shadow,
+  how many, nothing to find, the pattern, big pictures; in the real page:
+  choose a photo, three colors, named after it, nothing sent).
+
+## 4.32.0: team patterns
+
+Asked for: a ready-made pattern for every pro team, two per team (one of the
+features other lighting apps have).
+
+- **Patterns › Teams:** every team in the leagues game day follows (NFL,
+  NBA, MLB, NHL, WNBA, and NCAA football, basketball and hockey), from
+  ESPN's team list (kept a day, as for the game-day team picker), each with
+  two patterns in its own colors: **colors** (standing still) and **chase**.
+  **Try** shows one for 15 minutes; **Add both to my patterns** saves them
+  in the **Teams** folder. Search by name; 60 at a time.
+- `static/teams.js` (tested with Node): the colors for the lights, upper
+  case, without black or near-black (a dark gap on the lights) or two
+  colors alike, with white added to a team left with one, three at most;
+  and the two patterns, with the same key game day uses for a team's colors,
+  so a team is never added twice.
+- Code review (4.32): "too dark" goes by a bulb's strongest channel, not
+  how bright a color looks (pure blue, Trimlight's #0000FF, was dropped);
+  adding never replaces a pattern you have; Viewers see no buttons; a slow
+  list can't draw into another tab.
+- Tests: `tests/test_teams432.py` (colors, the two patterns, each a valid
+  pattern; in the real page: the league list, finding, trying, adding,
+  no black).
+
+## 4.31.0: calendar-driven lights
+
+Asked for: an event in a shared Google or iCloud calendar sets a look, so
+birthdays, parties and team nights need no trip into the app (a feature none
+of the other lighting apps has).
+
+- **Schedule › Calendar** (Administrators set it up; everyone sees it): the
+  calendar's private iCal address (webcal:// works), the word event titles
+  start with (Lights), and the hours for all-day events (sunset to 23:00).
+  An event titled "Lights: Eagles colors" shows that pattern for its hours,
+  on its date; an all-day one, on each of its days. The next two weeks are
+  listed, each with the pattern it names or "No pattern named …".
+- `eaveluxos/calfeed.py`: reads the calendar every 15 minutes on the app
+  computer, standard library only: folded lines, escaped text, dates and
+  date-times (UTC, floating, TZID, Outlook's Windows zone names), alarms
+  ignored, repeats (daily, weekly with days, monthly by day, yearly;
+  INTERVAL, COUNT, UNTIL, EXDATE) and single changed or canceled
+  occurrences. What it can't read is skipped, never guessed. An event's
+  lights last 20 hours at most (the schedule's longest window).
+- Calendar events are rules at priority 230: above birthdays (220) and
+  holidays (210), below game days (250). They show in Coming up.
+- Privacy and safety: only events titled with the word are kept
+  (calendar.json: title, date and times); the address is a secret
+  (encrypted, in encrypted backups, never in settings, exports or the log;
+  Administrators see a hint, others nothing), set only by an Administrator
+  (the password again from a phone; never an API token), https only, at
+  most 4 MB in 20 seconds, and never an address on this computer or the
+  home network (redirects, as iCloud uses, are checked the same way). A
+  calendar that can't be read keeps the events already read.
+- Code review (4.31): a repeat that began years ago (daily since 2015) is
+  found (the repeats used to be walked from the first one, 2000 at most); an
+  event with a date-time start and a date end is skipped instead of
+  stopping the read.
+- Tests: `tests/test_calendar431.py` (reading: UTC, TZID, floating and
+  Outlook zones; only titled events; folded, escaped and alarms; all-day and
+  several days; repeats; changed and canceled occurrences; what isn't read;
+  20 hours at most; the address; the reader keeping events when the
+  calendar is down; a damaged file; the server: set, read and the rule on
+  its date, checks before saving, removing the address, who may; the
+  Schedule tab panel in a browser; the review fixes) and
+  `tests/repro_min_old_repeat.py`.
+
+## 4.30.0: video tutorials and What's new
+
+Asked for: a What's new screen after an update, with the tutorials (one of
+the features other lighting apps have), now that there's a one-minute video
+for every feature.
+
+- **Video tutorials** (`static/tutorials.js`): the 50 videos, in the order of
+  the EaveLuxOS playlist on YouTube (00 to 49), grouped by tab, with **Find a
+  video** and **All on YouTube**. From **▶ Video tutorials** in the Manual,
+  and the search box ("video"). Each opens on YouTube in a new tab by its
+  place in the playlist; nothing is embedded or loaded from YouTube by the
+  app, so the page's security rules are unchanged. The playlist is one
+  setting at the top of the file.
+- **What's new:** after an update, each phone or computer shows a note under
+  the header once. **What's new** lists the changes since it last looked
+  (newest first), each with **▶ Watch how** when a video shows it; **Got
+  it** hides it until the next update. A device opening the app for the
+  first time, or after going back a version, isn't shown one. Kept in the
+  browser (per device), so nothing is added to the app computer.
+- Manual: how to find the videos (How to use this manual, What's new).
+- Code review (4.30): versions compare as numbers (4.9 before 4.10); a
+  browser without storage simply never shows the note; every text and link
+  in the note is escaped; the list of changes must include this version
+  (a test checks it at every release).
+- Tests: `tests/test_tutorials430.py` (the list and links, version order,
+  what's new since, finding a video; in the real pages: a new device isn't
+  told, an updated one once with Watch how, the tutorials page and the
+  search box); `tests/test_search421.py` also checks the views in
+  `tutorials.js`.
+
+## 4.29.1: no lights on late at night after a Quit
+
+Chris's log, Nov 27: lights off at 11 PM, then "Trimlight was changed outside
+this app" at 11:11, 11:17, 11:23, 11:30 and 11:36 PM, and the lights came on
+by themselves twice more (he pressed Run the schedule at 11:39 and 11:51).
+The same on Nov 24 after 12:41 AM and Nov 26 after 11:26 PM: each time after
+EaveLuxOS had been quit and had handed the lights to the controller's own
+timers.
+
+- **Why:** the hand-over puts the controller in Timer mode, and Trimlight's
+  cloud has that. When EaveLuxOS takes the lights back over the home
+  network, the cloud never hears of it and keeps Timer mode, and its reads
+  every few minutes (which also set the controller's clock) put the
+  controller back into Timer mode, where its own timers or calendar turned
+  the lights on. EaveLuxOS turned them off again each time, and the cloud
+  put them back.
+- **Fix:** while the cloud still has Timer mode, switching the lights over
+  the home network tells the cloud the switch too: on or off only, never a
+  pattern or a timer. An on or off the cloud hasn't heard of otherwise is
+  normal and left alone, as before; a cloud that can't be reached doesn't
+  stop the lights.
+- **The log** now says, when the lights are put back, what the cloud and the
+  controller itself (over the home network) each reported, and when the
+  cloud was told the switch.
+- Tests: `tests/test_timerloop4291.py` and `tests/repro_min_timer_loop.py`
+  (prints BUG, OK with --fixed).
+- `tests/test_share421.py`: the browser test went on to Setup › App right
+  after the "Added" message, before the app itself had gone on to Alerts;
+  under load it sometimes ended on Alerts. It now waits for Alerts first.
+
+## 4.29.0: invite links
+
+Asked for: invite a family member with a link instead of creating their
+account yourself (one of the features other lighting apps have).
+
+- **Setup › Accounts & access › Accounts › Invite someone** (Administrators):
+  who it's for (optional), what they can do (Viewer or Editor) and how long
+  the link works (1, 2 or 7 days). The link is shown once, with a Copy button
+  and a QR code: one for at home and, with Away from home set up, one for
+  anywhere (Tailscale). **Waiting** lists the links not used yet, with
+  **Cancel**.
+- Opening the link shows who it's for and what they'll be able to do; they
+  choose their own user name and password and are signed in. The
+  Administrator never knows their password.
+- A link works once (also when two people open it at the same moment), runs
+  out, can be canceled, and stops working if the Administrator who made it
+  is removed, disabled or no longer an Administrator, or when accounts are
+  put back from an encrypted backup. An Administrator is never made from a
+  link. At most 20 wait at a time.
+- The invite is after "#" in the link, so it never reaches a server log or
+  another site; only its hash is kept. A wrong or used link counts as a
+  failed sign-in (10 in 10 minutes from one address, then a wait). Making a
+  link from a phone asks for the password again; API tokens can't make one.
+  The audit log lists who made each link and who joined with one.
+- Code review (4.29): invites only once an Administrator account exists (from
+  setup, a link would have made a Viewer the first and only account); when
+  no home-network address is found, the link uses the address the page is
+  on; restoring accounts from a backup ends the links made before.
+- Tests: `tests/test_invites429.py` (the whole way, in the real pages too;
+  hash only; checked choices; role from the link; taken names; cancel and
+  expiry; links dying with their Administrator; admins only, never a
+  token; the password again from a phone; failed tries; odd requests; the
+  limit; one account when four open a link at once; the review fixes) and
+  `tests/repro_min_invite_without_admin.py`.
+
 ## 4.28.2: no needless re-sends after a change
 
 Chris's log, Nov 27: lights on at 4:48 PM, then "Trimlight was changed outside

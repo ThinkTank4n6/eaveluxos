@@ -346,10 +346,18 @@ CREATE TABLE IF NOT EXISTS audit    (id INTEGER PRIMARY KEY AUTOINCREMENT, at RE
                                      role TEXT, via TEXT, what TEXT NOT NULL, detail TEXT, ok INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS tokens   (hash TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL,
                                      created REAL NOT NULL, expires REAL, last_used REAL, last_from TEXT, hint TEXT);
+CREATE TABLE IF NOT EXISTS invites  (hash TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, role TEXT NOT NULL,
+                                     created REAL NOT NULL, expires REAL NOT NULL, created_by TEXT, note TEXT);
 """
 AUDIT_KEEP_DAYS = 365
 AUDIT_KEEP_ROWS = 20000
 TOKEN_PREFIX = "elx_"
+# 4.29: invite links. The link holds the invite itself, once, after "#" (so
+# it's never in a server log or sent on as a referrer); only its hash is kept.
+INVITE_PREFIX = "elxi_"
+INVITE_ROLES = ("viewer", "editor")      # an Administrator is made by hand, never from a link
+INVITE_DAYS = (1, 2, 7)
+INVITE_MAX = 20                          # waiting at one time
 _RULE_KINDS = ("rules", "weather_rules")
 
 
@@ -967,6 +975,7 @@ class Store:
             con.execute("BEGIN IMMEDIATE")
             try:
                 con.execute("DELETE FROM sessions")
+                con.execute("DELETE FROM invites")      # Review #3 (4.29): links made for the accounts before
                 con.execute("DELETE FROM users")
                 con.executemany("INSERT INTO users (id, username, password_hash, role, disabled, created) VALUES (?,?,?,?,?,?)",
                                 clean)
@@ -1043,6 +1052,105 @@ class Store:
             if not row[4] or now - row[4] > 60:
                 self.con.execute("UPDATE tokens SET last_used=?, last_from=? WHERE hash=?", (now, (ip or "")[:60], h))
         return {"id": None, "token_id": row[0], "username": f"token: {row[1]}", "role": row[2], "disabled": False, "token": True}
+
+    # ---------------------------------------------------------------- invites (4.29)
+    def new_invite(self, role: str, days: int, created_by: str | None, note: str = "") -> dict:
+        """An invite link's secret, returned once; only its hash is kept."""
+        if role not in INVITE_ROLES:
+            raise ValueError("An invite is for a Viewer or an Editor. Make an Administrator by hand.")
+        if days not in INVITE_DAYS:
+            raise ValueError("Choose how long the link works: " + ", ".join(f"{d} day{'s' if d > 1 else ''}" for d in INVITE_DAYS) + ".")
+        note = " ".join(str(note or "").split())[:60]
+        tok = INVITE_PREFIX + pysecrets.token_urlsafe(24)
+        iid = pysecrets.token_hex(6)
+        now = time.time()
+        with self.lock:
+            con = self.con
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                con.execute("DELETE FROM invites WHERE expires <= ?", (now,))
+                # Review #1 (4.29): only once an Administrator account exists.
+                # From setup (a setup code, no accounts yet), a link would make
+                # a Viewer the first account, with no Administrator at all.
+                if self._active_admins(con) < 1:
+                    raise ValueError("Make your own Administrator account first (Setup \u203a Accounts & access).")
+                if con.execute("SELECT count(*) FROM invites").fetchone()[0] >= INVITE_MAX:
+                    raise ValueError(f"{INVITE_MAX} invites are waiting already. Cancel some first.")
+                con.execute("INSERT INTO invites (hash, id, role, created, expires, created_by, note) VALUES (?,?,?,?,?,?,?)",
+                            (hashlib.sha256(tok.encode()).hexdigest(), iid, role, now, now + days * 86400, created_by, note))
+                con.execute("COMMIT")
+            except BaseException:
+                con.execute("ROLLBACK")
+                raise
+        return {"token": tok, "id": iid, "role": role, "created": now, "expires": now + days * 86400, "note": note}
+
+    def invites(self) -> list[dict]:
+        """The invites still waiting (not used, not expired)."""
+        now = time.time()
+        with self.lock:
+            rows = self.con.execute("SELECT i.id, i.role, i.created, i.expires, i.note, u.username FROM invites i "
+                                    "LEFT JOIN users u ON u.id = i.created_by WHERE i.expires > ? ORDER BY i.created",
+                                    (now,)).fetchall()
+        return [{"id": r[0], "role": r[1], "created": r[2], "expires": r[3], "note": r[4] or "", "by": r[5] or ""} for r in rows]
+
+    def cancel_invite(self, iid: str) -> bool:
+        with self.lock:
+            return self.con.execute("DELETE FROM invites WHERE id=?", (str(iid),)).rowcount > 0
+
+    def _invite_row(self, con, token):
+        if not isinstance(token, str) or not token.startswith(INVITE_PREFIX) or len(token) > 100:
+            return None
+        row = con.execute("SELECT hash, id, role, expires, created_by, note FROM invites WHERE hash=?",
+                          (hashlib.sha256(token.encode()).hexdigest(),)).fetchone()
+        if not row or row[3] <= time.time():
+            return None
+        by = row[4]
+        if by is not None:
+            # Made by an account that's since been removed, disabled or is no
+            # longer an Administrator: no longer valid.
+            who = con.execute("SELECT role, disabled FROM users WHERE id=?", (by,)).fetchone()
+            if not who or who[0] != "admin" or who[1]:
+                return None
+        return row
+
+    def invite_info(self, token) -> dict | None:
+        """What an invite is for (role, until when), or None if it isn't valid."""
+        with self.lock:
+            row = self._invite_row(self.con, token)
+        return {"role": row[2], "expires": row[3], "note": row[5] or ""} if row else None
+
+    def accept_invite(self, token, username: str, password: str) -> dict:
+        """Make the account an invite is for, and use the invite up, at once.
+        Raises LookupError when the invite isn't valid (any more), ValueError
+        with a message for the person otherwise."""
+        import re
+        username = str(username or "").strip().lower()
+        if not re.fullmatch(USERNAME_RE, username):
+            raise ValueError("Use 1-64 lowercase letters, numbers, dots, underscores or hyphens for the user name.")
+        if not isinstance(password, str) or not 8 <= len(password) <= 256:
+            raise ValueError("Passwords need 8-256 characters.")
+        with self.lock:   # a cheap look first: no slow password hashing for a wrong link
+            if self._invite_row(self.con, token) is None:
+                raise LookupError("This invite link isn't valid any more.")
+        new_hash = hash_password(password)                  # slow: outside the lock
+        with self.lock:
+            con = self.con
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._invite_row(con, token)          # again: used or canceled meanwhile?
+                if row is None or self._active_admins(con) < 1:
+                    raise LookupError("This invite link isn't valid any more.")
+                if con.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
+                    raise ValueError("That user name is taken. Choose another.")
+                if not con.execute("DELETE FROM invites WHERE hash=?", (row[0],)).rowcount:
+                    raise LookupError("This invite link isn't valid any more.")
+                uid = pysecrets.token_hex(8)
+                con.execute("INSERT INTO users VALUES(?, ?, ?, ?, 0, ?)", (uid, username, new_hash, row[2], time.time()))
+                con.execute("COMMIT")
+            except BaseException:
+                con.execute("ROLLBACK")
+                raise
+        return self.user(uid)
 
     def end_session(self, token: str):
         with self.lock:

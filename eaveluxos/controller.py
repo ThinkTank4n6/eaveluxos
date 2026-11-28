@@ -79,6 +79,9 @@ def effect_matches(current, sent) -> bool | None:
         return None
 
 
+SWITCH_WORD = {0: "off", 1: "on", 2: "in Timer mode (the controller's own timers)"}
+
+
 def _brief_effect(e) -> str:
     """A pattern in a few words, for the log (4.28.2)."""
     if not isinstance(e, dict) or not e:
@@ -188,6 +191,7 @@ class Controller:
         # them; a change means the controller restarted or someone else set it)
         self.cloud_seen: dict = {}
         self.cloud_moving: dict = {}          # a changed report waiting for the next read-back to confirm it
+        self.cloud_switch: dict = {}          # 4.29.1: deviceId -> the switch Trimlight's cloud last reported
         self.pattern_mismatches = 0
         self.pattern_restored = None          # target key restored for a pattern change, until a reading matches
         # How each controller reports back a pattern this app sent, when that
@@ -524,6 +528,28 @@ class Controller:
         if state in (0, 1) and self.lan is not None and self.lan.power(dev, state == 1):
             self._sent(dev, "switch", True)
             self.lan_state[dev] = state
+            # 4.29.1 (Chris's log, Nov 27, 11:11 to 11:51 PM): after the lights
+            # were handed to the controller's own timers (Quit), Trimlight's
+            # cloud still had Timer mode, as it never hears about a switch over
+            # the home network. Its regular reads (which also set the clock)
+            # put the controller back into Timer mode, and its own timers or
+            # calendar turned the lights on, every few minutes. So when the
+            # cloud still has Timer mode, tell it the switch too (the switch
+            # only: never a pattern or a timer).
+            # 4.33.1 (Chris's log, Nov 28, 12:00 to 12:30 AM): in that cycle
+            # the cloud also reported a plain "on" ("before off; now on")
+            # and kept turning the lights back on. So lights off also tells a
+            # cloud that still has them on: an "off" can't race a pattern.
+            # An "on" the cloud hasn't heard of is normal and left alone.
+            had = self.cloud_switch.get(dev)
+            if had == 2 or (state == 0 and had == 1):
+                try:
+                    self.api.set_switch(dev, state)
+                    self.cloud_switch[dev] = state
+                    log.info("Also told Trimlight's cloud the lights are %s (it still had them %s).", SWITCH_WORD[state],
+                             SWITCH_WORD.get(had, had))
+                except TrimlightError as e:
+                    log.info("Couldn't tell Trimlight's cloud the lights are %s: %s", SWITCH_WORD[state], e)
             return
         self._sent(dev, "switch", False)
         self.api.set_switch(dev, state)
@@ -1216,9 +1242,10 @@ class Controller:
                     with self.lock:   # leave Timer mode now; don't wait for the next sync
                         self._invalidate()
             self.saved[d["deviceId"]] = {str(e.get("name", "")).strip().lower(): e for e in det.get("effects", [])}
+            self.cloud_switch[d["deviceId"]] = det.get("switchState")
             out.append({"name": det.get("name", d.get("name")), "id": d["deviceId"],
                         "online": det.get("connectivity") == 1, "switch_raw": det.get("switchState"),
-                        "effect_raw": det.get("currentEffect"),
+                        "effect_raw": det.get("currentEffect"), "cloud_switch_raw": det.get("switchState"),
                         "switch": {0: "off", 1: "on", 2: "timer"}.get(det.get("switchState"), "?"),
                         "firmware": det.get("fwVersionName")})
         return out
@@ -1351,6 +1378,11 @@ class Controller:
                     self.pattern_mismatches = 0
                     self._invalidate()
                     restored = ", ".join(str(d["name"]) for d in wrong)
+                    for d in wrong:       # 4.29.1: what was seen, in the log
+                        log.info("%s should be %s: Trimlight's cloud reported %s%s.", d["name"], SWITCH_WORD.get(want_for(d), want_for(d)),
+                                 SWITCH_WORD.get(d.get("cloud_switch_raw"), d.get("cloud_switch_raw")),
+                                 f"; the controller itself, over the home network, {SWITCH_WORD.get(d['switch_raw'], d['switch_raw'])}"
+                                 if d["switch_raw"] != d.get("cloud_switch_raw") else "")
                 elif not wrong and not any("pattern" in self.lan_sent.get(d["id"], ()) for d in snap):
                     restored = self._check_pattern(t, snap)   # (the cloud's view of the pattern lags local commands)
         self._save_reported()

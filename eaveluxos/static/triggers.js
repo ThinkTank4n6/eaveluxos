@@ -423,3 +423,49 @@ function sharedPreview(r) {
     ${r.patterns.length ? `<p class="small">With ${plural(r.patterns.length, 'pattern')}: ${r.patterns.map(p => `<b>${esc(p.label)}</b> ${p.colors ? strand(p.colors, p.counts) : ''}`).join(' ')}</p>` : ''}
     <p class="note">The patterns become yours, and the automation is added <b>turned off</b>, to check (and point at your own teams, people or zones) before you turn it on.</p>`;
 }
+
+
+/* ---------------------------------------------------------------- calendar (4.31)
+   Schedule › Calendar: a shared Google or iCloud calendar's private address;
+   an event titled "Lights: Eagles colors" shows that pattern for its hours. */
+const CAL_HOW = {
+  google: 'Google Calendar on a computer: the calendar’s ⋮ › Settings and sharing › Integrate calendar › <b>Secret address in iCal format</b>.',
+  icloud: 'iCloud: in the Calendar app, the calendar’s ⓘ › <b>Public Calendar</b> on › Share Link. (Anyone with that link can see the calendar; use a calendar just for the lights.)',
+  outlook: 'Outlook.com: in Outlook’s settings (the gear), Calendar › Shared calendars › Publish a calendar › <b>ICS</b> link.',
+};
+async function calendarPanel(box) {
+  let c;
+  try { c = await api('calendar'); } catch (e) { box.innerHTML = `<p class="callout warn small">${esc(e.message)}</p>`; return; }
+  const admin = isAdmin(), editor = role() !== 'viewer';
+  const when = e => e.allday ? 'all day' : `${hm12(e.start)} – ${hm12(e.end)}`;
+  const day = d => { const x = new Date(d + 'T12:00'); return x.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }); };
+  box.innerHTML = `<p class="note">Put the lights in a shared calendar: an event titled <b>${esc(c.keyword)}: Eagles colors</b> shows that pattern for the event’s hours, and an all-day one from ${esc(c.allday_on)} to ${esc(c.allday_off)}. Use the name of one of your patterns. Events in the calendar beat birthdays and holidays; game days still win. Only those events are read and kept; nothing else in the calendar is.</p>
+    ${admin ? `<label class="check"><input type="checkbox" id="calon" ${c.enabled ? 'checked' : ''}> Use a calendar for the lights</label>
+      <label class="field">The calendar’s private address (iCal, .ics)<input type="password" id="calurl" autocomplete="off" spellcheck="false" placeholder="${c.has_url ? 'Saved (' + esc(c.hint) + '). Paste a new one to replace it.' : 'https://calendar.google.com/calendar/ical/…/basic.ics'}"></label>
+      <details><summary>Where to find it</summary><ul class="small">${Object.values(CAL_HOW).map(h => `<li>${h}</li>`).join('')}</ul>
+        <p class="note">The address works like a password for the calendar: it’s kept encrypted on the app computer and never shown again.</p></details>
+      <div class="row"><label class="field">The word titles start with<input type="text" id="calkw" maxlength="20" value="${esc(c.keyword)}"></label>
+        <label class="field">All-day events: on<input type="text" id="calon2" value="${esc(c.allday_on)}" placeholder="sunset"></label>
+        <label class="field">off<input type="text" id="caloff" value="${esc(c.allday_off)}" placeholder="23:00"></label></div>
+      <div class="row"><button class="primary" data-calsave>Save</button>${c.has_url ? '<button class="ghost" data-calrm>Remove the address</button>' : ''}</div>` : ''}
+    ${c.enabled ? `<div class="row" style="align-items:center"><span class="grow small muted">${c.error ? `<span class="pill bad">Couldn’t read it</span> ${esc(c.error)}` : c.fetched ? `Read ${esc(new Date(c.fetched * 1000).toLocaleString([], { hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' }))}, every 15 minutes` : 'Reading it…'}</span>
+      ${editor ? '<button class="small ghost" data-calnow>Read it now</button>' : ''}</div>
+      <h3 style="margin:.3em 0 0">The next two weeks</h3>
+      <div class="list">${c.events.length ? c.events.map(e => `<div class="item"><div class="grow"><div class="name">${esc(day(e.date))} · ${esc(when(e))}</div>
+        <div class="sub">${e.pattern ? `✓ ${esc(e.pattern)}` : `<span class="pill bad">No pattern named “${esc(e.look)}”</span> Check the spelling, or name the pattern that way.`}</div></div></div>`).join('')
+        : `<p class="muted small">No events titled “${esc(c.keyword)}: …” in the next two weeks.</p>`}</div>` : (admin ? '' : '<p class="muted small">Off. An Administrator can set it up.</p>')}`;
+  box.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const done = async () => { await loadSettings().catch(() => {}); foldSums(); calendarPanel(box); };   // (the saved settings' new revision too)
+    if (b.dataset.calsave !== undefined) {
+      const body = { enabled: $('#calon', box).checked, keyword: $('#calkw', box).value.trim(), allday_on: $('#calon2', box).value.trim(), allday_off: $('#caloff', box).value.trim() };
+      const u = $('#calurl', box).value.trim(); if (u) body.url = u;
+      return busy(b, () => api('calendar/settings', { body })).then(r => { toast('Calendar saved'); done(r); }).catch(() => {});
+    }
+    if (b.dataset.calrm !== undefined) {
+      if (!await confirmBox('Remove the calendar’s address?', 'Its events stop setting the lights.', 'Remove', true)) return;
+      return busy(b, () => api('calendar/settings', { body: { url: '', enabled: false } })).then(r => { toast('Removed'); done(r); }).catch(() => {});
+    }
+    if (b.dataset.calnow !== undefined) return busy(b, () => api('calendar/refresh', { body: {} })).then(done).catch(() => {});
+  };
+}
