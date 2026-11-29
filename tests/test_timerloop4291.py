@@ -83,3 +83,53 @@ class CloudStillOnTimers(ShortPowerCut):
                 self.F.STATE["dev"]["switchState"] = 2   # the controller keeps going back
                 self.check()
         self.assertTrue(any("should be off: Trimlight's cloud reported in Timer mode" in r for r in cm.output), cm.output)
+
+
+class WhoseWord(ShortPowerCut):
+    """4.34.1 (Chris's log, Nov 28 to 29: "before off; now on" every 12
+    minutes): the line says what the cloud said and what the controller
+    itself said over the home network, so the log shows whether the lights
+    really came back on."""
+
+    def test_cloud_on_controller_on(self):
+        self.c.manual(False)
+        self.c.next_try = 0
+        self.c.tick()
+        self.check(2)
+        self.F.STATE["dev"]["switchState"] = 1           # the cloud says on, and so does the controller itself
+        with self.assertLogs(C.log, logging.INFO) as cm:
+            self.check(2)
+        line = next((r for r in cm.output if "What Trimlight's cloud reported" in r), None)
+        self.assertIsNotNone(line, cm.output)
+        self.assertIn("before off; now ", line)
+        self.assertIn("(Trimlight's cloud said on; the controller itself, over the home network, on.)", line)
+
+    def test_controller_off_is_no_change(self):
+        """When the controller itself says off, the cloud's "on" is its own
+        lag: nothing is restored (as before). So in Chris's log, "now on"
+        meant the controller itself said on, or didn't answer: the new words
+        tell which."""
+        self.c.manual(False)
+        self.c.next_try = 0
+        self.c.tick()
+        self.check(2)
+        self.F.STATE["dev"]["switchState"] = 1
+        self.c.lan.switch = lambda dev: 0
+        self.assertFalse([m for m in self.check(3) if "changed outside" in m])
+
+    def test_controller_not_answering(self):
+        self.c.manual(False)
+        self.c.next_try = 0
+        self.c.tick()
+        self.check(2)
+        self.F.STATE["dev"]["switchState"] = 1
+        self.c.lan.switch = lambda dev: None
+        with self.assertLogs(C.log, logging.INFO) as cm:
+            self.check(2)
+        line = next(r for r in cm.output if "What Trimlight's cloud reported" in r)
+        self.assertIn("(Trimlight's cloud said on; the controller didn't answer over the home network.)", line)
+
+    def test_words(self):
+        self.assertEqual(C._switch_sources({"cloud_switch_raw": 1}), "", "not asked over the home network: nothing added")
+        self.assertIn("didn't answer", C._switch_sources({"cloud_switch_raw": 1, "lan_switch_raw": None}))
+        self.assertIn("over the home network, on.", C._switch_sources({"cloud_switch_raw": 1, "lan_switch_raw": 1}))

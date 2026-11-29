@@ -66,6 +66,17 @@ def preview_data(colors, counts) -> tuple[int, bytes]:
     return L.SUB_PREVIEW, rec[27:30] + rec[32:]
 
 
+def describe(msg) -> str:
+    """A frame in words, for the log: its colors and the brightest one."""
+    data = msg[1][3:]
+    slots = [(data[i], data[i + 1:i + 4]) for i in range(0, len(data) - 4, 5) if data[i]]
+    if not slots:
+        return "no colors"
+    top = max(max(c) for _, c in slots)
+    cols = ", ".join("#%02X%02X%02X x%d" % (*c, n) for n, c in slots[:6]) + (" ..." if len(slots) > 6 else "")
+    return f"{len(slots)} color{'s' if len(slots) != 1 else ''}: {cols}; the brightest channel {round(top / 255 * 100)}%"
+
+
 class _Pinger:
     """Keep-alives sent without waiting, answers counted as they come, so
     the time each one took is known without holding up the frames."""
@@ -161,7 +172,11 @@ class ZoneStreamer:
         return {"running": True, "host": st["host"], "fps": st["fps"], "max_fps": st["max_fps"], "ms": st.get("ms"),
                 "frames": self.sent, "since": st["since"], "slowed": st.get("slowed", 0), "error": None}
 
-    def start(self, host: str, tab: str, max_fps: int, sid: str, wanted=lambda: True, clock=None):
+    def start(self, host: str, tab: str, max_fps: int, sid: str, wanted=lambda: True, clock=None, power_on: bool = False):
+        """power_on (4.34.1): switch the lights on first, on the same
+        connection. Live frames don't show while the controller is off (Chris,
+        Nov 29: My pattern started with the schedule's lights off showed
+        nothing)."""
         if not 1 <= int(max_fps) <= max(RATES):
             raise ValueError("Run the speed test first.")
         with self.lock:
@@ -175,6 +190,9 @@ class ZoneStreamer:
             if clock is not None:
                 link.read_all(clock())
             link.ping()
+            if power_on:
+                link.power(True)
+                link.ping()              # taken in before the first frame (it handles requests in order)
         except L.LinkError:
             link.close()
             raise
@@ -244,6 +262,8 @@ class ZoneStreamer:
                 try:
                     if msg is not None:
                         link._send(L.frame(L.CMD_REQUEST, L.request(*msg)))
+                        if not self.sent:          # 4.34.1: what the first frame was, in the log
+                            log.info("Music zones: the first frame went to the controller (%s).", describe(msg))
                         self.sent += 1
                         next_send = now + 1 / fps
                     if now >= next_ping:

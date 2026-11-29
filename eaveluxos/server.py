@@ -2107,8 +2107,13 @@ class App:
                     zs = self.zoneshows.get(d) or musicsync.ZoneStreamer(on_end=lambda why, s_, dv=d: self._zones_ended(dv, why, s_))
                     self.zoneshows[d] = zs
                     zs.start(self._lan_address(d), tab, tested[d]["fps"], sid, wanted=lambda: self._our_show(sid),
-                             clock=self.controller_now)
+                             clock=self.controller_now, power_on=True)
                     started.append(zs)
+                    # 4.34.1: switched on over the home network for the show; the
+                    # schedule's "off" afterward is then sent, not skipped as known
+                    with c.lock:
+                        c.lan_state[d] = 1
+                        c._sent(d, "switch", True)
             except (lanlink.LinkError, ValueError) as e:
                 for zs in started:
                     zs.stop(tab, "stopped")
@@ -3438,9 +3443,10 @@ class App:
             name, text = community.share_file(eff, b.get("name") or eff.get("label") or key, b.get("author") or "",
                                               b.get("description") or "", b.get("tags") or [])
             url = community.new_file_url(self.store.settings, name, text)
+            issue = community.new_issue_url(self.store.settings, json.loads(text)["name"], text)
         except community.CommunityError as e:
             raise ApiError(str(e)) from None
-        return {"filename": name, "content": text, "url": url}
+        return {"filename": name, "content": text, "url": url, "issue": issue}
 
     def import_settings(self, body: dict):
         incoming = body.get("settings")

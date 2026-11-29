@@ -1,0 +1,18 @@
+# 4.34.2: share a pattern with an issue: no fork, no pull request. EaveLuxOS's
+# Share button opens this form with the pattern already filled in.
+name: Share a pattern
+description: Share one of your EaveLuxOS patterns with everyone (EaveLuxOS fills this in for you)
+title: "Pattern: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Press **Submit new issue** below. A check replies in a minute or two. Once it's reviewed, the pattern appears in **Patterns › Community** for everyone.
+  - type: textarea
+    id: pattern
+    attributes:
+      label: Pattern
+      description: Written by EaveLuxOS's Share button. Please don't change it.
+      render: json
+    validations:
+      required: true

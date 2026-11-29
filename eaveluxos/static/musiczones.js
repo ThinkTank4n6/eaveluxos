@@ -71,16 +71,17 @@
   /* 4.34: one of your own patterns, to the music. Its colors and bulb counts
      as saved (repeating along the roofline, as always); its brightness
      follows how loud the music is (never below `floor`, so it doesn't go
-     dark in a quiet bit), and `offset` (bulbs) moves it along the roofline:
+     dark in a quiet bit; 4.34.1: half, as a quarter looked off in daylight
+     on Chris's lights), and `offset` (bulbs) moves it along the roofline:
      the page adds a step on each beat. colors/counts as in the pattern;
      music as above. Returns {colors, counts, key}. */
   const LEVEL_STEPS = 8;
-  function level(music, floor = 0.25) {
+  function level(music, floor = 0.5) {
     const m = music || {};
     const v = Math.max(0, Math.min(1, Math.max(+m.bass || 0, +m.mid || 0, (+m.treble || 0) * 0.8, +m.pulse || 0)));
     return floor + (1 - floor) * Math.round(v * LEVEL_STEPS) / LEVEL_STEPS;
   }
-  function patternFrame({ colors, counts, music, offset = 0, floor = 0.25, maxSlots = 30 }) {
+  function patternFrame({ colors, counts, music, offset = 0, floor = 0.5, maxSlots = 30 }) {
     if (!Array.isArray(colors) || !colors.length || !Array.isArray(counts) || counts.length !== colors.length)
       throw new Error('Choose one of your patterns first.');
     const cs = colors.map(hex), ns = counts.map(n => Math.max(1, Math.min(90, Math.round(+n) || 1)));
@@ -105,11 +106,26 @@
     if (fc.length > maxSlots) throw new Error(`That pattern needs ${fc.length} color blocks; a controller takes ${maxSlots}.`);
     return { colors: fc, counts: fn, key: fc.map((c, j) => c + fn[j]).join('') };
   }
+  /* 4.34.1: the brightness to send. A show goes out as about 4 to 8 still
+     pictures a second, so brightness that simply follows the loudness looked
+     still (Chris, Nov 29: "the lights weren't dancing"): steady music keeps
+     the loudness high, and a beat's flash fades in a tenth of a second,
+     between two pictures. So each beat is a full-brightness picture
+     (`beat`: a beat since the last picture) and between beats it rests at
+     40% to 75% with the loudness: a pump on every beat. While nothing has
+     been heard for `quietMs` (the sound isn't reaching the page, or a gap
+     between songs) it's full, so the pattern always shows. heardAt: when
+     the music last had any level. Returns [brightness, heardAt]. */
+  function showLevel(music, now, heardAt, beat = false, quietMs = 3000) {
+    const v = level(music, 0), heard = v > 0 || beat ? now : heardAt;
+    if (beat || heard === null || now - heard > quietMs) return [1, heard];
+    return [Math.round((0.4 + 0.35 * v) * 1000) / 1000, heard];
+  }
   /* How far a beat moves the pattern: its shortest block, so each beat
      visibly steps it along by one color. */
   const beatStep = counts => (Array.isArray(counts) && counts.length ? Math.min(...counts.map(n => Math.max(1, Math.round(+n) || 1))) : 1);
 
-  const api = { FOLLOWS, SHOWS, frame, worst, dim, patternFrame, beatStep, level };
+  const api = { FOLLOWS, SHOWS, frame, worst, dim, patternFrame, beatStep, level, showLevel };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MusicZones = api;
 })(typeof window !== 'undefined' ? window : globalThis);

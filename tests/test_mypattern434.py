@@ -30,10 +30,35 @@ class Frames(unittest.TestCase):
 
     def test_brightness_follows_the_music_never_dark(self):
         quiet = self.f("{music: {}}")["colors"]
-        self.assertEqual(quiet, ["#400000", "#004000", "#404040"], "a quarter in a quiet bit, not dark")
+        self.assertEqual(quiet, ["#800000", "#008000", "#808080"], "4.34.1: half in a quiet bit (a quarter looked off in daylight)")
         half = self.f("{music: {mid: 0.5}}")["colors"][0]
-        self.assertTrue("#400000" < half < "#FF0000", half)
+        self.assertTrue("#800000" < half < "#FF0000", half)
         self.assertEqual(self.f("{music: {pulse: 1}}")["colors"][0], "#FF0000", "full on a beat")
+
+    def show(self, steps):
+        return node(Z + f"const out = []; let h = null; for (const [m, t, b] of {json.dumps(steps)})"
+                        " { const [lv, h2] = Z.showLevel(m, t, h, b); h = h2; out.push(lv); } console.log(JSON.stringify(out))")
+
+    def test_a_pump_on_every_beat(self):
+        """4.34.1 (Chris, Nov 29: "the lights weren't dancing"): steady loud
+        music kept the brightness full, so nothing seemed to move. Now each
+        beat is a full picture and it rests lower between beats."""
+        r = self.show([[{"bass": 1}, 0, False], [{"bass": 1}, 250, True], [{"bass": 1}, 500, False],
+                       [{"bass": 0.3}, 750, False], [{"bass": 1}, 1000, True]])
+        self.assertEqual(r[1], 1, "the beat: full")
+        self.assertEqual(r[2], 0.75, "loud, between beats: lower, so the beat stands out")
+        self.assertLess(r[3], r[2], "quieter, lower still")
+        self.assertGreaterEqual(r[3], 0.4, "never below 40%")
+        self.assertEqual(r[4], 1)
+
+    def test_full_while_nothing_is_heard(self):
+        r = self.show([[{}, 0, False], [{}, 1000, False], [{"mid": 0.5}, 1500, False], [{}, 2000, False],
+                       [{}, 4400, False], [{}, 4600, False]])
+        self.assertEqual(r[:2], [1, 1], "nothing heard yet: full, so the pattern shows")
+        self.assertLess(r[2], 1, "music: it follows")
+        self.assertEqual(r[3], 0.4, "a quiet bit: 40%")
+        self.assertEqual(r[4], 0.4, "still within 3 seconds")
+        self.assertEqual(r[5], 1, "3 seconds of nothing: full")
 
     def test_stepping_along(self):
         self.assertEqual(self.f("{music: {bass: 1}, offset: 4}")["colors"], ["#00FF00", "#FFFFFF", "#FF0000"], "one color along")
@@ -100,6 +125,52 @@ class Correction(TwoBase):
         for bad in (0, 2, True, "1"):
             with self.assertRaises(ApiError):
                 self.send(level=bad)
+
+
+class LightsOn(TwoBase):
+    """4.34.1 (Chris, Nov 29, 11:18 AM): a zones or My pattern show started
+    while the schedule had the lights off showed nothing: live frames don't
+    show while the controller is off."""
+
+    def setUp(self):
+        super().setUp()
+        self.app.local_address(DECK, "127.0.0.1")
+        self.app.ctrl.devices = [{"deviceId": DECK, "name": "Deck"}, {"deviceId": FRONT, "name": "Front"}]
+        s = copy.deepcopy(self.app.store.settings)
+        s.setdefault("music_zones", {})["tested"] = {DECK: {"fps": 4, "rates": []}}
+        self.app.store.save_settings(s)         # (as the speed test keeps it)
+
+    def powers(self):
+        return [b for _, _, b in self.ctl.frames(L.CMD_REQUEST) if b[:1] == bytes([L.SUB_POWER])]
+
+    def test_the_show_switches_them_on_first(self):
+        n = len(self.ctl.frames(L.CMD_REQUEST))
+        self.app.musiczones({"op": "start", "tab": "t1", "devices": [DECK], "minutes": 5})
+        self.addCleanup(lambda: self.app.musiczones({"op": "stop", "tab": "t1"}))
+        reqs = [b for _, _, b in self.ctl.frames(L.CMD_REQUEST)][n:]
+        reqs = [b for b in reqs if b[:1] != bytes([L.SUB_TIME])]      # (the clock, set as it connects)
+        self.assertTrue(reqs and reqs[0] == bytes([L.SUB_POWER, 0, 1, 1]), reqs[:2])
+        self.assertEqual(self.app.ctrl.lan_state.get(DECK), 1, "noted, so the schedule's off afterward is sent")
+        self.assertIn("switch", self.app.ctrl.lan_sent.get(DECK, ()))
+        self.app.musiczones({"op": "frame", "tab": "t1", "frames": {DECK: {"colors": ["#FF0000"], "counts": [4]}}})
+        for _ in range(100):
+            if any(b[:1] == bytes([L.SUB_PREVIEW]) for _, _, b in self.ctl.frames(L.CMD_REQUEST)[n:]):
+                break
+            time.sleep(0.05)
+        kinds = [b[:1] for _, _, b in self.ctl.frames(L.CMD_REQUEST)[n:]]
+        self.assertLess(kinds.index(bytes([L.SUB_POWER])), kinds.index(bytes([L.SUB_PREVIEW])), "on before the first frame")
+
+    def test_the_first_frame_is_in_the_log(self):
+        self.app.musiczones({"op": "start", "tab": "t2", "devices": [DECK], "minutes": 5})
+        self.addCleanup(lambda: self.app.musiczones({"op": "stop", "tab": "t2"}))
+        with self.assertLogs("eaveluxos.musicsync", "INFO") as lg:
+            self.app.musiczones({"op": "frame", "tab": "t2", "frames": {DECK: {"colors": ["#FF0000", "#002200"], "counts": [4, 4]}}})
+            for _ in range(100):
+                if any("first frame" in x for x in lg.output):
+                    break
+                time.sleep(0.05)
+        line = next(x for x in lg.output if "first frame" in x)
+        self.assertIn("2 colors: #FF0000 x4, #002200 x4; the brightest channel 100%", line)
 
 
 @unittest.skipIf(sync_playwright is None, "Playwright isn't installed")

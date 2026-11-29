@@ -99,6 +99,12 @@ settings.*
 ## What's new
 
 **4.34: your own pattern to the music**
+- **On a Mac** (4.34.2): Safari says up front that it can't share a tab's
+  sound, with what works instead; a video tutorial for Chrome and Safari.
+- **My pattern** (4.34.1): the lights come on for the show (zones too), it
+  pumps with the beat (a full picture on each beat), and it shows at full
+  brightness when nothing is heard. Two new video tutorials: updating on a Mac and on
+  Windows.
 - **Music from this computer › My pattern:** one of your own patterns, its
   brightness following the music and stepping along the roofline on each
   beat (section 15, *My pattern*).
@@ -162,8 +168,8 @@ settings.*
   Inside out, Dissolve and Juggle are new, and Stars and Breath now use the
   Trimlight app's names, Twinkle fade and Fade:
   [Animations](#animations-423).
-- **Share to the community library** (4.26): one button writes the file and
-  opens GitHub ready to propose it: [The community library](#the-community-library).
+- **Share to the community library** (4.26; 4.34.2: an issue, no fork): one
+  button opens GitHub with the pattern filled in: [The community library](#the-community-library).
 - **Game-time lights** (4.25): team colors only while the game is on, from
   a little before the start to a little after the final score:
   [Game-time lights](#game-time-lights).
@@ -2465,9 +2471,11 @@ temperature as a color instead of a pattern** in any weather rule does the
 same with your own conditions or temperatures (for example only below
 32 °F).
 
-The controller's own **Lightning** and **Snowflake** effects (in the
-Trimlight app's Pattern Library) aren't used yet: how they're set is still
-being worked out from captures. These looks are EaveLuxOS's own patterns.
+These looks are EaveLuxOS's own patterns, shown live, so they don't carry
+the controller's own **Lightning** or **Snowflake** effect. For a real storm
+on the lights, add Lightning to a pattern saved on the controller (see
+[Lightning and Snowflake](#lightning-and-snowflake-422)) and choose that
+pattern in a weather rule with **Thunderstorm** ticked.
 
 ### Severe weather alerts
 
@@ -2840,9 +2848,17 @@ same router, or devices the router can reach directly).
      default). Only the sound is used; the picture is dropped right away.
      No delay and no room noise. This needs **Microsoft Edge** (built into
      Windows) or **Chrome**: Firefox and browsers built on it, such as
-     LibreWolf, can't share sound. (**Entire screen** with **Also share
-     system audio** works too where Edge or Chrome offers it, but that
-     switch doesn't appear on every computer.)
+     LibreWolf, can't share sound, and neither can **Safari** (4.34.2: it
+     says so when you start). (**Entire screen** with **Also share system
+     audio** works too where Edge or Chrome offers it, but that switch
+     doesn't appear on every computer.)
+   - **On a Mac** (video tutorial 52): in **Chrome**, share a tab as above;
+     choose **Chrome Tab** (Window and Entire Screen need macOS's screen
+     recording permission). In **Safari**, choose **A music file on this
+     computer** or the microphone (a MacBook's own microphone hears its
+     speakers, a moment late). If the microphone hears nothing, turn the
+     browser on in **System Settings › Privacy & Security › Microphone**,
+     then reload the page. Stereo Mix is a Windows setting; a Mac has none.
    - **Stereo Mix**: everything the computer plays, including the Spotify
      app. Many Windows sound cards have it, turned off: open **Sound
      settings › More sound settings › Recording**, right-click the list ›
@@ -2996,8 +3012,13 @@ Under **The lights follow**, **My pattern** plays one of your own patterns to
 the music instead of the controller's built-in music patterns: your colors
 and bulb counts, exactly as saved.
 
-- **Its brightness follows the music:** quiet bits dim (never quite dark),
-  loud bits and beats go full.
+- **It pumps with the beat** (4.34.1): each beat is a full-brightness
+  picture; between beats it rests at 40% to 75%, with how loud the music
+  is. When nothing is heard for 3 seconds (a gap between songs, or the
+  sound isn't reaching the page), it shows at full brightness, so the
+  pattern is always there to see.
+- **The lights come on for the show** (4.34.1), even if the schedule had them
+  off; when it ends, the schedule's own state comes back. Zones do the same.
 - **On each beat** it can **step along the roofline** by one color (its
   shortest color block), or **stay put** so only the brightness moves.
 - Any pattern of your own colors works: made in Create, a team's
@@ -3014,6 +3035,13 @@ address (**Setup › Local mode**) and must pass its **Speed test**. Then:
 2. Choose what to **Listen to** and **How long**, and tap **Start the show**.
    The pattern and On each beat can be changed while it runs.
 3. **Stop** brings the schedule back, as for every music show.
+
+**If the lights don't move with the music,** the page isn't hearing it:
+watch the meters under the show. They must jump with the music. A computer
+with no microphone near the speakers hears little or nothing from
+**Default microphone or line-in**; choose **Music playing in a browser tab**
+(Edge or Chrome; keep **Also share tab audio** on), **Stereo Mix**, or
+**A music file on this computer** instead (see *Listen to*, above).
 
 **What to expect.** The app sends each moment as a picture, about 4 a second
 (the speed test sets the most), the way it does for zones. So the pattern
@@ -3801,21 +3829,28 @@ pattern; it never changes your schedule or settings.
   and only to an `https://` address. Importing a file never changes it, and
   the app doesn't follow a redirect to anywhere else.
 
-**To share a pattern there (4.26):** the library is the public GitHub
-repository `ThinkTank4n6/eaveluxos-patterns`, and patterns arrive as proposals
-(pull requests) that are reviewed before they appear. You need a free GitHub
-account.
+**To share a pattern there (4.34.2: no fork or pull request):** the library
+is the public GitHub repository `ThinkTank4n6/eaveluxos-patterns`. You share
+a pattern by opening an *issue* there, which EaveLuxOS fills in for you. You
+need a free GitHub account.
 
 1. In **Patterns › My patterns**, press **Share** on the pattern, then
    **Share to the community library…** at the bottom.
 2. Check the **Name**, and add your name or handle (shown with it), a short
    **Description** and a few **Tags** (fall, autumn, orange…). Press **Next**.
-3. Press **Open GitHub** and sign in. GitHub opens with the pattern's file
-   already written for you.
-4. Press **Commit changes…**, then **Propose changes**, then **Create pull
-   request**. The library's automatic check runs on it.
-5. Once it's reviewed and merged, it appears in **Patterns › Community** for
-   everyone (within 15 minutes, or at once with **Refresh**).
+3. Press **Open GitHub** and sign in. GitHub's **Share a pattern** form opens
+   with the pattern already in it.
+4. Press **Create** (or **Submit new issue**). Don't change the pattern.
+5. A check answers on the issue within a minute or two: ✅ it passes, or ❌
+   what's wrong (edit the issue to fix it; it's checked again).
+6. Once the library's owner has tried it and approved it, it's added and the
+   issue closes. It appears in **Patterns › Community** for everyone (within
+   15 minutes, or at once with **Refresh**).
+
+If GitHub shows **"You need to fork this repository to propose changes"**,
+that's the older way (EaveLuxOS before 4.34.2, or a pattern too long for the
+form). Update EaveLuxOS, or press **Download the file instead** and attach
+the file to a new issue in the library.
 
 Only the pattern goes in the file (its colors, bulbs, animation, speed and
 brightness, under the name you give it); nothing about your home. EaveLuxOS
@@ -3999,6 +4034,7 @@ Sharing it helps other Trimlight owners know what works on their firmware.
 |---|---|
 | Another program uses port 8787 | The app moves to the next free port by itself and remembers it. To pick one, use **Setup › App › App address** (section 19). |
 | The browser says it can't connect, or the desktop icon says **Can't reach EaveLuxOS** | The program isn't running (the icon and bookmarks only show it). Click **Start EaveLuxOS** on that page (4.22.2; your browser asks first), or open the program from its folder (the page shows where it is). On Mac or Linux, when run from the source code, keep its window open. Turn on **Start automatically** (section 7) so it's always running. |
+| Mac: Find, Test connection or Music from this computer can't reach the controller | macOS 15 and newer ask before an app reaches devices on the home network. Open **System Settings › Privacy & Security › Local Network** and turn **EaveLuxOS** on (running from the folder instead of the app: turn on **Terminal**), then quit and open EaveLuxOS again. The Mac must be on the same home network as the controller, not a guest network. |
 | Mac: it didn't come back after a shutdown or restart | Open **EaveLuxOS** from **Applications** (nothing is lost; your settings are in ~/Library/Application Support/EaveLuxOS). If Home or **Setup › App** says it runs from a temporary copy or the disk image, quit, drag it into Applications, eject the .dmg and open it from there, then turn **Start automatically** on. It starts after someone logs in to the Mac. If phones still can't reach it, the Mac may have a new address after the restart: see **Setup › Accounts & access › Phones and other computers**, and reserve the Mac's address in your router. If macOS asks to allow incoming connections for EaveLuxOS, click **Allow**. |
 | "Couldn't check these with Trimlight" during setup | The app couldn't reach Trimlight, so your keys weren't checked yet. Check the internet connection and try again. If the message also says the **certificate check failed**: on a Mac, update to version 3.11.1 or later, which fixes this. Otherwise check the computer's date and time, and whether antivirus or network filtering software checks secure (HTTPS) connections. |
 | "Trimlight didn't accept these" | Re-enter the Client ID and Secret. They're case-sensitive, so check for spaces. Also check the computer's clock is correct, because Trimlight's sign-in uses the time. |

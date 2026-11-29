@@ -113,7 +113,12 @@ def finish_mac_app(app: Path, ver: str):
                  "CFBundleName": "EaveLuxOS", "CFBundleDisplayName": "EaveLuxOS",
                  "NSHumanReadableCopyright": "© 2026 Christopher A. Tankelewicz (ThinkTank4n6). MIT License.",
                  # 4.22.2: eaveluxos://start starts the app (the Start EaveLuxOS button; see launchlink.py)
-                 "CFBundleURLTypes": [{"CFBundleURLName": "com.eaveluxos.start", "CFBundleURLSchemes": ["eaveluxos"]}]})
+                 "CFBundleURLTypes": [{"CFBundleURLName": "com.eaveluxos.start", "CFBundleURLSchemes": ["eaveluxos"]}],
+                 # 4.34.2: macOS 15 asks before an app reaches devices on the home
+                 # network (the controller, in Local mode and music); this is the
+                 # reason it shows, instead of none
+                 "NSLocalNetworkUsageDescription": "EaveLuxOS talks to your Trimlight controller on your home network "
+                                                   "(Local mode and Music from this computer)."})
     plist.write_bytes(plistlib.dumps(info))
     if shutil.which("codesign"):
         subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], check=True)

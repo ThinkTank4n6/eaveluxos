@@ -568,6 +568,7 @@ class Packaging(unittest.TestCase):
             b.finish_mac_app(app, "9.9.9")
             info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
             self.assertTrue(info["LSUIElement"])
+            self.assertIn("home network", info["NSLocalNetworkUsageDescription"], "4.34.2: macOS 15 says why it asks")
             self.assertEqual(info["CFBundleShortVersionString"], "9.9.9")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

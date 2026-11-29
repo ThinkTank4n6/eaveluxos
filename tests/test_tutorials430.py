@@ -28,7 +28,7 @@ def node(expr):
 class Logic(unittest.TestCase):
     def test_fifty_in_order_and_links(self):
         t = node("console.log(JSON.stringify({n: T.LIST.length, first: T.LIST[0], tail: T.LIST[46], u: T.url(46), p: T.playlistUrl()}))")
-        self.assertEqual(t["n"], 50)
+        self.assertEqual(t["n"], 53)
         self.assertEqual(t["first"], "Set up EaveLuxOS")
         self.assertEqual(t["tail"], "Away from home with Tailscale")
         self.assertEqual(t["u"], "https://www.youtube.com/watch?list=PLCBJvcrvb6B0&index=47", "positions count from 1")
@@ -54,14 +54,14 @@ class Logic(unittest.TestCase):
         for n in news:
             for text, tut in n["items"]:
                 self.assertTrue(text)
-                self.assertTrue(tut is None or 0 <= tut < 50, (n, tut))
+                self.assertTrue(tut is None or 0 <= tut < 53, (n, tut))
         self.assertTrue(any(n["v"] == VERSION for n in news), f"this version ({VERSION}) is in What's new")
 
     def test_find(self):
         r = node("console.log(JSON.stringify([T.find('tailscale').map(x => x.n), T.find('weather').map(x => x.n), T.find('').length, T.find('zzz').length, T.groupOf(31)]))")
         self.assertEqual(r[0], [46])
         self.assertEqual(r[1], [28, 29, 30])
-        self.assertEqual((r[2], r[3]), (50, 0))
+        self.assertEqual((r[2], r[3]), (53, 0))
         self.assertEqual(r[4], "Alerts")
 
 
@@ -104,7 +104,12 @@ class Pages(ServerBase):
         pg = self.page()
         pg.goto(self.base + "#home")
         pg.wait_for_selector("#top:not([hidden])")
-        pg.wait_for_function("localStorage.getItem('elx.seen') !== null")
+        # (polled here: the page's own wait_for_function evaluates a string, which
+        # the app's Content Security Policy refuses when it has to try again)
+        for _ in range(200):
+            if pg.evaluate("localStorage.getItem('elx.seen')") is not None:
+                break
+            pg.wait_for_timeout(50)
         self.assertEqual(pg.evaluate("localStorage.getItem('elx.seen')"), VERSION)
         self.assertTrue(pg.is_hidden("#newbar"))
         self.assertEqual(self.errs, [])
@@ -133,7 +138,7 @@ class Pages(ServerBase):
         pg.wait_for_selector("[data-tutorials]")
         pg.click("[data-tutorials]")
         pg.wait_for_selector("#tlist .item")
-        self.assertEqual(pg.locator("#tlist .item").count(), 50)
+        self.assertEqual(pg.locator("#tlist .item").count(), 53)
         self.assertIn("#tutorials", pg.url)
         pg.fill("#tq", "tailscale")
         self.assertEqual(pg.locator("#tlist .item").count(), 1)

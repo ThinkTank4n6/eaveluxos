@@ -2,7 +2,7 @@
    Copyright (c) 2026 Christopher A. Tankelewicz (ThinkTank4n6)
 
    Video tutorials and What's new (4.30). The one-minute tutorials are a
-   YouTube playlist, in this order (00 to 49); each opens on YouTube in a new
+   YouTube playlist, in this order (00 to 52); each opens on YouTube in a new
    tab (nothing is embedded or loaded from YouTube by this page). After an
    update, each phone or computer is told once what's new since it last
    looked, with a "Watch how" for each change that has a tutorial.
@@ -24,6 +24,7 @@
     'Music shows', 'Music from this computer', 'Mood follow', 'Backup timer', 'Lights, controller and health',
     'Local mode', 'Pattern backups', 'Color correction', 'Location and time', 'Accounts and access',
     'Phones and tablets', 'Away from home with Tailscale', 'Share a pattern', 'Share to the community library', 'Updates, backups and starting up',
+    'Update on a Mac', 'Update on Windows', 'Music from this computer on a Mac',
   ];
   // Where in the app each one is (the tab it shows), for the list's headings.
   const GROUPS = [[0, 'Getting started'], [2, 'Patterns'], [9, 'House'], [13, 'Schedule'], [25, 'Alerts'], [35, 'Music'],
@@ -31,6 +32,10 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.34.2', items: [['Music from this computer on a Mac: Safari says up front that it can\u2019t share a tab\u2019s sound, and what works instead', 52],
+      ['Share to the community library: a GitHub issue, filled in for you (no fork or pull request)', null]] },
+    { v: '4.34.1', items: [['My pattern: the lights come on for the show, and it stays bright enough to see in a quiet bit', 36],
+      ['Video tutorials: updating on a Mac and on Windows, step by step', 51]] },
     { v: '4.34.0', items: [['Music from this computer \u203a My pattern: your own pattern to the music, brightening and stepping with the beat', 36]] },
     { v: '4.33.1', items: [['Lights no longer come back on at night after EaveLuxOS was quit (the cloud is told when they go off)', null]] },
     { v: '4.33.0', items: [['Patterns \u203a Create \u203a From a photo: the main colors of a picture as a pattern', 5]] },

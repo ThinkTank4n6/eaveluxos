@@ -1094,8 +1094,15 @@ function communityShareDialog(key) {
   }, { ok: 'Next' });
 }
 function communityNextDialog(r) {
-  dialog(`<h2>Propose it on GitHub</h2>
-    ${r.url ? `<ol class="small" style="padding-left:1.2em;margin:0">
+  // 4.34.2: an issue, which anyone signed in to GitHub can open; the file page
+  // (a fork and a pull request) only when the pattern is too long for that
+  dialog(`<h2>Share it on GitHub</h2>
+    ${r.issue ? `<ol class="small" style="padding-left:1.2em;margin:0">
+      <li>Press <b>Open GitHub</b> and sign in (a free account; no fork or pull request needed). The pattern is already filled in.</li>
+      <li>Press <b>Create</b> (or <b>Submit new issue</b>).</li>
+      <li>A check replies on the issue in a minute or two. Once the library\u2019s owner has tried it, your pattern appears in <b>Patterns \u203a Community</b> for everyone.</li></ol>
+      <div class="row"><a class="btn primary" href="${esc(r.issue)}" target="_blank" rel="noopener noreferrer">Open GitHub</a><button type="button" class="small ghost" data-dl>Download the file instead</button></div>`
+    : r.url ? `<ol class="small" style="padding-left:1.2em;margin:0">
       <li>Press <b>Open GitHub</b> and sign in. The file <code>${esc(r.filename)}</code> is already filled in.</li>
       <li>Press <b>Commit changes\u2026</b>, then <b>Propose changes</b>.</li>
       <li>Press <b>Create pull request</b>. The library\u2019s check runs; once it\u2019s reviewed and merged, your pattern appears in <b>Patterns \u203a Community</b> for everyone.</li></ol>
@@ -3064,11 +3071,17 @@ function linkOpts() {
 function linkSave(o) { try { localStorage.setItem('linkopts', JSON.stringify(o)); } catch { /* private window */ } }
 // Firefox and browsers built on it (LibreWolf, Waterfox) can share a screen
 // but never its sound (4.1.3).
-const SHARES_SOUND = !/Firefox\//.test(navigator.userAgent);
+// 4.34.2: Safari shares a tab's picture but never its sound (macOS and iPad), so it's
+// told plainly instead of "No sound was shared" after picking a tab.
+const SAFARI = /Safari\//.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\/|CriOS|FxiOS|OPR\//.test(navigator.userAgent);
+const MAC = /Macintosh|Mac OS X/.test(navigator.userAgent);
+const SHARES_SOUND = !/Firefox\//.test(navigator.userAgent) && !SAFARI;
 async function linkListen(input, holdBack) {
   if (input === 'file') return null;                  // 4.13: played here (linkStart)
   if (input === 'screen') {
-    if (!SHARES_SOUND) throw new Error('This browser (Firefox or one built on it, like LibreWolf) can\u2019t share a tab\u2019s sound. Choose Stereo Mix under Listen to (see the note below), or open the app in Microsoft Edge or Chrome for tab sharing.');
+    if (!SHARES_SOUND) throw new Error(SAFARI
+      ? 'Safari can\u2019t share a tab\u2019s sound. Open this page in Chrome (or Edge) to share a tab, or choose A music file on this computer, or the microphone, under Listen to.'
+      : 'This browser (Firefox or one built on it, like LibreWolf) can\u2019t share a tab\u2019s sound. Choose Stereo Mix under Listen to (see the note below), or open the app in Microsoft Edge or Chrome for tab sharing.');
     if (!navigator.mediaDevices.getDisplayMedia) throw new Error('This browser can\u2019t share the computer\u2019s sound. Use Chrome or Edge, or choose a microphone or line-in.');
     // 4.1.3: open on the list of tabs. A tab playing music shares its sound
     // with "Also share tab audio", which is on by default; "Also share system
@@ -3153,7 +3166,7 @@ async function linkStart() {
   if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
   const fd = new Float32Array(an.frequencyBinCount);
   Object.assign(LINK, { on: true, stream, ctx, audio, held, edges: Bands.edges(ctx.sampleRate, an.fftSize), sent: 0, since: Date.now(), gain: o.gain,
-    beat: Beat.create(ctx.sampleRate, an.fftSize), music: null, devs, zfps: 4, rtt: [], mine: mp, move: o.move, offset: 0, stepped: -1e9 });
+    beat: Beat.create(ctx.sampleRate, an.fftSize), music: null, devs, zfps: 4, rtt: [], mine: mp, move: o.move, offset: 0, stepped: -1e9, pumped: -1e9, heard: null });
   if (stream) stream.getTracks().forEach(t => t.addEventListener('ended', () => { if (LINK.on) { LINK.err = 'The sound stopped being shared.'; linkStop(); } }));
   if (fromFile) LINK.play(LINK.fileAt);
   let last = 0, lastFrame = 0, lastAn = 0;
@@ -3178,7 +3191,10 @@ async function linkStart() {
           if (LINK.move === 'step' && LINK.beat.lastBeat > LINK.stepped) { LINK.stepped = LINK.beat.lastBeat; LINK.offset += MusicZones.beatStep(LINK.mine.counts); }
           // Full colors here; the app computer corrects them as it does your patterns, then dims them to `level`
           const f = MusicZones.patternFrame({ colors: LINK.mine.colors, counts: LINK.mine.counts, music: { pulse: 1 }, offset: LINK.offset, maxSlots: MAX_SLOTS });
-          LINK.level = MusicZones.level(music);
+          // 4.34.1: a full-brightness picture for each beat, resting lower between (a pump you can see)
+          const beatNew = LINK.beat.lastBeat > LINK.pumped;
+          if (beatNew) LINK.pumped = LINK.beat.lastBeat;
+          [LINK.level, LINK.heard] = MusicZones.showLevel(music, now, LINK.heard, beatNew || (LINK.sync && ctx.currentTime < LINK.sync.flashUntil));
           for (const d of LINK.devs) frames[d] = { colors: f.colors, counts: f.counts };
         } else for (const d of LINK.devs) {
           const z = zoneSetup(d), maps = LINK.sync && ctx.currentTime < LINK.sync.flashUntil ? z.maps.map(m => ({ ...m, color: '#FFFFFF', follows: m.follows === 'off' ? 'off' : 'beat' })) : z.maps;
@@ -3323,7 +3339,7 @@ async function linkPanel(box, fresh = true) {
       ${zones ? '' : `<label class="field">Sensitivity <span class="muted small" id="lksensv">${o.sensitivity}</span><input type="range" id="lksens" min="${sens[0]}" max="${sens[sens.length - 1]}" value="${o.sensitivity}" ${ro ? 'disabled' : ''}></label>`}
       <label class="field">Sound delay <span class="muted small" id="lkdelayv">${o.delay} ms</span><input type="range" id="lkdelay" min="0" max="1000" step="10" value="${o.delay}" ${ro || (LINK.on && !LINK.held) ? 'disabled' : ''}></label>
       <label class="field">Input level <span class="muted small" id="lkgainv">${o.gain > 0 ? '+' : ''}${o.gain} dB</span><input type="range" id="lkgain" min="-18" max="18" step="3" value="${o.gain}" ${ro ? 'disabled' : ''}></label></div>
-    <p class="hint">${canDelay ? '<b>Sound delay</b> holds back what you hear so it lands with the lights, which trail the music by the time it takes to reach the controller. ' + (zones ? 'Start the show, tap <b>Sync test</b> and move it until the flashes land on the clicks.' : 'Start at the suggestion shown during the show and adjust by ear.') : 'A microphone, line-in or Stereo Mix is heard in the room as it plays, so its sound can\u2019t be held back; Sound delay is for a browser tab\u2019s sound and music files.'}</p>
+    <p class="hint">${canDelay ? '<b>Sound delay</b> holds back what you hear so it lands with the lights, which trail the music by the time it takes to reach the controller. ' + (zones ? 'Start the show, tap <b>Sync test</b> and move it until the flashes land on the clicks.' : 'Start at the suggestion shown during the show and adjust by ear.') : `A microphone${MAC ? ' or line-in' : ', line-in or Stereo Mix'} is heard in the room as it plays, so its sound can\u2019t be held back; Sound delay is for a browser tab\u2019s sound and music files.`}</p>
     ${LINK.on ? `<div class="meters" id="lkmeters" aria-live="off">
         ${['bass', 'mid', 'treble'].map(k => `<div class="mband" data-m="${k}"><span>${{ bass: 'Bass', mid: 'Mids', treble: 'Treble' }[k]}</span><b><i></i></b></div>`).join('')}
         <div class="row small"><span class="beatdot" data-m="beat" aria-hidden="true"></span><b data-m="bpm">Finding the tempo\u2026</b><span class="muted" data-m="fps"></span></div>
@@ -3336,7 +3352,9 @@ async function linkPanel(box, fresh = true) {
     ${MOOD.on ? '<p class="callout small">Mood follow is listening. Stop it first: both can\u2019t run the lights at once.</p>' : ''}
     ${st.show && !LINK.on ? '<p class="callout small">A music show is already on. Stop it above first.</p>' : ''}
     ${LINK.err || st.error ? `<p class="callout warn small">${esc(LINK.err || st.error)}</p>` : ''}
-    <p class="hint"><b>Music in a browser tab</b> (YouTube, Spotify\u2019s web player): play it in another tab, start the show and pick that tab; keep \u201cAlso share tab audio\u201d on. <b>Everything this computer plays</b> (the Spotify app, a playlist): in Windows, open Sound settings \u203a More sound settings \u203a Recording, right-click \u203a Show disabled devices, and enable <b>Stereo Mix</b> (if your sound card has it); then choose it under Listen to. A microphone works too, a moment late.</p>
+    <p class="hint"><b>Music in a browser tab</b> (YouTube, Spotify\u2019s web player): play it in another tab, start the show and pick that tab; keep \u201cAlso share tab audio\u201d on. ${MAC
+      ? '<b>On a Mac</b>, tab sharing needs Chrome or Edge: Safari can\u2019t share sound. In Safari, choose a music file, or the microphone (a MacBook\u2019s own microphone hears its speakers, a moment late).'
+      : '<b>Everything this computer plays</b> (the Spotify app, a playlist): in Windows, open Sound settings \u203a More sound settings \u203a Recording, right-click \u203a Show disabled devices, and enable <b>Stereo Mix</b> (if your sound card has it); then choose it under Listen to. A microphone works too, a moment late.'}</p>
     <p class="hint">Experimental: built from captures of the Trimlight app (firmware 1.17.77). The computer and the controller must be on the same home network.</p>`;
   // Kept, so the answer stays when the panel redraws (every 15 seconds).
   const show = html => { LINK.out = html; const o2 = $('#lkout'); if (o2) o2.innerHTML = html; };
@@ -4176,7 +4194,7 @@ VIEWS.settings = async (sec) => {
       ${admin ? `<label class="check"><input type="checkbox" id="updon" ${u.enabled ? 'checked' : ''}> Check GitHub for a new version once a day</label>
         <div><button class="small ghost" data-updnow ${u.enabled ? '' : 'disabled'}>Check now</button></div>` : ''}
       ${admin ? updInstallHtml(u) : ''}
-      <p class="note">The app computer only asks GitHub which version is newest; nothing about your home is sent, and nothing is downloaded or installed by itself.</p>`;
+      <p class="note">The app computer only asks GitHub which version is newest; nothing about your home is sent${u.auto && admin && (u.install || {}).ok ? '. New versions are installed by themselves, as ticked above' : ', and nothing is downloaded or installed by itself'}.</p>`;
     const on = $('#updon');
     if (on) on.onchange = () => busy(null, () => api('update/settings', { body: { enabled: on.checked } }))
       .then(r => { drawUpdates(r); updateBar(r); }).catch(() => { on.checked = !on.checked; });

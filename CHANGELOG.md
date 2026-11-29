@@ -1,5 +1,76 @@
 # Changelog
 
+## 4.34.2: Music on a Mac, and sharing without a fork
+
+- **Safari can't share a tab's sound** (macOS or iPad: it shares the
+  picture only). Choosing Music playing in a browser tab in Safari ended,
+  after picking a tab, in "No sound was shared", which reads as a mistake
+  in picking. Safari is now told up front (as Firefox is): the option says
+  Edge or Chrome only, and Start says Safari can't, with what works there
+  (Chrome or Edge for a tab; a music file or the microphone).
+- **On a Mac, the notes are a Mac's:** the Stereo Mix steps (a Windows
+  setting) give way to what a Mac has.
+- **macOS's Local Network permission:** the Mac app now gives macOS its
+  reason when macOS 15 asks to reach devices on the home network
+  (`NSLocalNetworkUsageDescription`), and the manual's troubleshooting
+  table says where to turn it on if it was refused (Find, Test connection
+  and Music from this computer can't reach the controller without it).
+- **Sharing to the community library with an issue, not a fork** (Jeff,
+  Nov 29: "You need to fork this repository to propose changes"; an owner
+  before him couldn't fork at all). **Open GitHub** now opens the library's
+  **Share a pattern** issue form with the pattern filled in: anyone signed
+  in to GitHub can submit it. In the library, the new **Pattern from an
+  issue** workflow checks it exactly as a pattern file is checked and
+  answers on the issue; the owner's `/approve` comment adds it, rebuilds
+  `index.json` and closes the issue (`tools/community-library/issue_pattern.py`,
+  `.github/workflows/from-issue.yml`, `.github/ISSUE_TEMPLATE/`). The
+  issue's text is untrusted: it reaches Python only through an environment
+  variable, is only parsed as JSON, and the only file ever written is
+  `patterns/<checked name>.json`. A pattern too long for an address still
+  gets the file page.
+- **Video tutorial 52:** Music from this computer on a Mac, in Chrome
+  (sharing a tab) and in Safari.
+
+## 4.34.1: My pattern on the real lights
+
+Chris, Nov 29, 11:18 to 11:23 AM: "when I start a music show from My
+patterns, it shuts the lights off ... no pattern is showing."
+
+- **Live frames while the lights were off** (the first try): the schedule
+  had the lights off, and a zones or My pattern show sent its frames without
+  switching them on, so nothing could show. A show now switches the lights
+  on first, on its own connection, before the first frame; the app notes
+  that it did, so the schedule's "off" afterward is sent, not skipped.
+  Repro: `tests/repro_min_zones_lights_off.py`.
+- **Too dim to see, and not dancing** (the second and third tries, lights
+  on, in daylight): quiet bits were a quarter of the corrected colors
+  (Christmas's green, `#00C000`, went out as `#002200`), and steady loud
+  music kept the brightness near full, so at 4 to 8 pictures a second
+  nothing seemed to move (a beat's flash fades in a tenth of a second,
+  between two pictures). Now each beat is a full-brightness picture and it
+  rests at 40% to 75% between beats, with the loudness: a pump on every
+  beat. While nothing has been heard for 3 seconds (no sound reaching the
+  page, a gap between songs) it shows at full brightness
+  (`MusicZones.showLevel`).
+- Manual: if the lights don't move with the music, the page isn't hearing
+  it (the meters); which Listen to to choose on a computer with no
+  microphone.
+- **The log says what went out:** the first frame of each zones or My
+  pattern show (its colors and the brightest channel).
+- **"Changed outside" says whose word it was** (Chris's log, Nov 28 to 29:
+  "before off; now on" every 12 minutes from 11 PM to 12:24 AM and 6:19 to
+  6:56 AM): Trimlight's cloud's switch, and the controller's own over the
+  home network, so the log shows whether the lights really came on.
+- **Updates:** with Install new versions by themselves on, the note no longer
+  says nothing is installed by itself.
+- **Video tutorials 50 and 51:** updating on a Mac and on Windows.
+- Tests: two page tests waited with a string that the page evaluates, which
+  the app's Content Security Policy refuses when it has to try again (a
+  failure about one run in eight); they poll instead.
+- Manual: the weather looks section said the controller's Lightning and
+  Snowflake "aren't used yet" (true before 4.22); it now says how to use
+  them in a weather rule.
+
 ## 4.34.0: your own pattern to the music
 
 Asked for by Chris and several users: a pattern of their own in Music from

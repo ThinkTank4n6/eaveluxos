@@ -25,11 +25,19 @@ EaveLuxOS shows the patterns within 15 minutes (or straight away with
 
 ## Share a pattern
 
-**The easy way (EaveLuxOS 4.26 and later):** in **Patterns › My patterns**,
+**The easy way (EaveLuxOS 4.34.2 and later):** in **Patterns › My patterns**,
 press **Share** on the pattern, then **Share to the community library…**. Give
 it a name, your name or handle, a description and tags, press **Next**, then
-**Open GitHub**. GitHub opens with the file already written: press **Commit
-changes…**, **Propose changes**, then **Create pull request**.
+**Open GitHub**. GitHub's **Share a pattern** form opens with the pattern in
+it: press **Create** (or **Submit new issue**). No fork or pull request.
+
+The **Pattern from an issue** workflow checks it and answers on the issue
+within a minute or two (✅, or ❌ with what to fix; editing the issue checks
+it again). When the library's owner comments `/approve`, it's added to
+`patterns/`, `index.json` is rebuilt, and the issue is closed.
+
+(EaveLuxOS 4.26 to 4.34.1 opened GitHub's new-file page instead, which needs
+a fork and a pull request; that still works too.)
 
 **By hand:**
 
@@ -58,7 +66,16 @@ changes…**, **Propose changes**, then **Create pull request**.
 3. Open a pull request. The **Check patterns** check runs
    `python3 build_index.py`; fix anything it lists.
 
-## Review and merge (owner)
+## Review and approve (owner)
+
+**A shared issue** (titled `Pattern: …`): when its check says ✅, try the
+pattern (copy it from the issue into **Patterns › Create**, or wait: it's
+checked again when added). Comment `/approve` to add it; only the owner (and
+members or collaborators) can. Anything else: close the issue. The
+workflow needs nothing set up beyond copying `.github/` and
+`issue_pattern.py` into the repository.
+
+**A pull request:**
 
 Merge only when **Check patterns** has passed. Try the pattern before merging:
 the pull request's file is plain text, and

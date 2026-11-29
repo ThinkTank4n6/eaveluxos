@@ -97,6 +97,19 @@ def _brief_effect(e) -> str:
     return ", ".join(out) or "an empty pattern"
 
 
+def _switch_sources(d: dict) -> str:
+    """4.34.1: whose word the switch is: Trimlight's cloud, and the controller
+    itself over the home network when it was asked (Chris's log, Nov 28-29:
+    "now on" every 12 minutes; were the lights really on?)."""
+    if "lan_switch_raw" not in d:
+        return ""
+    cloud = SWITCH_WORD.get(d.get("cloud_switch_raw"), d.get("cloud_switch_raw"))
+    lan = d["lan_switch_raw"]
+    if lan not in (0, 1, 2):
+        return f" (Trimlight's cloud said {cloud}; the controller didn't answer over the home network.)"
+    return f" (Trimlight's cloud said {cloud}; the controller itself, over the home network, {SWITCH_WORD[lan]}.)"
+
+
 def _brief_seen(seen) -> str:
     """A read-back as kept by the "changed outside" check, for the log."""
     try:
@@ -1287,6 +1300,7 @@ class Controller:
             if ("switch" in self.lan_sent.get(d["id"], ()) and self.lan is not None
                     and d["switch_raw"] != self.lan_state.get(d["id"])):
                 sw = self.lan.switch(d["id"])
+                d["lan_switch_raw"] = sw          # 4.34.1: for the log (None: it didn't answer)
                 if sw in (0, 1, 2):           # 4.16.6: 2 is its own Timer mode (Nov 21 capture)
                     d["switch_raw"], d["switch"] = sw, ("off", "on", "timer")[sw]     # Home shows it too (4.4.1)
         restored = None
@@ -1339,10 +1353,10 @@ class Controller:
                 # the same new report twice in a row (a single odd report
                 # isn't enough, as for the switch below): act on it
                 moved.append(d)
-                log.info("What Trimlight's cloud reported for %s: before %s; now %s; sent over the home network: %s.",
+                log.info("What Trimlight's cloud reported for %s: before %s; now %s; sent over the home network: %s.%s",
                          d["name"], _brief_seen(base), _brief_seen(seen),
                          _brief_effect(self.sent_effect.get(d["id"])) if "pattern" in parts else
-                         {0: "off", 1: "on", 2: "timer"}.get(self.lan_state.get(d["id"]), "?"))
+                         {0: "off", 1: "on", 2: "timer"}.get(self.lan_state.get(d["id"]), "?"), _switch_sources(d))
                 self.cloud_seen[d["id"]] = seen
                 self.cloud_moving.pop(d["id"], None)
             else:

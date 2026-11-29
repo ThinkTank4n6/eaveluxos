@@ -111,7 +111,12 @@ class Browser(ServerBase):
         pg.click("#dlg button.primary")
         pg.wait_for_selector("#dlg a.btn.primary", timeout=20000)
         href = pg.get_attribute("#dlg a.btn.primary", "href")
-        self.assertTrue(href.startswith("https://github.com/ThinkTank4n6/eaveluxos-patterns/new/main?filename=patterns%2Ffall.json"), href)
+        # 4.34.2: an issue (no fork), with the pattern filled in
+        self.assertTrue(href.startswith("https://github.com/ThinkTank4n6/eaveluxos-patterns/issues/new?template=share-a-pattern.yml"), href)
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+        self.assertEqual(q["title"], ["Pattern: Fall"])
+        self.assertEqual(json.loads(q["pattern"][0])["pattern"]["colors"][0], "#341202")
+        self.assertIn("no fork", pg.inner_text("#dlg"))
         self.assertEqual(pg.get_attribute("#dlg a.btn.primary", "target"), "_blank")
         self.assertLessEqual(pg.evaluate("document.documentElement.scrollWidth"), 390)
         self.assertEqual(errs, [])

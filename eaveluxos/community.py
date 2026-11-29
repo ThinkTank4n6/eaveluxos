@@ -196,6 +196,25 @@ def new_file_url(settings: dict, filename: str, text: str) -> str | None:
     return f"https://github.com/{owner}/{repo}/new/{branch}?{q}"
 
 
+ISSUE_URL_MAX = 7000          # GitHub refuses much longer addresses
+
+
+def new_issue_url(settings: dict, name: str, text: str) -> str | None:
+    """4.34.2: GitHub's form for sharing a pattern with an issue (the
+    library's Share a pattern form), with the pattern filled in. Anyone
+    signed in to GitHub can open an issue: no fork, no pull request (two
+    owners couldn't get past "You need to fork this repository"). None when
+    the library isn't on GitHub or the pattern is too long for an address
+    (then the file page, new_file_url, is the way)."""
+    u = urllib.parse.urlparse(base_url(settings))
+    parts = [x for x in u.path.split("/") if x]
+    if u.hostname != "raw.githubusercontent.com" or len(parts) < 3:
+        return None
+    q = urllib.parse.urlencode({"template": "share-a-pattern.yml", "title": f"Pattern: {name}", "pattern": text.strip()})
+    url = f"https://github.com/{parts[0]}/{parts[1]}/issues/new?{q}"
+    return url if len(url) <= ISSUE_URL_MAX else None
+
+
 class Library:
     def __init__(self, opener=None, clock=time.time):
         self.opener, self.clock = opener, clock

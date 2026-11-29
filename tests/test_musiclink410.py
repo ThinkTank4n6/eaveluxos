@@ -608,6 +608,23 @@ class Browser(unittest.TestCase):
         pg.wait_for_selector("#linkbox .callout.warn")
         self.assertIn("LibreWolf", pg.inner_text("#linkbox .callout.warn"))
         self.assertIsNone(app.ctrl.music, "nothing started")
+        # 4.34.2: Safari on a Mac shares a tab's picture but not its sound: said
+        # up front, with what works there, instead of "No sound was shared".
+        ctx = br.new_context(user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+                                        "(KHTML, like Gecko) Version/18.1 Safari/605.1.15")
+        self.addCleanup(ctx.close)
+        pg = ctx.new_page()
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(base + "#music")
+        pg.wait_for_selector("#linkbox [data-lkgo]")
+        self.assertIn("Edge or Chrome only", pg.inner_text("#lkin"))
+        self.assertIn("On a Mac", pg.inner_text("#linkbox"))
+        self.assertNotIn("Stereo Mix", pg.inner_text("#linkbox"), "a Windows setting, not on a Mac")
+        pg.select_option("#lkin", "screen")
+        pg.click("#linkbox [data-lkgo]")
+        pg.wait_for_selector("#linkbox .callout.warn")
+        self.assertIn("Safari can\u2019t share a tab\u2019s sound", pg.inner_text("#linkbox .callout.warn"))
+        self.assertIsNone(app.ctrl.music, "nothing started")
         self.assertEqual(errors, [])
         self.assertEqual(ctl.errors, [])
 

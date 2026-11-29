@@ -1,0 +1,73 @@
+# 4.34.2: a pattern shared with an issue (Share a pattern). When it's opened or
+# edited, it's checked and the check's answer is posted on it. When the
+# library's owner comments /approve, it's added to patterns/, index.json is
+# rebuilt, and the issue is closed. The issue's text is untrusted: it reaches
+# Python only through an environment variable (never written into a command),
+# and only a checked file named from its checked name is ever written.
+name: Pattern from an issue
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created]
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: library
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.event_name == 'issues' && github.event.issue.state == 'open' && startsWith(github.event.issue.title, 'Pattern:')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check it
+        env:
+          BODY: ${{ github.event.issue.body }}
+        run: python3 issue_pattern.py check > reply.md || true
+      - name: Answer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: gh issue comment "$NUMBER" --body-file reply.md
+  add:
+    if: >-
+      github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+      startsWith(github.event.issue.title, 'Pattern:') &&
+      startsWith(github.event.comment.body, '/approve') &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Add it
+        id: add
+        env:
+          BODY: ${{ github.event.issue.body }}
+        run: python3 issue_pattern.py add > reply.md
+      - name: Save it
+        env:
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add patterns
+          git diff --cached --quiet || git commit -m "Add a pattern shared in issue #$NUMBER"
+          git pull --rebase
+          python3 build_index.py
+          git add index.json
+          git diff --cached --quiet || git commit -m "Rebuild index.json"
+          git push
+      - name: Answer and close
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: gh issue close "$NUMBER" --comment "$(cat reply.md)"
+      - name: Say what went wrong
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ -s reply.md ]; then gh issue comment "$NUMBER" --body-file reply.md
+          else gh issue comment "$NUMBER" --body "Couldn't add it: see the Actions tab."; fi
