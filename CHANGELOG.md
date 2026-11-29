@@ -1,5 +1,39 @@
 # Changelog
 
+## 4.34.0: your own pattern to the music
+
+Asked for by Chris and several users: a pattern of their own in Music from
+this computer instead of the controller's music patterns. Those 18 are in
+the controller's firmware; music mode only picks one by number, so they
+can't be changed or added to.
+
+- **Music › Music from this computer › The lights follow › My pattern:** any
+  pattern of your own colors (Create, Teams or community; up to 30 colors),
+  shown live with the zones engine (4.13: speed test, the newest frame only,
+  slowing down when the controller lags, ending when it stops answering).
+  Its brightness follows the music (a quarter at the quietest, full on a
+  beat, in 8 steps); **On each beat** it steps along the roofline by its
+  shortest color block, or stays put. The pattern and On each beat can be
+  changed during a show.
+- `static/musiczones.js`: `patternFrame` (the pattern from any point along
+  it: a block split in two when it starts partway, by whole blocks when the
+  pattern already uses all 30; blocks of more than 90 bulbs split),
+  `beatStep` and `level`, tested with Node.
+- My pattern's frames get the color correction your patterns get (unless
+  the pattern is set to exact colors), and then the music's brightness, on
+  the app computer: dimming first would have made the quiet bits nearly
+  dark. My zones' frames are unchanged.
+- Code review (4.34): stopping a My pattern show (Stop, or closing the page)
+  told the controller's music mode instead of the frames engine, so the show
+  would have run on in the app computer until it timed out (20 seconds);
+  `beatStep` of an empty pattern gave Infinity; the color correction above.
+- Manual: the music patterns can't be changed; My pattern (section 15).
+- Tests: `tests/test_mypattern434.py` (frames: as saved, brightness, stepping,
+  a full pattern, long blocks and odd input; correction then brightness,
+  zones unchanged, checked; in the browser with a fake microphone: choose,
+  speed test, frames reach the controller, it steps on beats, Stop ends it
+  in the app).
+
 ## 4.33.1: lights off tells the cloud too
 
 Chris's log, Nov 28 (still on 4.28.2): after a Quit at 11:53 PM and a

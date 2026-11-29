@@ -45,7 +45,7 @@ from .controller import Controller
 from . import safety
 from .safety import SafetyNet
 from .schedule import (CELEBRATE_POINTS, ConfigError, Effect, SetupNeeded, add_real, build_config, calendar_settings, color_gamma,
-                       find_look, tz_info, ts)
+                       find_look, gamma_correct, tz_info, ts)
 from .store import Conflict, Store, check_password, hash_password, needs_rehash
 
 _DUMMY_HASH = hash_password("timing-equalizer-not-a-password")
@@ -2001,11 +2001,33 @@ class App:
             tab, frames = b.get("tab"), b.get("frames")
             if not isinstance(frames, dict) or len(frames) > 20:
                 raise ApiError("A frame for each controller.")
+            # 4.34: My pattern's frames get the color correction your patterns get
+            # (Setup's colors), so the pattern looks as it does from the schedule.
+            # Then its brightness (`level`, 0.05-1) scales the corrected colors, as
+            # the controller's own brightness would: dimming before correcting
+            # would make a quiet bit nearly dark.
+            gamma = c.cfg.gamma if b.get("correct") is True and c.cfg else None
+            level = b.get("level")
+            if level is not None and (isinstance(level, bool) or not isinstance(level, (int, float)) or not 0.05 <= level <= 1):
+                raise ApiError("The brightness of a frame is from 0.05 to 1.")
             out = {}
             for dev, f in frames.items():
                 zs = self.zoneshows.get(dev)
+                cols = (f or {}).get("colors")
+                if (gamma or level is not None) and isinstance(cols, list) and all(isinstance(x, str) and len(x) == 7 and x[0] == "#" for x in cols):
+                    try:
+                        def fix(x):
+                            v = int(x[1:], 16)
+                            if gamma:
+                                v = gamma_correct(v, gamma)
+                            if level is not None:
+                                v = sum(min(255, round(((v >> s) & 255) * level)) << s for s in (16, 8, 0))
+                            return "#%06X" % v
+                        cols = [fix(x) for x in cols]
+                    except ValueError:
+                        pass                    # (a bad color is refused just below)
                 try:
-                    out[dev] = bool(zs and zs.feed((f or {}).get("colors"), (f or {}).get("counts"), tab))
+                    out[dev] = bool(zs and zs.feed(cols, (f or {}).get("counts"), tab))
                 except ValueError as e:
                     raise ApiError(str(e)) from None
             st = self.musiczones_status()

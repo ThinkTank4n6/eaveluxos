@@ -31,6 +31,7 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.34.0', items: [['Music from this computer \u203a My pattern: your own pattern to the music, brightening and stepping with the beat', 36]] },
     { v: '4.33.1', items: [['Lights no longer come back on at night after EaveLuxOS was quit (the cloud is told when they go off)', null]] },
     { v: '4.33.0', items: [['Patterns \u203a Create \u203a From a photo: the main colors of a picture as a pattern', 5]] },
     { v: '4.32.0', items: [['Patterns \u203a Teams: two ready-made patterns for every team, in its own colors', 20]] },

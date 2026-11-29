@@ -68,7 +68,48 @@
     catch { return Infinity; }
   }
 
-  const api = { FOLLOWS, SHOWS, frame, worst, dim };
+  /* 4.34: one of your own patterns, to the music. Its colors and bulb counts
+     as saved (repeating along the roofline, as always); its brightness
+     follows how loud the music is (never below `floor`, so it doesn't go
+     dark in a quiet bit), and `offset` (bulbs) moves it along the roofline:
+     the page adds a step on each beat. colors/counts as in the pattern;
+     music as above. Returns {colors, counts, key}. */
+  const LEVEL_STEPS = 8;
+  function level(music, floor = 0.25) {
+    const m = music || {};
+    const v = Math.max(0, Math.min(1, Math.max(+m.bass || 0, +m.mid || 0, (+m.treble || 0) * 0.8, +m.pulse || 0)));
+    return floor + (1 - floor) * Math.round(v * LEVEL_STEPS) / LEVEL_STEPS;
+  }
+  function patternFrame({ colors, counts, music, offset = 0, floor = 0.25, maxSlots = 30 }) {
+    if (!Array.isArray(colors) || !colors.length || !Array.isArray(counts) || counts.length !== colors.length)
+      throw new Error('Choose one of your patterns first.');
+    const cs = colors.map(hex), ns = counts.map(n => Math.max(1, Math.min(90, Math.round(+n) || 1)));
+    const period = ns.reduce((a, b) => a + b, 0);
+    let off = ((Math.round(+offset) || 0) % period + period) % period;
+    // Where the roofline starts in the pattern: block i, `into` bulbs in.
+    let i = 0, into = off;
+    while (into >= ns[i]) { into -= ns[i]; i = (i + 1) % ns.length; }
+    // Splitting a block in two needs one more slot: with a full pattern, move by whole blocks instead.
+    if (into && cs.length >= maxSlots) into = 0;
+    const outC = [], outN = [];
+    const add = (c, n) => { const k = outC.length - 1; if (k >= 0 && outC[k] === c) outN[k] += n; else { outC.push(c); outN.push(n); } };
+    const k = level(music, floor);
+    for (let j = 0; j < ns.length; j++) {
+      const b = (i + j) % ns.length;
+      add(dim(cs[b], k), j === 0 ? ns[b] - into : ns[b]);
+    }
+    if (into) add(dim(cs[i], k), into);
+    // A block may now be longer than a slot holds (two of the same color met): split it again.
+    const fc = [], fn = [];
+    outC.forEach((c, j) => { let n = outN[j]; while (n > 0) { const take = Math.min(90, n); fc.push(c); fn.push(take); n -= take; } });
+    if (fc.length > maxSlots) throw new Error(`That pattern needs ${fc.length} color blocks; a controller takes ${maxSlots}.`);
+    return { colors: fc, counts: fn, key: fc.map((c, j) => c + fn[j]).join('') };
+  }
+  /* How far a beat moves the pattern: its shortest block, so each beat
+     visibly steps it along by one color. */
+  const beatStep = counts => (Array.isArray(counts) && counts.length ? Math.min(...counts.map(n => Math.max(1, Math.round(+n) || 1))) : 1);
+
+  const api = { FOLLOWS, SHOWS, frame, worst, dim, patternFrame, beatStep, level };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MusicZones = api;
 })(typeof window !== 'undefined' ? window : globalThis);

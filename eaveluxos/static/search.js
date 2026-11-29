@@ -74,7 +74,7 @@
     { t: 'Phone alerts', w: 'Alerts', v: 'alerts', f: 'phone', k: 'notification push ntfy phone message problem power cut outage offline was off sent lately' },
     // Music
     { t: 'Music show', w: 'Music', v: 'music', h: 'Music show', k: 'music show start stop dance' },
-    { t: 'Music from this computer', w: 'Music', v: 'music', h: 'Music from this computer', k: 'sound audio microphone share tab spotify youtube local link lan levels music pattern sensitivity color' },
+    { t: 'Music from this computer', w: 'Music', v: 'music', h: 'Music from this computer', k: 'sound audio microphone share tab spotify youtube local link lan levels music pattern sensitivity color my own pattern' },
     { t: 'Music zones (sync 2.0)', w: 'Music', v: 'music', h: 'Music from this computer', k: 'music zones bass mid treble beat bpm tempo fft frequency meter glow speed test sync' },
     { t: 'Sound delay', w: 'Music', v: 'music', h: 'Music from this computer', k: 'latency delay sync test lag music file mp3 play' },
     { t: 'Mood follow', w: 'Music', v: 'music', h: 'Mood follow', k: 'mood calm lively party microphone' },

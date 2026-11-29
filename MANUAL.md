@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.33.1 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.34.0 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -97,6 +97,11 @@ settings.*
 ---
 
 ## What's new
+
+**4.34: your own pattern to the music**
+- **Music from this computer › My pattern:** one of your own patterns, its
+  brightness following the music and stepping along the roofline on each
+  beat (section 15, *My pattern*).
 
 **4.33: colors from a photo**
 - **Lights coming back on at night** (4.33.1): turning them off also tells
@@ -2868,8 +2873,10 @@ never holds up the music, and anything the controller sends that this app
 doesn't understand is skipped (and noted once in the log). Only one page runs it at a time,
 and mood follow can't run at the same time.
 
-**The music patterns** are built into the controller, so they're the same as
-in the Trimlight app:
+**The music patterns** are built into the controller (its firmware), so
+they're the same as in the Trimlight app, and they can't be changed or added
+to: music mode only picks one by number. To use a pattern of your own, see
+*My pattern* (4.34), below.
 
 | # | Pattern | # | Pattern |
 |---|---|---|---|
@@ -2982,6 +2989,38 @@ second that the controller answers. If its answers come late twice in a
 row, the show slows down a step (and can speed up again later); if it stops
 answering for six seconds, the show ends and the schedule's pattern comes
 back. Stop, the end of **How long**, or closing the page do the same.
+
+### My pattern: your own pattern to the music (4.34)
+
+Under **The lights follow**, **My pattern** plays one of your own patterns to
+the music instead of the controller's built-in music patterns: your colors
+and bulb counts, exactly as saved.
+
+- **Its brightness follows the music:** quiet bits dim (never quite dark),
+  loud bits and beats go full.
+- **On each beat** it can **step along the roofline** by one color (its
+  shortest color block), or **stay put** so only the brightness moves.
+- Any pattern of your own colors works: made in Create, a team's
+  (Patterns › Teams) or one from the community library, with up to 30
+  colors. Built-in effects can't be used (their motion is inside the
+  controller). It gets the same color correction as your patterns
+  (Setup › Lights & controller), unless the pattern is set to exact colors.
+
+**Set it up once:** as for zones, the controller needs its home-network
+address (**Setup › Local mode**) and must pass its **Speed test**. Then:
+
+1. Choose **My pattern**, tick the controller (or controllers), and choose
+   the pattern and what it does **On each beat**.
+2. Choose what to **Listen to** and **How long**, and tap **Start the show**.
+   The pattern and On each beat can be changed while it runs.
+3. **Stop** brings the schedule back, as for every music show.
+
+**What to expect.** The app sends each moment as a picture, about 4 a second
+(the speed test sets the most), the way it does for zones. So the pattern
+moves in steps with the beat rather than flowing like the controller's own
+music patterns. Music with a clear, steady beat looks best. The same safety
+rules as for zones apply: it slows down if the controller lags, and ends if
+it stops answering.
 
 ### Sound delay and music files (4.13)
 

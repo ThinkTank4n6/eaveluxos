@@ -3056,8 +3056,10 @@ function linkOpts() {
            color: typeof o.color === 'string' && /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#ff0000',
            minutes: Number.isInteger(o.minutes) ? o.minutes : 60,
            // 4.13: what the lights follow (the controller's music patterns, or zones), the sound's delay, the zones' controllers
-           engine: o.engine === 'zones' ? 'zones' : 'patterns', delay: Number.isInteger(o.delay) ? Math.max(0, Math.min(1000, o.delay)) : 0,
-           zdevs: Array.isArray(o.zdevs) ? o.zdevs.filter(x => typeof x === 'string') : [] };
+           engine: ['zones', 'mine'].includes(o.engine) ? o.engine : 'patterns', delay: Number.isInteger(o.delay) ? Math.max(0, Math.min(1000, o.delay)) : 0,
+           zdevs: Array.isArray(o.zdevs) ? o.zdevs.filter(x => typeof x === 'string') : [],
+           // 4.34: My pattern: which of your patterns, and whether it steps along on each beat
+           mine: typeof o.mine === 'string' ? o.mine : '', move: o.move === 'still' ? 'still' : 'step' };
 }
 function linkSave(o) { try { localStorage.setItem('linkopts', JSON.stringify(o)); } catch { /* private window */ } }
 // Firefox and browsers built on it (LibreWolf, Waterfox) can share a screen
@@ -3097,18 +3099,29 @@ function zoneSetup(dev) {
     .filter(m => m.zone >= 0);
   return { zones, maps, base: mz.base || '#000000', total: addressSpace(dev), perSlot: (S.status && S.status.slot_limit) || PER_SLOT };
 }
+/* 4.34: My pattern: one of your own patterns (of your colors: made in
+   Create, a team's or a community one), its brightness following the music
+   and stepping along the roofline on each beat. */
+const minePats = () => Object.entries(S.settings.effects || {}).filter(([, e]) => combinable(e) && e.colors.length <= MAX_SLOTS);
+function minePattern(o) {
+  const e = (S.settings.effects || {})[o.mine];
+  return combinable(e) ? { colors: e.colors, counts: e.counts && e.counts.length === e.colors.length ? e.counts : e.colors.map(() => 3), label: e.label || o.mine, exact: !!e.exact_colors } : null;
+}
 async function linkStart() {
-  const o = linkOpts(), zones = o.engine === 'zones';
+  const o = linkOpts(), mine = o.engine === 'mine', zones = o.engine === 'zones' || mine;   // zones: frames drawn here and sent (4.13, 4.34)
   LINK.tab = LINK.tab || Math.random().toString(36).slice(2, 12);
   LINK.err = ''; LINK.out = ''; LINK.zst = null; LINK.engine = o.engine;
   const fromFile = o.input === 'file', tabSound = o.input === 'screen';
   if (fromFile && !(LINK.files || []).length) throw new Error('Choose a music file first (Music file).');
   const devs = zones ? o.zdevs.filter(d => ((LINK.zs || {}).devices || {})[d]) : [];
-  if (zones && !devs.length) throw new Error('Tick the controller (or controllers) whose zones follow the music.');
+  if (zones && !devs.length) throw new Error(mine ? 'Tick the controller (or controllers) that show your pattern.' : 'Tick the controller (or controllers) whose zones follow the music.');
+  const mp = mine ? minePattern(o) : null;
+  if (mine && !mp) throw new Error('Choose one of your patterns first (My pattern).');
+  if (mp) MusicZones.patternFrame({ ...mp, music: {}, maxSlots: MAX_SLOTS });     // fits a controller (throws if not)
   // Each controller's own number of bulbs: a frame for fewer would repeat along the rest of its lights
   if (zones) { await loadDevices().catch(() => {}); for (const d of devs) if (!(S.devices || []).some(x => x.id === d && x.ports))
     throw new Error(`${zName(d)}\u2019s number of bulbs isn\u2019t known yet. Open Setup \u203a Lights & controller once.`); }
-  if (zones) for (const d of devs) {
+  if (zones && !mine) for (const d of devs) {
     const z = zoneSetup(d), need = MusicZones.worst(z);
     if (!z.maps.some(m => m.follows !== 'off')) throw new Error(`Choose what ${zName(d)}’s zones follow first.`);
     if (need > MAX_SLOTS) throw new Error(`${zName(d)}: these choices can need ${need} color blocks; a controller takes ${MAX_SLOTS}. Use fewer meters or zones.`);
@@ -3140,7 +3153,7 @@ async function linkStart() {
   if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
   const fd = new Float32Array(an.frequencyBinCount);
   Object.assign(LINK, { on: true, stream, ctx, audio, held, edges: Bands.edges(ctx.sampleRate, an.fftSize), sent: 0, since: Date.now(), gain: o.gain,
-    beat: Beat.create(ctx.sampleRate, an.fftSize), music: null, devs, zfps: 4, rtt: [] });
+    beat: Beat.create(ctx.sampleRate, an.fftSize), music: null, devs, zfps: 4, rtt: [], mine: mp, move: o.move, offset: 0, stepped: -1e9 });
   if (stream) stream.getTracks().forEach(t => t.addEventListener('ended', () => { if (LINK.on) { LINK.err = 'The sound stopped being shared.'; linkStop(); } }));
   if (fromFile) LINK.play(LINK.fileAt);
   let last = 0, lastFrame = 0, lastAn = 0;
@@ -3161,7 +3174,13 @@ async function linkStart() {
       const music = LINK.sync && ctx.currentTime < LINK.sync.flashUntil ? { bass: 1, mid: 1, treble: 1, pulse: 1 } : LINK.music;
       const frames = {};
       try {
-        for (const d of LINK.devs) {
+        if (LINK.mine) {                          // 4.34: your pattern, to the music
+          if (LINK.move === 'step' && LINK.beat.lastBeat > LINK.stepped) { LINK.stepped = LINK.beat.lastBeat; LINK.offset += MusicZones.beatStep(LINK.mine.counts); }
+          // Full colors here; the app computer corrects them as it does your patterns, then dims them to `level`
+          const f = MusicZones.patternFrame({ colors: LINK.mine.colors, counts: LINK.mine.counts, music: { pulse: 1 }, offset: LINK.offset, maxSlots: MAX_SLOTS });
+          LINK.level = MusicZones.level(music);
+          for (const d of LINK.devs) frames[d] = { colors: f.colors, counts: f.counts };
+        } else for (const d of LINK.devs) {
           const z = zoneSetup(d), maps = LINK.sync && ctx.currentTime < LINK.sync.flashUntil ? z.maps.map(m => ({ ...m, color: '#FFFFFF', follows: m.follows === 'off' ? 'off' : 'beat' })) : z.maps;
           const f = MusicZones.frame({ ...z, maps, music, maxSlots: MAX_SLOTS });
           frames[d] = { colors: f.colors, counts: f.counts };
@@ -3169,7 +3188,7 @@ async function linkStart() {
       } catch (e) { LINK.err = e.message; return linkStop(); }
       LINK.busy = true;
       const t0 = performance.now();
-      api('musiczones', { body: { op: 'frame', tab: LINK.tab, frames } })
+      api('musiczones', { body: { op: 'frame', tab: LINK.tab, frames, ...(LINK.mine ? { correct: !LINK.mine.exact, level: LINK.level } : {}) } })
         .then(r => {
           LINK.sent++; LINK.rtt = [...LINK.rtt.slice(-19), performance.now() - t0];
           const ds = Object.values(r.devices || {}).filter(x => x.running);
@@ -3227,7 +3246,7 @@ function linkMeters() {
   const dot = $('[data-m="beat"]', box); if (dot) dot.style.opacity = String(0.15 + 0.85 * M.pulse);
   const bpm = $('[data-m="bpm"]', box); if (bpm) bpm.textContent = M.bpm ? `${Math.round(M.bpm)} BPM${M.conf < 0.35 ? ' (unsure)' : ''}` : 'Finding the tempo…';
   const fr = $('[data-m="fps"]', box);
-  if (fr && LINK.engine === 'zones') fr.textContent = `${LINK.zfps} frames a second${LINK.ctlms ? ` · the controller answers in ${LINK.ctlms} ms` : ''}`;
+  if (fr && LINK.engine !== 'patterns') fr.textContent = `${LINK.zfps} frames a second${LINK.ctlms ? ` · the controller answers in ${LINK.ctlms} ms` : ''}`;
   const sg = $('[data-m="suggest"]', box); const v = linkSuggest(); if (sg && v !== null) sg.textContent = `Suggested from this show: about ${v} ms.`;
 }
 function linkStop(tell = true) {
@@ -3238,11 +3257,11 @@ function linkStop(tell = true) {
   if (LINK.ctx) LINK.ctx.close().catch(() => {});
   const was = LINK.on, engine = LINK.engine;
   Object.assign(LINK, { on: false, stream: null, ctx: null, node: null, timer: null, lv: null, audio: null, delayNode: null, sync: null, music: null });
-  if (tell && was) api(engine === 'zones' ? 'musiczones' : 'musiclink', { body: { op: 'stop', tab: LINK.tab } }).catch(() => {});
+  if (tell && was) api(engine !== 'patterns' ? 'musiczones' : 'musiclink', { body: { op: 'stop', tab: LINK.tab } }).catch(() => {});
   linkPanel($('#linkbox'));
   moodPanel($('#moodbox'));
 }
-window.addEventListener('pagehide', () => { if (LINK.on) { const e = LINK.engine; linkStop(false); api(e === 'zones' ? 'musiczones' : 'musiclink', { body: { op: 'stop', tab: LINK.tab }, keepalive: true }).catch(() => {}); } });
+window.addEventListener('pagehide', () => { if (LINK.on) { const e = LINK.engine; linkStop(false); api(e !== 'patterns' ? 'musiczones' : 'musiclink', { body: { op: 'stop', tab: LINK.tab }, keepalive: true }).catch(() => {}); } });
 async function linkPanel(box, fresh = true) {
   if (!box) return;
   // 4.1.3: draw at once from the last answer, so the page doesn't jump while
@@ -3278,7 +3297,7 @@ async function linkPanel(box, fresh = true) {
   const inputs = [['default', 'Default microphone or line-in'], ...LINK.devices.map(d => [d.deviceId, d.label || 'Microphone']),
                   ['screen', `Music playing in a browser tab (share the tab)${SHARES_SOUND ? '' : ' \u2013 Edge or Chrome only'}`],
                   ['file', 'A music file on this computer (played here)']];
-  const zs = LINK.zs || { devices: {} }, zones = o.engine === 'zones';
+  const zs = LINK.zs || { devices: {} }, mine = o.engine === 'mine', zones = o.engine === 'zones' || mine;
   if (zones && !S.devices && !LINK.loadingDevs) { LINK.loadingDevs = true; loadDevices().catch(() => {}).finally(() => { LINK.loadingDevs = false; if (S.devices) linkPanel(box, false); }); }
   const zdevs = Object.entries(zs.devices), canDelay = o.input === 'file' || o.input === 'screen';
   const zonesOk = zdevs.some(([d, v]) => o.zdevs.includes(d) && v.address && (v.tested || {}).fps);
@@ -3290,7 +3309,8 @@ async function linkPanel(box, fresh = true) {
     ${addr}
     <div class="row" role="group" aria-label="What the lights follow"><span class="small">The lights follow</span>
       <button class="small ${!zones ? 'current' : 'ghost'}" data-lkeng="patterns" ${LINK.on ? 'disabled' : ''}>The controller\u2019s music patterns</button>
-      <button class="small ${zones ? 'current' : 'ghost'}" data-lkeng="zones" ${LINK.on ? 'disabled' : ''}>My zones (bass, mids, treble, beat)</button></div>
+      <button class="small ${zones && !mine ? 'current' : 'ghost'}" data-lkeng="zones" ${LINK.on ? 'disabled' : ''}>My zones (bass, mids, treble, beat)</button>
+      <button class="small ${mine ? 'current' : 'ghost'}" data-lkeng="mine" ${LINK.on ? 'disabled' : ''}>My pattern</button></div>
     <div class="grid3">
       <label class="field">Listen to<select id="lkin" ${LINK.on || ro ? 'disabled' : ''}>${inputs.map(([v, l]) => `<option value="${esc(v)}" ${o.input === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       ${o.input === 'file' ? `<label class="field">Music file${(LINK.files || []).length > 1 ? 's' : ''}<input type="file" id="lkfile" accept="audio/*" multiple ${ro ? 'disabled' : ''}>
@@ -3298,7 +3318,7 @@ async function linkPanel(box, fresh = true) {
       ${zones ? '' : `<label class="field">Music pattern<select id="lkpat" ${ro ? 'disabled' : ''}>${pats.map(i => `<option value="${i}" ${o.pattern === i ? 'selected' : ''}>${i + 1}. ${esc((st.names || [])[i] || '')}</option>`).join('')}</select></label>
       ${(st.single || []).includes(o.pattern) ? `<label class="field">Color<input type="color" id="lkcolor" value="${esc(o.color)}" ${ro ? 'disabled' : ''}></label>` : ''}`}
       <label class="field">How long<select id="lklen" ${LINK.on || ro ? 'disabled' : ''}>${SHOW_LENGTHS.map(([v, l]) => `<option value="${v}" ${o.minutes === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div>
-    ${zones ? zonesHtml(zs, o, ro) : ''}
+    ${mine ? mineHtml(zs, o, ro) : zones ? zonesHtml(zs, o, ro) : ''}
     <div class="grid3">
       ${zones ? '' : `<label class="field">Sensitivity <span class="muted small" id="lksensv">${o.sensitivity}</span><input type="range" id="lksens" min="${sens[0]}" max="${sens[sens.length - 1]}" value="${o.sensitivity}" ${ro ? 'disabled' : ''}></label>`}
       <label class="field">Sound delay <span class="muted small" id="lkdelayv">${o.delay} ms</span><input type="range" id="lkdelay" min="0" max="1000" step="10" value="${o.delay}" ${ro || (LINK.on && !LINK.held) ? 'disabled' : ''}></label>
@@ -3364,6 +3384,12 @@ async function linkPanel(box, fresh = true) {
     else if (t.id === 'lkfile') { LINK.files = [...t.files]; LINK.fileAt = 0; linkPanel(box, false); }
     else if (t.dataset.lkzdev !== undefined) { const set = new Set(o2.zdevs); if (t.checked) set.add(t.dataset.lkzdev); else set.delete(t.dataset.lkzdev); linkSave({ ...o2, zdevs: [...set] }); linkPanel(box, false); }
     else if (t.dataset.lkz !== undefined || t.id === 'lkzbase') zonesSave(t, box);
+    else if (t.id === 'lkmine' || t.id === 'lkmove') {          // 4.34
+      const v = t.id === 'lkmine' ? { mine: t.value } : { move: t.value };
+      linkSave({ ...o2, ...v });
+      if (LINK.on && t.id === 'lkmine') { const mp = minePattern({ ...o2, ...v }); if (mp) { LINK.mine = mp; LINK.offset = 0; } }
+      if (LINK.on && t.id === 'lkmove') LINK.move = t.value;
+    }
     else if (t.id === 'lklen') linkSave({ ...o2, minutes: +t.value });
     else if (t.id === 'lkpat' || t.id === 'lksens') {
       const k = t.id === 'lkpat' ? 'pattern' : 'sensitivity';
@@ -3405,6 +3431,24 @@ function zonesHtml(zs, o, ro) {
     <div class="list">${ctl}</div>${rows}
     ${chosen.length ? `<label class="row small">Everything else <input type="color" id="lkzbase" value="${esc(String(mz.base || '#000000').toLowerCase())}" ${ro ? 'disabled' : ''}> <span class="muted">(black: dark)</span></label>` : ''}
     <p class="note"><b>Glow</b>: the whole zone brightens with what it follows. <b>Meter</b>: it fills along the zone, from its first bulb (or its last, if it runs the other way). <b>The beat</b> flashes on each beat and fades. Zones come from the House tab.</p></div>`;
+}
+/* 4.34: Music › My pattern: the controllers (each with its speed test, as
+   for zones) and which of your patterns, moving or not. */
+function mineHtml(zs, o, ro) {
+  const devs = Object.entries(zs.devices || {});
+  if (!devs.length) return '<p class="callout small">The controllers aren\u2019t listed yet. Open Setup \u203a Lights & controller once.</p>';
+  const pats = minePats();
+  const ctl = devs.map(([d, v]) => `<div class="item"><label class="check grow"><input type="checkbox" data-lkzdev="${esc(d)}" ${o.zdevs.includes(d) ? 'checked' : ''} ${LINK.on || ro || !v.address ? 'disabled' : ''}> ${esc(v.name)}</label>
+      <span class="small ${v.tested && v.tested.fps ? '' : 'warn'}">${!v.address ? 'No home-network address (Setup \u203a Local mode)' : v.tested ? (v.tested.fps ? `Speed test: ${v.tested.fps} frames a second` : 'Speed test: didn\u2019t keep up') : 'Not tested yet'}</span>
+      ${v.address ? `<button class="small ghost" data-lkztest="${esc(d)}" ${LINK.on || ro || zs.link ? 'disabled' : ''}>Speed test</button>` : ''}</div>`).join('');
+  const cur = pats.find(([k]) => k === o.mine);
+  return `<div class="stack zonesbox"><p class="small">Which controllers show your pattern. Each must pass its <b>speed test</b> once: it shows how many frames a second the controller takes, the most a show will use.</p>
+    <div class="list">${ctl}</div>
+    ${pats.length ? `<div class="grid3"><label class="field">My pattern<select id="lkmine" ${ro ? 'disabled' : ''}><option value="">Choose one\u2026</option>${pats.map(([k, e]) => `<option value="${esc(k)}" ${k === o.mine ? 'selected' : ''}>${esc(e.label || k)}</option>`).join('')}</select></label>
+      <label class="field">On each beat<select id="lkmove" ${ro ? 'disabled' : ''}><option value="step" ${o.move !== 'still' ? 'selected' : ''}>It steps along the roofline</option><option value="still" ${o.move === 'still' ? 'selected' : ''}>It stays put (only brightness)</option></select></label></div>
+      ${cur ? `<div>${strand(cur[1].colors, cur[1].counts)}</div>` : ''}`
+      : '<p class="callout small">No patterns of your own colors yet. Make one in Patterns \u203a Create, or add a team\u2019s or a community pattern.</p>'}
+    <p class="note">Your pattern\u2019s colors and bulbs, as saved. It brightens with the music (never quite dark) and, if you choose, steps along by one color on each beat. The controller takes about ${Math.max(0, ...devs.map(([, v]) => (v.tested || {}).fps || 0)) || 4} pictures a second, so it moves in steps rather than flowing like the controller\u2019s own music patterns; music with a clear beat looks best. Built-in effects can\u2019t be used: their motion is inside the controller.</p></div>`;
 }
 let zonesTimer = null;
 function zonesSave(t, box) {
