@@ -19,6 +19,7 @@ import logging
 import os
 import re
 import socket
+import sqlite3
 import threading
 import time
 import urllib.error
@@ -474,17 +475,23 @@ class CalendarFeed:
         while not self.stop.wait(30):
             if self.now() < self.next_at:
                 continue
-            a = args_fn()
-            if not a:
-                self.next_at = self.now() + 600
-                continue
             try:
+                # 4.34.3: inside the try. A failure here (the settings can't be
+                # read for a moment) ended this thread for good, so the
+                # calendar was never read again until a restart (seen on
+                # GitHub's Windows tests, after a test closed its database).
+                a = args_fn()
+                if not a:
+                    self.next_at = self.now() + 600
+                    continue
                 changed = self.refresh(*a)
                 with self.lock:
                     err = self.cache.get("error")
                 self.next_at = self.now() + (RETRY if err else EVERY)
                 if changed and self.on_change:
                     self.on_change()
+            except sqlite3.ProgrammingError:
+                return                  # the settings database was closed: the app is stopping
             except Exception:
                 log.exception("Calendar refresh failed")
                 self.next_at = self.now() + RETRY

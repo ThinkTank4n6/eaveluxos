@@ -99,6 +99,8 @@ settings.*
 ## What's new
 
 **4.34: your own pattern to the music**
+- **Fixes** (4.34.3): a shared calendar is read again after a failure, instead
+  of not at all until a restart.
 - **On a Mac** (4.34.2): Safari says up front that it can't share a tab's
   sound, with what works instead; a video tutorial for Chrome and Safari.
 - **My pattern** (4.34.1): the lights come on for the show (zones too), it

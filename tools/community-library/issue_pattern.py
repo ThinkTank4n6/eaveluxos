@@ -112,6 +112,10 @@ def add(body: str, folder: Path) -> tuple[int, str]:
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    # 4.34.3: the answers use ✅ and ❌; a Windows console's own code page
+    # can't write them (GitHub's Windows tests failed on this)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     body = os.environ.get("BODY", "")
     if argv[:1] == ["check"]:
         code, out = check(body)

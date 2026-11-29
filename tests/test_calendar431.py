@@ -307,3 +307,52 @@ class ReviewFixes(unittest.TestCase):
         odd = ev("Lights: Odd", "DTSTART:20261205T220000Z", "DTEND;VALUE=DATE:20261206", extra="RRULE:FREQ=DAILY;COUNT=2\n")
         fine = ev("Lights: Fine", "DTSTART:20261205T220000Z", "DTEND:20261206T020000Z", uid="f")
         self.assertEqual([x["look"] for x in CF.occurrences(cal(odd, fine), NY, D1, D2)], ["Fine"])
+
+
+class LoopKeepsGoing(unittest.TestCase):
+    """4.34.3: a failure reading the settings ended the calendar's thread for
+    good (seen on GitHub's Windows tests); now it's tried again, and a closed
+    database (the app stopping) ends it quietly."""
+
+    class Ticks:
+        def __init__(self, n, clock):
+            self.n, self.clock = n, clock
+
+        def wait(self, t):
+            self.n -= 1
+            self.clock[0] += 100_000            # each wait: long enough for the next try
+            return self.n < 0
+
+    def feed(self, n):
+        import tempfile, shutil
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        clock = [0.0]
+        f = CF.CalendarFeed(d, fetch_fn=lambda u: b"", now=lambda: clock[0])
+        f.stop = self.Ticks(n, clock)
+        f.refresh = lambda *a: False
+        return f, clock
+
+    def test_tried_again_after_a_failure(self):
+        f, clock = self.feed(3)
+        calls = []
+
+        def args():
+            calls.append(1)
+            if len(calls) == 1:
+                raise OSError("the settings can't be read for a moment")
+            return ("https://example.org/a.ics", "Lights:", None, None)
+        with self.assertLogs(CF.log, "ERROR"):
+            f._loop(args)
+        self.assertEqual(len(calls), 3, "kept going")
+
+    def test_a_closed_database_ends_it(self):
+        import sqlite3
+        f, clock = self.feed(5)
+        calls = []
+
+        def args():
+            calls.append(1)
+            raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
+        f._loop(args)
+        self.assertEqual(len(calls), 1)

@@ -32,6 +32,7 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.34.3', items: [['A shared calendar is read again after a failure, instead of not until a restart', null]] },
     { v: '4.34.2', items: [['Music from this computer on a Mac: Safari says up front that it can\u2019t share a tab\u2019s sound, and what works instead', 52],
       ['Share to the community library: a GitHub issue, filled in for you (no fork or pull request)', null]] },
     { v: '4.34.1', items: [['My pattern: the lights come on for the show, and it stays bright enough to see in a quiet bit', 36],

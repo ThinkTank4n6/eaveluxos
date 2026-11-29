@@ -133,14 +133,15 @@ class Add(unittest.TestCase):
     def test_the_command(self):
         lib = self.dir / "lib"
         shutil.copytree(LIB, lib, ignore=shutil.ignore_patterns("__pycache__"))
-        env = {**os.environ, "BODY": form_body(self.text)}
-        r = subprocess.run([sys.executable, "-I", "issue_pattern.py", "check"], cwd=lib, env=env, capture_output=True, text=True, timeout=60)
+        env = {**os.environ, "BODY": form_body(self.text), "PYTHONIOENCODING": "cp1252"}   # as on Windows
+        r = subprocess.run([sys.executable, "-I", "issue_pattern.py", "check"], cwd=lib, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
-        r = subprocess.run([sys.executable, "-I", "issue_pattern.py", "add"], cwd=lib, env=env, capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, "-I", "issue_pattern.py", "add"], cwd=lib, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue((lib / "patterns" / "fall.json").exists())
+        self.assertIn("\u2705", r.stdout, "written as UTF-8 whatever the console's code page")
         env["BODY"] = "junk"
-        r = subprocess.run([sys.executable, "-I", "issue_pattern.py", "check"], cwd=lib, env=env, capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, "-I", "issue_pattern.py", "check"], cwd=lib, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 1)
 
 

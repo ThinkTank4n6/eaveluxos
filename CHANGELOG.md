@@ -1,5 +1,21 @@
 # Changelog
 
+## 4.34.3: the Windows tests
+
+GitHub's Windows tests failed on 4.34.2 (Chris, Nov 29).
+
+- **The library's issue check on Windows:** `issue_pattern.py` writes its
+  answer with ✅ and ❌, which a Windows console's code page can't write
+  (`UnicodeEncodeError`). It now writes UTF-8 whatever the console.
+  (GitHub runs it on Linux, where it worked; the Windows test runs it too.)
+  Repro: `tests/repro_min_console_checkmark.py`.
+- **The calendar stopped reading for good after one failure:** reading the
+  settings was outside the calendar thread's error handling, so a moment's
+  failure there ended the thread, and shared calendars weren't read again
+  until a restart (it showed in the same log as tracebacks, after a test
+  closed its database). It's now tried again in 5 minutes; a closed
+  database (the app stopping) ends it quietly.
+
 ## 4.34.2: Music on a Mac, and sharing without a fork
 
 - **Safari can't share a tab's sound** (macOS or iPad: it shares the
