@@ -306,6 +306,23 @@ class ReviewFixes431(ServerBase):
         with self.assertRaises(L.LinkError):
             L.read_state(L.request(L.SUB_TIME, b"\x01" * 10) + b"\x00" * 40)
 
+    def test_6b_a_cut_short_answer_is_kept_to_look_at(self):
+        """4.34.4 (Jeff, Nov 30: 45 patterns on his Deck controller): every
+        read came back holding fewer patterns than it said, and nothing of it
+        was kept. Now it's logged with its sizes and saved as a file."""
+        import tempfile, shutil
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        old, L.DUMP_DIR = L.DUMP_DIR, d
+        self.addCleanup(setattr, L, "DUMP_DIR", old)
+        self.ctl.cut_state = L.HEAD + L.RECORD * 5 + 40          # 9 patterns said, room for 5
+        with self.assertLogs("eaveluxos.lanlink", "WARNING") as lg:
+            with self.assertRaises(LocalError):
+                self.loc.read()
+        self.assertTrue(any("says it holds 9 patterns, but its answer has room for 5" in x for x in lg.output), lg.output)
+        self.assertTrue(list(Path(d).glob("lan-unread-*.bin")), "kept to look at")
+        self.assertEqual(self.ctl.frames(L.CMD_REQUEST)[-1][2][:1], bytes([L.SUB_TIME]), "nothing but reads was sent")
+
     def test_7_works_while_the_cloud_is_down(self):
         from eaveluxos.server import ApiError
         self.app.store.settings.setdefault("service", {})["devices"] = []

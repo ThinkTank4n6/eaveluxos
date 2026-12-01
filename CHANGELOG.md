@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.34.4: a cut-short answer kept to look at
+
+- **A controller whose answer holds fewer patterns than it says** (Jeff,
+  Nov 30: 45 patterns on his Deck controller; every read, and so Save to
+  controller for its ports, stopped with "shorter than its pattern count
+  says"). It's still refused (nothing is written from half an answer), but
+  now the log says how many patterns it said and how many it held, and the
+  answer is kept in the data folder (`lan-unread-*.bin`) so it can be looked
+  at. The message says the same numbers. (A guess to check with it: an
+  answer over 8 KB, about 44 patterns, may be cut by the controller.)
+  Repro: `tests/repro_min_short_answer_not_kept.py`.
+- **Manual:** the backup timer section says it's paused in this version (it
+  still said "Tick On").
+
 ## 4.34.3: the Windows tests
 
 GitHub's Windows tests failed on 4.34.2 (Chris, Nov 29).

@@ -414,7 +414,8 @@ def read_state(body: bytes) -> dict:
         raise LinkError("The controller's answer was shorter than expected.")
     n = d[22]
     if len(d) < HEAD + RECORD * n:
-        raise LinkError("The controller's answer was shorter than its pattern count says.")
+        raise LinkError(f"The controller's answer was shorter than its pattern count says ({n} patterns said, "
+                        f"room for {max(0, (len(d) - HEAD) // RECORD)})")
     ports = [{"port": i + 1, "start": int.from_bytes(d[3 + 4 * i:5 + 4 * i], "big"),
               "end": int.from_bytes(d[5 + 4 * i:7 + 4 * i], "big")} for i in range(4)]
     every = [read_record(d[HEAD + RECORD * k:HEAD + RECORD * (k + 1)]) for k in range(n)]
@@ -709,14 +710,14 @@ class Link:
         want = lambda m: m[0] == "frame" and m[2][:1] == bytes([SUB_TIME])
         try:
             try:
-                return self._wait(want, timeout=ASK_AGAIN)[2]
+                return self._kept_if_short(self._wait(want, timeout=ASK_AGAIN)[2])
             except LinkError:
                 if not self.buf and self.sock is not None:
                     # Nothing at all came: the controller often ignores the
                     # first request (Nov 16-17: "0 bytes came", then the next
                     # one answered). Ask again here before giving up (4.4.3).
                     self._send(req)
-                return self._wait(want, timeout=max(self.timeout, 6))[2]
+                return self._kept_if_short(self._wait(want, timeout=max(self.timeout, 6))[2])
         except LinkError as e:
             # 4.3.13: Nov 16, 4:43 PM, Pattern backups: "didn't answer", and
             # nothing saved. An answer whose length field says more than it
@@ -726,7 +727,7 @@ class Link:
             if body is not None:
                 log.warning("The controller's answer said more bytes than it sent; read as %d.", len(body))
                 self.buf = b""
-                return body
+                return self._kept_if_short(body)
             # Nothing at all is common and the caller says what it means
             # (4.4.3: 74 of these lines on the night of Nov 17); some bytes
             # that don't fit are worth a warning.
@@ -736,6 +737,20 @@ class Link:
             if len(self.buf) >= 100:
                 save_unread(self.host, self.buf)
             raise e
+
+    def _kept_if_short(self, body: bytes) -> bytes:
+        """4.34.4 (Jeff, Nov 30: 45 patterns on his Deck controller, and every
+        read "shorter than its pattern count says"): an answer that holds
+        fewer patterns than it says is logged with its sizes and kept as a
+        file, so it can be looked at. read_state still refuses it."""
+        if body[:1] == bytes([SUB_TIME]) and len(body) >= 3 + HEAD:
+            d = body[3:3 + int.from_bytes(body[1:3], "big")]
+            if len(d) >= HEAD and len(d) < HEAD + RECORD * d[22]:
+                log.warning("The controller at %s says it holds %d patterns, but its answer has room for %d "
+                            "(%d bytes, %d declared, %d needed).", self.host, d[22], max(0, (len(d) - HEAD) // RECORD),
+                            len(body), int.from_bytes(body[1:3], "big"), HEAD + RECORD * d[22])
+                save_unread(self.host, body + self.buf)
+        return body
 
     def state(self, now: datetime) -> dict:
         return read_state(self.read_all(now))

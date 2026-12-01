@@ -3078,6 +3078,15 @@ the meters and Sound delay work the same; set Sound delay by ear.
 
 ## 16. Backup timer (safety net)
 
+> **Paused in this version.** The backup timer writes nothing to your
+> controller for now, and it can't be turned on: every time Trimlight's
+> cloud stopped being able to read a controller (code 12006) so far, it
+> came within minutes of the backup timer writing its calendar timers
+> through the cloud. Until that is understood, Setup › Lights & controller ›
+> Backup timer shows **Paused**. Your lights keep running from EaveLuxOS as
+> usual; without this computer or the internet they stay as they were last
+> set. What follows describes how it works when it's back.
+
 ### After a restart or a power cut (4.15)
 
 - **The app restarts** (an update, the computer restarted): what you chose
