@@ -23,6 +23,7 @@ How it stays safe
   layout of built-in effect records hasn't been seen yet.
 """
 import logging
+import threading
 import time
 from datetime import datetime
 
@@ -522,8 +523,21 @@ class Commands:
         self.failed_at = {}                 # dev -> after a failure, the cloud for a while
         self.looks = {}                     # dev -> (time, {look: [patterns]}) of the last read, 4.4.2
         self.trouble = {}                   # dev -> (since, last said): a stretch of failures, said once an hour (4.4.3)
+        self.on_at = {}                     # dev -> when the lights were last switched on this way (4.34.5)
+        self.gen = {}                       # dev -> bumped by every command, so a later send cancels a pending one
+        self.timer = self.TIMER
 
     RETRY_AFTER = 300
+    # 4.34.5 (Chris, Nov 30 and Dec 2-3: the lights came on at sunset showing
+    # 0-Security, the pattern shown by number that morning, though Christmas
+    # was sent 1.5 to 4.5 seconds after "on", and the controller took it). As
+    # it starts, the controller brings back the last pattern it showed by
+    # number, and that can land after a pattern sent right after "on". So a
+    # pattern sent within SETTLE seconds of "on" is sent again at these times
+    # after "on", unless something else was sent to that controller meanwhile.
+    SETTLE = 20
+    AGAIN_AT = (8.0, 16.0)
+    TIMER = threading.Timer               # (tests: see tests/__init__.py)
     SAY_AGAIN = 3600                        # during a stretch of failures, a reminder this often
     LOOKS_FOR = 600                         # a look not on the controller: don't read it again for 10 minutes
 
@@ -595,22 +609,66 @@ class Commands:
             log.info("Over the home network (%s) works again (it didn't from %s).", self.host(dev), _clock(t[0]))
 
     def power(self, dev, on: bool) -> bool:
+        g = self._bump(dev)
         done = self._do(dev, lambda link: link.power(on) or True) is True
         if done:                        # each one in the log, so it can be seen working (4.4.1)
             log.info("Over the home network (%s): lights %s.", self.host(dev), "on" if on else "off")
+            if on:
+                self.on_at[dev] = (time.monotonic(), g)
+            else:
+                self.on_at.pop(dev, None)
         return done
+
+    def superseded(self, dev):
+        """Something was sent to this controller another way (Trimlight's
+        cloud): no pattern is sent again after "on" over it (4.34.5)."""
+        self._bump(dev)
+
+    def _bump(self, dev) -> int:
+        self.gen[dev] = self.gen.get(dev, 0) + 1
+        return self.gen[dev]
+
+    def _again_after_on(self, dev, send, what: str):
+        """4.34.5: right after "on", send this pattern again once the
+        controller has finished starting (see AGAIN_AT). `send(link)` sends
+        it on a connection. Nothing is sent again if anything else was sent
+        to this controller since."""
+        on = self.on_at.get(dev)
+        if on is None:
+            return
+        at, _ = on
+        since = time.monotonic() - at
+        if since > self.SETTLE:
+            return
+        g = self._bump(dev)
+
+        def again(n):
+            if self.gen.get(dev) != g:
+                return                              # something newer was sent: leave it
+            if self._do(dev, lambda link: send(link) or True) is True and n == 0:
+                log.info("Over the home network (%s): sent %s again as the controller finished starting "
+                         "(it can bring back its last pattern then).", self.host(dev), what)
+
+        for n, t in enumerate(self.AGAIN_AT):
+            tm = self.timer(max(0.0, t - since), again, args=(n,))
+            tm.daemon = True
+            tm.start()
 
     def timer_mode(self, dev) -> bool:
         """4.17: the controller's own timers take over (on Quit, when asked)."""
+        self._bump(dev)
+        self.on_at.pop(dev, None)
         done = self._do(dev, lambda link: link.timer_mode() or True) is True
         if done:
             log.info("Over the home network (%s): handed the lights to the controller's own timers.", self.host(dev))
         return done
 
     def show(self, dev, pid: int) -> bool:
+        self._bump(dev)
         done = self._do(dev, lambda link: link.show_saved(pid) or True) is True
         if done:
             log.info("Over the home network (%s): showed saved pattern %d.", self.host(dev), pid)
+            self._again_after_on(dev, lambda link: link.show_saved(pid), f"saved pattern {pid}")
         return done
 
     def show_like(self, dev, payload: dict, name: str | None = None):
@@ -637,9 +695,11 @@ class Commands:
                 link.show_saved(pid)
             return pid or 0
 
+        self._bump(dev)
         pid = self._do(dev, fn)
         if pid:
             log.info("Over the home network (%s): showed saved pattern %d (the same as this app's).", self.host(dev), pid)
+            self._again_after_on(dev, lambda link: link.show_saved(pid), f"saved pattern {pid}")
             return pid
         return None
 
@@ -652,18 +712,21 @@ class Commands:
             L.preview_message(payload)
         except (ValueError, TypeError, KeyError):
             return False
+        self._bump(dev)
         done = self._do(dev, lambda link: link.preview(payload) or True) is True
         if done:
             what = (f"built-in effect {payload.get('mode')}" if payload.get("category") == 0
                     else "a pattern of this app's")
             log.info("Over the home network (%s): showed %s, brightness %s, speed %s.", self.host(dev), what,
                      payload.get("brightness"), payload.get("speed"))
+            self._again_after_on(dev, lambda link: link.preview(payload), "the pattern")
         return done
 
     def fade(self, dev, frames: list, every: float, sleep=None, cancel=None) -> bool:
         """4.19: still frames, one every `every` seconds, on one connection
         (transitions.py); the caller sends the real pattern after them.
         False when it can't go this way: the change is then sent at once."""
+        self._bump(dev)
         import time as _t
         sleep = sleep or _t.sleep
         try:
@@ -690,6 +753,8 @@ class Commands:
         connection opened and answered first, then the patterns sent one
         right after another, so their motion starts within a moment of each
         other. items: [(dev, payload)]. Returns the devs it reached."""
+        for dev, _ in items:
+            self._bump(dev)
         if not items or not self.io.acquire(timeout=3):
             return []
         links, done = [], []
@@ -725,6 +790,9 @@ class Commands:
             self.io.release()
         if done:
             log.info("Over the home network: started %d controllers together.", len(done))
+            for dev, payload in items:
+                if dev in done:
+                    self._again_after_on(dev, lambda link, p=payload: link.preview(p), "the pattern")
         return done
 
     def switch(self, dev):

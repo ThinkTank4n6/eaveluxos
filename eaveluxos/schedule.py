@@ -690,7 +690,11 @@ class Schedule:
         date and the location, and the same ones are asked for many times."""
         # Read once into a local: the scheduler and web requests share this
         # cache, and another thread may clear it between a check and a read.
-        k = (rule.order, d)
+        # 4.34.6: keyed by the rule itself. A team's game-time rules (one per
+        # start time) share one order, so (order, date) let the first one
+        # asked answer for all: a 6:45 PM game's "nothing tonight" hid the
+        # 7:15 PM one (Chris, Dec 3: no Flyers lights, nothing in Coming up).
+        k = (id(rule), d)
         w = self._wcache.get(k, _MISSING)
         if w is _MISSING:
             w = self._shifted(rule.window(d, self.loc), d)

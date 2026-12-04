@@ -31,3 +31,20 @@ _lanlink.GREET_PAUSE = 0               # no half-second pause after each greetin
 _lanlink.ASK_AGAIN = 0.3               # ask again sooner (4.4.3)
 from eaveluxos import localmode as _localmode
 _localmode.RECONNECT_WAIT = 0.2         # a short wait, not 12 seconds (4.6); a real gap, as the controller sees one
+
+
+# 4.34.5: a pattern sent right after "on" is sent again 8 and 16 seconds
+# later. Tests of everything else don't wait for that (it would arrive at the
+# pretend controller after they end); tests/test_settle4345.py tests it.
+import eaveluxos.localmode as _localmode
+
+
+class _NoTimer:
+    def __init__(self, *a, **k):
+        self.daemon = True
+
+    def start(self):
+        pass
+
+
+_localmode.Commands.TIMER = _NoTimer

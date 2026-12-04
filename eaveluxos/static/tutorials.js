@@ -32,6 +32,8 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.34.6', items: [['Game-time lights come on for every game, whatever its start time', 20]] },
+    { v: '4.34.5', items: [['At sunset the lights show your scheduled pattern, not the one from the morning', null]] },
     { v: '4.34.4', items: [['A controller answer that comes back cut short is kept, so it can be looked at', null]] },
     { v: '4.34.3', items: [['A shared calendar is read again after a failure, instead of not until a restart', null]] },
     { v: '4.34.2', items: [['Music from this computer on a Mac: Safari says up front that it can\u2019t share a tab\u2019s sound, and what works instead', 52],

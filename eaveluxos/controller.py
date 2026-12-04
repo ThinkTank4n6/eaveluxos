@@ -565,13 +565,22 @@ class Controller:
                     log.info("Couldn't tell Trimlight's cloud the lights are %s: %s", SWITCH_WORD[state], e)
             return
         self._sent(dev, "switch", False)
+        self._lan_superseded(dev)
         self.api.set_switch(dev, state)
+
+    def _lan_superseded(self, dev: str):
+        """Sent through the cloud: a pattern pending a re-send over the home
+        network (after "on", 4.34.5) mustn't follow it."""
+        sup = getattr(self.lan, "superseded", None)
+        if sup is not None:
+            sup(dev)
 
     def _show_saved(self, dev: str, pid: int):
         if self.lan is not None and self.lan.show(dev, pid):
             self._sent(dev, "pattern", True)
             return
         self._sent(dev, "pattern", False)
+        self._lan_superseded(dev)
         self.api.run_saved_effect(dev, pid)
 
     def _sent(self, dev: str, what: str, local: bool):
@@ -762,6 +771,7 @@ class Controller:
                     continue
                 # 4.23: the cloud lists animations 0-16 only; api.py shows a
                 # newer one as its closest older one until the home network answers
+                self._lan_superseded(dev)            # 4.34.5: no re-send over the home network after this
                 self.api.preview_effect(dev, payload)
                 self._sent(dev, "pattern", False)       # this one went through the cloud
                 self.sent_effect[dev] = payload

@@ -1,5 +1,40 @@
 # Changelog
 
+## 4.34.6: game-time lights on every game night
+
+Chris, Dec 3: "I have game time lights turned on.. but the pattern is not
+showing ... the Flyers start at 7:30. Game time lights does not show in who
+wins tonight either."
+
+- **Game-time lights only worked for some start times.** A team gets one
+  game-time rule per start time (6:45, 7:15, 7:45 PM...), and they share
+  one order. The schedule remembers each rule's window for a night under
+  (order, date), so the first of a team's rules asked about a night
+  answered for all of them: the 6:45 PM rule's "no game tonight" hid the
+  7:15 PM one, and Christmas season showed instead, also in Coming up and
+  Who wins tonight. Since 4.25, for every team with game-time lights. The
+  windows are now remembered by the rule itself. Repro:
+  `tests/repro_min_gametime_shared_order.py`.
+- Tests: the house tools' page test waits up to 20 seconds (not 8) for a
+  zone to be saved; under a full run's load it sometimes took longer.
+
+## 4.34.5: the right pattern at sunset
+
+Chris, Nov 30 and Dec 2 to 3: "Just got home and 0-Security is running."
+
+- **The morning's pattern came back at sunset.** On weekdays 0-Security
+  (saved pattern 14) is shown by its number at 6 AM. At sunset EaveLuxOS
+  switched the lights on over the home network and sent Christmas 1.5 to
+  4.5 seconds later; the controller took it, and then, still starting,
+  brought back the last pattern it had shown by number. Nothing reported
+  the difference (the controller and the cloud both said Christmas), so it
+  stayed until Run schedule. Now a pattern sent within 20 seconds of "on"
+  is sent again 8 and 16 seconds after "on", once the controller has
+  finished starting, unless anything else was sent to that controller in
+  between (another pattern, "off", the controller's own timers, or
+  anything through Trimlight's cloud). Repro:
+  `tests/repro_min_last_saved_after_on.py`.
+
 ## 4.34.4: a cut-short answer kept to look at
 
 - **A controller whose answer holds fewer patterns than it says** (Jeff,

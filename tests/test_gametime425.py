@@ -57,6 +57,20 @@ class Rules(unittest.TestCase):
         w = rs[0].window(MON, c.loc)
         self.assertEqual((w.start.strftime("%H:%M"), w.end.strftime("%m-%d %H:%M")), ("20:00", "12-15 00:30"))
 
+    def test_each_start_time_runs_on_its_own_night(self):
+        """4.34.6 (Chris, Dec 3: Flyers at 7:30, no team colors, and nothing
+        under Coming up): a team's game-time rules (one per start time)
+        share an order, and the schedule's window cache was keyed by order
+        and date, so the first rule asked about a night answered for all."""
+        c = self.build(team())
+        sched = c.schedule
+        sun = datetime(2026, 12, 6, 17, 0, tzinfo=NY)            # the 1 PM game, from sunset
+        mon = datetime(2026, 12, 14, 20, 30, tzinfo=NY)          # the 8:15 PM game
+        self.assertEqual(sched.active_window(sun).rule.name, "Eagles game time (sunset)")
+        self.assertEqual(sched.active_window(mon).rule.name, "Eagles game time (8:00 PM)")
+        self.assertEqual([p.window.rule.name for p in sched.day_plans(SUN)][:1], ["Eagles game time (sunset)"],
+                         "and in Coming up")
+
     def test_day_games_from_sunset_or_too(self):
         c = self.build(team(daytime=True, before=30, after=0))
         names = sorted(r.name for r in self.game_rules(c))

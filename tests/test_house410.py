@@ -97,7 +97,7 @@ class Browser(TwoBase):
         errors = []
 
         def until(cond, what):
-            for _ in range(160):
+            for _ in range(400):
                 if cond():
                     return
                 time.sleep(0.05)
