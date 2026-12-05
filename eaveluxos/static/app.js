@@ -127,6 +127,8 @@ const SUMS = {
   security: () => { const c = S.settings.security || {}; return onOff(c.effect, `${effLabel(c.effect)} for ${c.minutes || 5} min`); },
   webhooks: () => S.account ? onOff(S.account.webhook_token, 'On') : '',
   safety: () => { const c = S.settings.safety || {}; return onOff(c.enabled, `On · ${c.days || 7} nights copied to the controller`); },
+  countdowns: () => { const cs = (S.settings.countdowns || []).filter(c => c.enabled !== false); return cs.length ? cs.map(c => c.name).join(', ') : 'None yet'; },
+  homeassistant: () => S.ha === undefined ? '' : !S.ha.settings.enabled ? 'Off' : S.ha.connected ? 'Connected' : S.ha.error ? 'Not connected' : 'Connecting\u2026',
   ai: () => S.aiOn === undefined ? '' : S.aiOn ? 'A key is saved' : 'No key: Describe it uses the built-in generator',
   history: () => 'Every save is kept (the last 100)',
   usage: () => 'Hours on and estimated cost',
@@ -871,7 +873,7 @@ VIEWS.home = async () => {
             <p style="margin-top:8px"><a class="btn small ghost" href="#quick">Quick buttons</a></p>
             <p class="small" id="homewho" hidden></p>
             ${st.error ? `<p class="callout warn" style="margin-top:10px">Can't reach the lights right now: ${esc(st.error)}</p>` : ''}
-            ${st.cloud_down && !st.error ? `<p class="callout small" style="margin-top:10px">Trimlight\u2019s cloud can\u2019t be reached (no internet?). The lights run over your home network meanwhile; weather and scores wait until it\u2019s back.</p>` : ''}</div>
+            ${st.cloud_down && !st.error ? `<p class="callout small" style="margin-top:10px">Trimlight\u2019s cloud can\u2019t be reached (no internet?). The lights run over your home network meanwhile, and this app asks the controllers themselves every 10 minutes whether they\u2019re on or off; weather and scores wait until it\u2019s back.</p>` : ''}</div>
           ${tonightPanel(st)}
           <div><div class="strip" aria-label="Today, midnight to midnight">${sky.join('')}</div>
             <div class="ticks"><span style="left:0">12 AM</span><span style="left:25%">6 AM</span><span style="left:50%">Noon</span><span style="left:75%">6 PM</span><span style="left:100%">12 AM</span></div>
@@ -910,6 +912,8 @@ VIEWS.home = async () => {
                 <td>${(d.windows || []).length ? d.windows.map(w => `<div class="win"><span class="num">${esc(w.on)} – ${esc(w.off)}</span><div class="r">${esc(w.rule)}${w.controllers ? ' \u00b7 ' + esc(w.controllers.join(', ')) : ''}</div></div>`).join('') : '<span class="r">Off</span>'}${dst}</td>
                 <td class="sun num">☀ ${esc(d.sunrise ?? '—')}<br>☾ ${esc(d.sunset ?? '—')}</td></tr>`; }).join('')}</tbody></table></div>
           ${controllerCards(st)}
+          <div class="panel"><div class="panel-head"><h2>Your season</h2><button class="small" data-recap>Watch the recap</button></div>
+            <p class="small muted" style="margin:4px 0 0">Every night so far, on your house, in about a minute. Save it as a video to share.</p></div>
           <div class="panel"><details><summary>Activity</summary>
             <ul class="log">${st.events.map(e => `<li class="${esc(e.level)}"><time>${esc(e.label || e.t)}</time>${esc(e.msg)}</li>`).join('')}</ul>
           </details></div>
@@ -924,6 +928,7 @@ VIEWS.home = async () => {
     else if (b.dataset.on) act({ action: 'on', effect: b.dataset.on }, b);
     else if (b.dataset.act) act({ action: b.dataset.act }, b);
     else if (b.dataset.tabjump) go(b.dataset.tabjump);
+    else if (b.dataset.recap !== undefined) busy(b, () => Recap.open());                  // 4.42
     else if (b.dataset.syncnow !== undefined) busy(b, () => api('sync', { body: {} })).then(r => toast(`Started ${r.started} of ${r.of} controllers together`)).catch(() => {});
     else if (b.dataset.dismisswarn !== undefined) busy(b, () => api('warnings/dismiss', { body: {} })).then(async () => render(await refreshStatus())).catch(() => {});
   };
@@ -1173,7 +1178,7 @@ function openShareDialog(prefill = '') {
     <div id="sharepv"></div>`, async f => {
     const r = await api('share/open', { body: { code: f.code.value } });
     if (!f.dataset.shown) { f.dataset.shown = '1'; showShared(r); return false; }      // first the preview, then add
-    if (r.kind === 'show') { ST.show = { name: r.show.name, fade: r.show.fade, keyframes: r.show.keyframes }; stSave(); return go('studio'); }   // 4.21
+    if (r.kind === 'show') { ST.show = { name: r.show.name, fade: r.show.fade, keyframes: r.show.keyframes, ...(r.show.street ? { street: true } : {}) }; stSave(); return go('studio'); }   // 4.21; street: 4.39
     if (r.kind === 'automation') {                         // 4.21: added turned off, to look at first
       const done = await api('share/install', { body: { code: f.code.value } });
       toast(`Added “${done.name}”, turned off: check it, then turn it on`); S.settings = await api('settings'); return go('alerts');
@@ -1820,6 +1825,7 @@ function ruleDialog(idx, template) {
     <div class="cols" style="gap:10px">${timeField('on', 'Turn on at', r.on)}${timeField('off', 'Turn off at', r.off)}</div>
     <p class="hint">If the off time is earlier than the on time, it means the next morning (for example sunset to sunrise). A rule never runs longer than 20 hours, so a 6:00 AM to sunrise rule simply skips days when the sun is already up by 6:00 AM.</p>
     ${patternPicker(r.effect, r.rotate_minutes, r.rotate === 'nightly', true, r.rotate_each)}
+    <label class="check"><input type="checkbox" name="street" ${r.street ? 'checked' : ''}> <span class="small"><b>Street show</b> (with two or more patterns in turn): count the turns from a moment every house shares, so neighbors playing the same patterns and minutes change together, on the minute.<br>${clockLine()}</span></label>
     <label class="check"><input type="checkbox" name="usebright" ${r.brightness !== undefined ? 'checked' : ''}> Use its own brightness</label>
     <input type="range" name="brightness" min="0" max="255" value="${r.brightness ?? 120}" ${r.brightness !== undefined ? '' : 'hidden'} aria-label="Brightness">
     <label class="check"><input type="checkbox" name="usecurve" ${r.curve ? 'checked' : ''}> Night curve: change the whites and brightness through the night</label>
@@ -1845,6 +1851,11 @@ function ruleDialog(idx, template) {
     if (dsel.length < 7) out.days = dsel;
     out.on = readT(f, 'on'); out.off = readT(f, 'off');
     readPicker(f, out);
+    delete out.street;
+    if (f.street && f.street.checked) {                                   // 4.39
+      if (!Array.isArray(out.effect) || out.rotate === 'nightly') throw new Error('A street show needs two or more patterns in turn (not one each night).');
+      out.street = true;
+    }
     if (f.usebright.checked) out.brightness = +f.brightness.value;
     if (f.usecurve.checked) out.curve = readCurve(f);
     if (f.prio.value === 'custom') out.priority = +f.prio_n.value || 0; else if (f.prio.value !== '') out.priority = +f.prio.value;
@@ -2435,6 +2446,44 @@ async function aiPanel(box) {
   };
 }
 
+/* Setup › App › Home Assistant (4.37): EaveLuxOS in Home Assistant through
+   its MQTT broker (the Mosquitto add-on), and through it Alexa, Google Home
+   and Apple Home. */
+async function haPanel(box, fresh) {
+  if (!box) return;
+  let st; try { st = fresh || await api('homeassistant'); } catch (e) { box.innerHTML = `<h2>Home Assistant</h2><p class="muted small">${esc(e.message)}</p>`; return; }
+  S.ha = st; foldSums();
+  const c = st.settings;
+  const state = !c.enabled ? '' : st.connected ? `<p class="callout ok small">Connected to ${esc(c.host)} ${ago(st.since)}. In Home Assistant: Settings \u203a Devices & services \u203a MQTT \u203a <b>EaveLuxOS</b>.${st.last_command ? ` Last command from Home Assistant ${ago(st.last_command.at)}.` : ''}</p>`
+    : st.error ? `<p class="callout warn small">Not connected: ${esc(st.error)} <span class="muted">(${ago(st.error_at)}; it tries again by itself)</span></p>` : '<p class="note">Connecting\u2026</p>';
+  box.innerHTML = `<h2>Home Assistant</h2>
+    <p class="note">Puts your lights in Home Assistant by themselves: <b>House lights</b> (on, off, and each saved pattern as an effect), a light for each controller, a <b>Schedule</b> switch (off pauses it), a <b>Run the schedule</b> button and a <b>Now showing</b> sensor. From there, Alexa, Google Home and Apple Home can switch them too.</p>
+    <p class="note">It needs Home Assistant\u2019s MQTT broker: in Home Assistant, Settings \u203a Add-ons \u203a <b>Mosquitto broker</b> (install and start it), then Settings \u203a People \u203a Users \u203a add a user for EaveLuxOS, and use that name and password here.</p>
+    ${state}
+    <label class="check"><input type="checkbox" id="haon" ${c.enabled ? 'checked' : ''}> Connect to Home Assistant</label>
+    <div class="row"><label class="field" style="flex:2">Broker address<input type="text" id="hahost" value="${esc(c.host)}" placeholder="homeassistant.local or 192.168.1.20" autocomplete="off" spellcheck="false"></label>
+      <label class="field" style="flex:1">Port<input id="haport" type="number" min="1" max="65535" value="${esc(c.port)}"></label></div>
+    <div class="row"><label class="field" style="flex:1">User name<input type="text" id="hauser" value="${esc(c.username)}" autocomplete="off" spellcheck="false"></label>
+      <label class="field" style="flex:1">Password<input id="hapw" type="password" autocomplete="new-password" placeholder="${st.has_password ? 'Saved (type a new one to replace it)' : ''}"></label></div>
+    <details><summary class="small">More</summary><div class="stack" style="margin-top:8px">
+      <label class="check"><input type="checkbox" id="hatls" ${c.tls ? 'checked' : ''}> TLS (an encrypted connection; port 8883 usually)</label>
+      <label class="field">Discovery prefix<input type="text" id="haprefix" value="${esc(c.prefix)}" spellcheck="false"></label>
+      <p class="note">Leave it as <code>homeassistant</code> unless you changed it in Home Assistant\u2019s MQTT settings.</p></div></details>
+    <div class="row"><button class="primary small" data-hasave>Save</button>${st.has_password ? '<button class="small ghost" data-hapwdel>Forget the password</button>' : ''}${c.enabled ? '<button class="small ghost" data-harefresh>Refresh</button>' : ''}</div>
+    <p class="note">Anyone who can send to your broker can switch the lights, as with everything in Home Assistant: its user names and passwords keep that to your home. The password is stored encrypted with your other credentials and never exported.</p>`;
+  box.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
+    if (b.dataset.harefresh !== undefined) return busy(b, () => api('homeassistant')).then(x => haPanel(box, x)).catch(() => {});
+    const body = b.dataset.hapwdel !== undefined ? { password: '' } : {
+      enabled: $('#haon').checked, host: $('#hahost').value.trim(), port: +$('#haport').value || 1883, username: $('#hauser').value.trim(),
+      tls: $('#hatls').checked, prefix: $('#haprefix').value.trim() };
+    const pw = $('#hapw').value;
+    if (pw && b.dataset.hasave !== undefined) body.password = pw;
+    busy(b, () => api('homeassistant/settings', { body })).then(x => { toast(b.dataset.hapwdel !== undefined ? 'Password forgotten' : 'Saved'); haPanel(box, x);
+      if (x.settings.enabled) setTimeout(() => api('homeassistant').then(y => { if (document.body.contains(box)) haPanel(box, y); }).catch(() => {}), 3000); }).catch(() => {});
+  };
+}
+
 /* Settings › Webhooks: try an alert flash from here (3.16). */
 async function tryAlertPanel(box) {
   if (!box) return;
@@ -2589,7 +2638,7 @@ VIEWS.schedule = async () => {
           <div class="list" style="margin-top:8px">${rules.length ? rules.map(({ r, i }) => { const pats = Array.isArray(r.effect) ? r.effect : [r.effect];
             return `<div class="item"><div class="grow" data-rulename="${esc(r.name)}"><div class="row" style="gap:8px"><span class="name">${esc(r.name)}</span><span class="badge ${prio(r) >= 200 ? 'hi' : ''}">${prioLabel(prio(r))} · ${prio(r)}</span>${r.controllers ? `<span class="badge">${esc(ctlNames(r.controllers).join(', ') || 'a controller not run now')} only</span>` : ''}</div>
               <div class="sub">${esc(humanDates(r))} · ${esc(humanDays(r.days))} · ${esc(humanT(r.on))} → ${esc(humanT(r.off))}</div>
-              <div class="sub">${swatches(effectSwatches(effs[pats[0]]), 4)} ${pats.length > 1 && Array.isArray(r.rotate_each) ? esc(pats.map((p, i) => `${effLabel(p)} ${r.rotate_each[i]} min`).join(' / ')) + ', in turn'
+              <div class="sub">${r.street ? '<span class="badge">Street show</span> ' : ''}${swatches(effectSwatches(effs[pats[0]]), 4)} ${pats.length > 1 && Array.isArray(r.rotate_each) ? esc(pats.map((p, i) => `${effLabel(p)} ${r.rotate_each[i]} min`).join(' / ')) + ', in turn'
                 : esc(pats.map(effLabel).join(' / ')) + (pats.length > 1 ? (r.rotate === 'nightly' ? ', a different one each night' : `, every ${r.rotate_minutes} min`) : '')}${r.brightness !== undefined ? `, brightness ${Math.round(r.brightness / 2.55)}%` : ''}</div></div>
               <button class="small ghost" data-editrule="${i}">Edit</button><button class="small ghost danger" data-delrule="${i}" aria-label="Delete ${esc(r.name)}">Delete</button></div>`; }).join('')
             : '<p class="muted">No rules yet. Add one to turn the lights on automatically.</p>'}</div></div>
@@ -2603,6 +2652,7 @@ VIEWS.schedule = async () => {
       ${fold('holidays', 'Holidays', '<div class="panel stack" id="holbox"><p class="muted small">Loading…</p></div>')}
       ${fold('dates', 'Birthdays & anniversaries', '<div class="panel stack" id="datebox"><p class="muted small">Loading…</p></div>')}
       ${fold('calendar', 'Calendar', '<div class="panel stack" id="calbox"><p class="muted small">Loading…</p></div>')}
+      ${fold('countdowns', 'Countdowns', '<div class="panel stack" id="cdbox"><p class="muted small">Loading…</p></div>')}
       ${fold('game', 'Game-time lights', '<div class="panel stack" id="gamebox"><p class="muted small">Loading…</p></div>')}
       ${fold('away', 'Away mode', '<div class="panel stack" id="awaybox"><p class="muted small">Loading…</p></div>')}
     </div></div>`;
@@ -2611,6 +2661,7 @@ VIEWS.schedule = async () => {
   whenOpen('holidays', () => holidayPanel($('#holbox')));
   whenOpen('dates', () => datesPanel($('#datebox')));
   whenOpen('calendar', () => calendarPanel($('#calbox')));      // 4.31
+  whenOpen('countdowns', () => countdownPanel($('#cdbox')));    // 4.41
   schedNowPanel($('#schednow'), S.status);
   api('status').then(st => { S.status = st; foldSums(); if (S.view === 'schedule') schedNowPanel($('#schednow'), st); }).catch(() => {});
   api('rulecheck').then(rc => { for (const [name, info] of Object.entries(rc)) {
@@ -2656,7 +2707,8 @@ const AUTO_IF = [['dark', 'It’s dark (sunset to sunrise)'], ['between', 'Betwe
   ['after', 'After a time'], ['days', 'On these days'], ['dates', 'Between two dates'], ['lights', 'The lights are on or off'],
   ['rule', 'A rule is running'], ['pattern', 'A pattern is showing'], ['home', 'The team is at home'], ['away', 'The team is away'],
   ['winning', 'The team is winning'], ['losing', 'The team is losing'], ['someone_home', 'Someone is home'], ['nobody_home', 'Nobody is home']];
-const AUTO_THEN = [['flash', 'Flash, then go back'], ['show', 'Show a pattern'], ['off', 'Turn off for a while'], ['sound', 'Play a team’s sound']];
+const AUTO_THEN = [['flash', 'Flash, then go back'], ['welcome', 'Welcome home (a zone bright, the rest as it was)'], ['show', 'Show a pattern'], ['off', 'Turn off for a while'], ['sound', 'Play a team’s sound']];
+const WELCOME_MIN = [1, 2, 3, 5, 10, 15, 20, 30];          // 4.40
 const AUTO_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const GAME_ONLY = ['home', 'away', 'winning', 'losing'];
 const autoPrio = p => p >= 300 ? 'Highest' : p >= 200 ? 'High' : p >= 100 ? 'Normal' : 'Low';
@@ -2682,7 +2734,8 @@ function autoDescribe(a) {
   const acts = (a.then || []).map(x => { const on = x.device ? ` on ${dev(x.device)}` : '';
     return ({ flash: () => `flash ${x.effect ? eff(x.effect) : x.color}${x.zone ? ' in ' + x.zone : ''} for ${x.seconds} s${on}`,
       show: () => `show ${eff(x.effect)}${on} ${x.minutes ? `for ${x.minutes} min` : 'until the schedule changes'}`,
-      off: () => `turn off${on} for ${x.minutes} min`, sound: () => `play ${team(x.team)}’s sound` }[x.type] || (() => ''))(); });
+      off: () => `turn off${on} for ${x.minutes} min`, sound: () => `play ${team(x.team)}’s sound`,
+      welcome: () => `light ${x.zone || 'the whole house'} for ${Math.round((x.seconds || 180) / 60)} min, the rest as it was` }[x.type] || (() => ''))(); });
   return `When ${when ? when() : '…'}${cs.length ? ', if ' + cs.join(' and ') : ''}, then ${acts.join(', then ') || '…'}.`;
 }
 /* 4.18.2: a long list in groups, by what starts each automation */
@@ -2774,10 +2827,13 @@ function autoDialog(idx, done, preset) {
     ${x.type === 'flash' ? `${effSel(`then.${i}.effect`, x.effect, 'a color:')}${x.effect ? '' : `<input type="color" data-k="then.${i}.color" value="${esc(x.color || '#FF6600')}">`}
       ${zones.length ? `<select data-k="then.${i}.zone" style="width:auto">${opt('', x.zone, 'whole house')}${[...new Set(zones.map(z => z.name))].map(z => opt(z, x.zone, 'zone: ' + z)).join('')}</select>` : ''}
       <label class="row small" style="gap:4px">for<input type="number" data-k="then.${i}.seconds" min="5" max="600" value="${x.seconds ?? 20}" style="width:5em">s</label>` : ''}
+    ${x.type === 'welcome' ? `<input type="color" data-k="then.${i}.color" value="${esc(x.color || '#FFE6C0')}" aria-label="The welcome color">
+      <select data-k="then.${i}.zone" style="width:auto">${opt('', x.zone, 'whole house')}${[...new Set(zones.map(z => z.name))].map(z => opt(z, x.zone, 'zone: ' + z)).join('')}</select>
+      <select data-k="then.${i}.seconds" style="width:auto" aria-label="For how long">${WELCOME_MIN.map(m => opt(m * 60, x.seconds ?? 180, `for ${m} min`)).join('')}</select>` : ''}
     ${x.type === 'show' ? `${effSel(`then.${i}.effect`, x.effect)}<label class="row small" style="gap:4px">for<input type="number" data-k="then.${i}.minutes" min="1" max="720" value="${x.minutes ?? ''}" placeholder="until next" style="width:6em">min</label>` : ''}
     ${x.type === 'off' ? `<label class="row small" style="gap:4px">for<input type="number" data-k="then.${i}.minutes" min="1" max="720" value="${x.minutes ?? 30}" style="width:5em">min</label>` : ''}
     ${x.type === 'sound' ? (teams.length ? teamSel(`then.${i}.team`, x.team, false) : '<span class="note">Teams and their sounds are under Schedule › Game-day lights.</span>') : ''}
-    ${x.type !== 'sound' ? devSel(`then.${i}.device`, x.device) : ''}
+    ${x.type !== 'sound' && x.type !== 'welcome' ? devSel(`then.${i}.device`, x.device) : ''}
     <button type="button" class="small ghost danger" data-rmthen="${i}" aria-label="Remove this action">✕</button></div>`;
   const body = () => `<label class="field">Name<input type="text" data-k="name" value="${esc(A.name)}" maxlength="60" placeholder="e.g. Flyers goal"></label>
     <div class="stack" style="gap:6px"><b>When</b><div class="row" style="gap:6px">${whenHtml()}</div></div>
@@ -2804,7 +2860,7 @@ function autoDialog(idx, done, preset) {
     const last = parts[parts.length - 1];
     if (v === undefined || v === '') delete o[last]; else o[last] = v;
     if (last === 'type') {               // a new kind: start it clean
-      const fresh = { flash: { seconds: 20 }, off: { minutes: 30 }, dark: { from: 'sunset', to: 'sunrise' }, days: { days: [4, 5, 6] },
+      const fresh = { flash: { seconds: 20 }, welcome: { color: '#FFE6C0', seconds: 180 }, off: { minutes: 30 }, dark: { from: 'sunset', to: 'sunrise' }, days: { days: [4, 5, 6] },
         lights: { on: true }, arrive: { person: 'any' }, leave: { person: 'any' }, score: { team: 'any' }, game_start: { team: 'any' }, game_end: { team: 'any', result: 'any' }, time: { at: 'sunset' } }[v] || {};
       const keep = parts[0] === 'then' ? { device: o.device } : {};
       Object.keys(o).forEach(x => delete o[x]); Object.assign(o, { type: v, ...fresh, ...keep });
@@ -4238,6 +4294,7 @@ VIEWS.settings = async (sec) => {
           ${a.awake && a.awake.supported ? `<label class="check"><input type="checkbox" id="awake" ${a.awake.enabled ? 'checked' : ''}> Keep this computer awake while the app runs</label>
             <p class="note">A sleeping computer can't follow the schedule. With this on, the computer won't go to sleep on its own; the screen can still turn off, and the power button and Sleep still work. Quitting the app lets it sleep again.</p>` : ''}</div>` : ''}
         ${admin ? fold('ai', 'AI pattern ideas', '<div class="panel stack" id="aibox"></div>') : ''}
+        ${admin ? fold('homeassistant', 'Home Assistant', '<div class="panel stack" id="habox"><p class="muted small">Loading\u2026</p></div>') : ''}
         ${admin ? fold('history', 'Version history', `<div class="panel stack"><h2>Version history</h2>
           <p class="note">Every save is kept (the last 100). Restoring brings back the patterns, schedule and house map from that moment; your account, phones and app address stay as they are.</p>
           <div class="list" id="hist"><p class="muted small">Loading…</p></div></div>`) : ''}
@@ -4290,6 +4347,7 @@ VIEWS.settings = async (sec) => {
     };
   };
   if (admin && $('#aibox')) whenOpen('ai', () => aiPanel($('#aibox')));
+  if (admin && $('#habox')) whenOpen('homeassistant', () => haPanel($('#habox')));       // 4.37
   // 4.17: local-first and security (security.js)
   if ($('#remotebox')) remotePanel($('#remotebox'), a);
   if (admin && $('#tokbox')) whenOpen('tokens', () => tokenPanel($('#tokbox')));
@@ -4444,13 +4502,160 @@ VIEWS.health = async (fresh) => {
       <p class="small">${d.last ? `Last request ${ago(d.last.at)}: ${d.last.ok ? `answered in ${d.last.ms} ms` : 'failed'}.` : 'No requests counted yet.'}
         ${d.error ? `<br><span class="warn">Last problem ${ago(d.error.at)}: ${esc(d.error.error)}</span>` : ''}</p>
       <p class="small">Home network: ${d.address ? `<code>${esc(d.address)}</code>${d.lan ? (d.lan.ms !== null ? `, answered in ${d.lan.ms} ms (${ago(d.lan.at)})` : `, <span class="warn">didn\u2019t answer (${ago(d.lan.at)}): ${esc(d.lan.error || '')}</span>`) : ', not checked yet'}`
-        : 'no address saved (Setup \u203a Local mode, or Find controllers there).'}</p></div>`;
+        : 'no address saved (Setup \u203a Local mode, or Find controllers there).'}</p>
+      ${d.watch ? `<p class="small">While Trimlight\u2019s cloud couldn\u2019t be reached, this app asked the controller itself ${ago(d.watch.at)}: ${d.watch.switch === null ? '<span class="warn">it didn\u2019t answer</span>'
+        : `${['off', 'on', 'in Timer mode'][d.watch.switch]}${d.watch.switch === d.watch.want ? ', as it should be' : `, <span class="warn">should be ${['off', 'on', 'in Timer mode'][d.watch.want]}</span> (set again after two such answers)`}`}.</p>` : ''}</div>`;
   };
   m.innerHTML = `<div class="view"><div class="panel-head"><h2>Controller health</h2>${ro ? '' : '<button class="small" data-hcheck>Check now</button>'}</div>
     <p class="note">How each controller has been answering this app: every request to Trimlight\u2019s cloud is counted. <b>Check now</b> asks the cloud again (online, firmware), reads each controller and greets it on your home network.</p>
-    <div class="cols">${r.devices.length ? r.devices.map(card).join('') : '<p class="muted">No controllers listed yet.</p>'}</div></div>`;
+    <div class="cols">${r.devices.length ? r.devices.map(card).join('') : '<p class="muted">No controllers listed yet.</p>'}</div>
+    ${isAdmin() ? '<div class="panel stack" id="cambox" style="margin-top:16px"><p class="muted small">Loading\u2026</p></div>' : ''}</div>`;
+  if (isAdmin()) camPanel($('#cambox'));                               // 4.38
   m.onclick = e => { const b = e.target.closest('[data-hcheck]'); if (b) busy(b, () => api('health/check', { body: {} })).then(x => VIEWS.health(x)).catch(() => {}); };
 };
+
+/* Schedule › Special days › Countdowns (4.41): the lights build up to a
+   moment (midnight on New Year's Eve, or a date and time of yours), then
+   celebrate it. */
+const CD_BUILD = [5, 10, 15, 30, 60], CD_CELEBRATE = [5, 10, 15, 30, 60];
+async function countdownPanel(box) {
+  if (!box) return;
+  let r; try { r = await api('countdowns'); } catch (e) { box.innerHTML = `<h2>Countdowns</h2><p class="muted small">${esc(e.message)}</p>`; return; }
+  const ro = role() === 'viewer', list = S.settings.countdowns || [];
+  const fmtAt = iso => iso ? new Date(iso).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  const opt = (v, cur, l) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`;
+  const card = (c, i) => { const v = (r.countdowns || []).find(x => x.id === c.id) || {};
+    return `<div class="item" data-cdi="${i}" style="flex-wrap:wrap;gap:10px"><div class="grow" style="min-width:16em">
+      <div class="row" style="gap:8px"><input type="text" data-cdk="name" value="${esc(c.name)}" maxlength="40" style="max-width:16em" aria-label="Name" ${ro ? 'disabled' : ''}>
+        <label class="check"><input type="checkbox" data-cdk="enabled" ${c.enabled !== false ? 'checked' : ''} ${ro ? 'disabled' : ''}> On</label>${v.running ? '<span class="pill ok">Now</span>' : ''}</div>
+      <div class="row small" style="gap:8px;margin-top:6px;flex-wrap:wrap">${c.at === 'new_year' ? '<span>Midnight, New Year\u2019s Eve (every year)</span>'
+        : `<input type="datetime-local" data-cdk="at" value="${esc(c.at)}" ${ro ? 'disabled' : ''} aria-label="When">`}
+        <label class="row" style="gap:4px">build up for<select data-cdk="build" style="width:auto" ${ro ? 'disabled' : ''}>${CD_BUILD.map(m => opt(m, c.build ?? 10, m + ' min')).join('')}</select></label>
+        <label class="row" style="gap:4px">celebrate for<select data-cdk="celebrate" style="width:auto" ${ro ? 'disabled' : ''}>${CD_CELEBRATE.map(m => opt(m, c.celebrate ?? 15, m + ' min')).join('')}</select></label></div>
+      <div class="row small" style="gap:6px;margin-top:6px;align-items:center">Colors ${(c.colors || []).map((h, k) => `<input type="color" data-cdcol="${k}" value="${esc(h)}" ${ro ? 'disabled' : ''} aria-label="Color ${k + 1}">`).join('')}
+        ${ro || (c.colors || []).length >= 6 ? '' : '<button class="small ghost" data-cdaddcol aria-label="Add a color">+</button>'}${ro || (c.colors || []).length <= 1 ? '' : '<button class="small ghost" data-cdrmcol aria-label="Remove the last color">\u2212</button>'}</div>
+      ${v.next ? `<p class="sub">Next: ${esc(fmtAt(v.starts))} \u2192 the moment ${esc(fmtAt(v.next))} \u2192 back to the schedule ${esc(fmtAt(v.ends))}</p>` : '<p class="sub">This moment has passed.</p>'}</div>
+      ${ro ? '' : `<div class="row" style="gap:6px"><button class="small ghost" data-cdtry>Try it (30 s)</button><button class="small ghost danger" data-cddel aria-label="Delete ${esc(c.name)}">Delete</button></div>`}</div>`; };
+  box.innerHTML = `<h2>Countdowns</h2>
+    <p class="note">The lights build up to a moment, then celebrate it: for the last minutes, every 30 seconds the colors chase faster and brighter; ${r.fast ? 'the last 10 seconds tick one color a second; ' : ''}at the moment, a celebration in many colors; then back to the schedule. It runs whatever the schedule says (the lights come on for it), on internet time.</p>
+    ${r.fast ? '' : '<p class="note">With Local mode commands on (Setup \u203a Local mode), the last 10 seconds tick one color a second and the celebration is a firework; through Trimlight\u2019s cloud, the last step holds to the moment.</p>'}
+    <div class="list">${list.length ? list.map(card).join('') : '<p class="muted small">No countdowns yet.</p>'}</div>
+    ${ro ? '' : `<div class="row">${list.some(c => c.at === 'new_year') ? '' : '<button class="small primary" data-cdny>Add New Year\u2019s Eve</button>'}<button class="small" data-cdnew>Add a countdown</button></div>`}
+    <p class="note">${clockLine()}</p>`;
+  const save = (n, msg) => busy(null, () => saveSettings(n, msg)).then(() => countdownPanel(box)).catch(() => countdownPanel(box));
+  const edit = (i, f) => { const n = clone(S.settings); n.countdowns = n.countdowns || []; f(n.countdowns[i], n); return n; };
+  box.onchange = e => {
+    const el = e.target, row = el.closest('[data-cdi]'); if (!row || ro) return;
+    const i = +row.dataset.cdi;
+    if (el.dataset.cdcol !== undefined) return save(edit(i, c => { c.colors[+el.dataset.cdcol] = el.value.toUpperCase(); }), 'Saved');
+    const k = el.dataset.cdk; if (!k) return;
+    const v = k === 'enabled' ? el.checked : (k === 'build' || k === 'celebrate') ? +el.value : el.value.trim();
+    if (k === 'name' && !v) return toast('Give it a name.', true);
+    if (k === 'at' && !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(v)) return toast('Choose a date and time.', true);
+    save(edit(i, c => { c[k] = v; }), 'Saved');
+  };
+  box.onclick = async e => {
+    const b = e.target.closest('button'); if (!b || ro) return; const d = b.dataset;
+    const row = b.closest('[data-cdi]'), i = row ? +row.dataset.cdi : -1;
+    const id = () => 'cd' + Date.now().toString(36);
+    if (d.cdny !== undefined) { const n = clone(S.settings); (n.countdowns = n.countdowns || []).push({ id: 'newyear', name: 'New Year\u2019s Eve', at: 'new_year', colors: ['#FFD700', '#FFFFFF', '#C0C0C0'], build: 10, celebrate: 15, enabled: true }); return save(n, 'New Year\u2019s Eve added'); }
+    if (d.cdnew !== undefined) { const t = new Date(Date.now() + 7 * 864e5); t.setHours(19, 0, 0, 0);
+      const at = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}T19:00`;
+      const n = clone(S.settings); (n.countdowns = n.countdowns || []).push({ id: id(), name: 'Countdown', at, colors: ['#FF0000', '#FFFFFF'], build: 10, celebrate: 15, enabled: true }); return save(n, 'Added: choose its moment'); }
+    if (d.cdaddcol !== undefined) return save(edit(i, c => { c.colors.push('#FFFFFF'); }), 'Saved');
+    if (d.cdrmcol !== undefined) return save(edit(i, c => { c.colors.pop(); }), 'Saved');
+    if (d.cddel !== undefined) { if (!await confirmBox('Delete this countdown?', esc(list[i].name), 'Delete', true)) return; return save(edit(i, (c, n) => { n.countdowns.splice(i, 1); }), 'Deleted'); }
+    if (d.cdtry !== undefined) return busy(b, () => api('countdown/try', { body: { id: list[i].id } })).then(() => toast('Playing it on the lights, in 30 seconds')).catch(() => {});
+  };
+}
+
+/* 4.39: street shows count on this computer's clock: how it compares with
+   internet time, said next to the Street show choices. */
+function clockLine() {
+  const c = S.status && S.status.clock;
+  if (!c || !c.checked) return '<span class="muted">This computer\u2019s clock is checked against internet time when the app starts.</span>';
+  if (c.error) return `<span class="warn">${esc(c.error)}</span>`;
+  const off = Math.abs(c.offset);
+  return `<span class="muted">This computer\u2019s clock: ${off < 0.05 ? 'right on internet time' : `${off.toFixed(1)} s ${c.offset > 0 ? 'slow' : 'fast'} (corrected for street shows)`}, checked ${ago(c.checked)}.</span>`;
+}
+
+/* Setup › Controller health › Camera check (4.38): a camera's snapshot,
+   looked at along the line of lights traced on it. */
+const CAM_VERDICT = { ok: ['ok', 'Looks right'], off: ['warn', 'Looks off'], dark: ['warn', 'A dark stretch'],
+  colors: ['warn', 'Other colors'], daylight: ['', 'Too bright to tell'], seen: ['', 'What the camera sees'] };
+async function camPanel(box, fresh) {
+  if (!box) return;
+  let st; try { st = fresh || await api('camera'); } catch (e) { box.innerHTML = `<h2>Camera check</h2><p class="muted small">${esc(e.message)}</p>`; return; }
+  const c = st.settings;
+  const C = camPanel.draft = camPanel.draft && camPanel.draft.keep ? camPanel.draft : { path: [...(c.path || [])], keep: false };
+  const devs = st.devices || [];
+  const total = addressSpace(c.device || (devs.length === 1 ? devs[0].id : ''));
+  const bulbs = c.bulbs || [1, total];
+  const last = st.last;
+  const lastHtml = !last ? '' : last.error ? `<p class="callout warn small">Last check ${ago(last.at)}: ${esc(last.error)}</p>`
+    : `<p class="callout small ${(CAM_VERDICT[last.verdict] || [''])[0]}"><b>${esc((CAM_VERDICT[last.verdict] || ['', ''])[1])}</b> \u00b7 ${esc(last.words || '')}
+        <span class="muted">(${ago(last.at)}${last.for ? `, ${esc(last.for)}` : ''}: ${last.lit}% of the line lit${last.match !== null && last.match !== undefined ? `, ${last.match}% in the pattern\u2019s colors` : ''})</span>
+        ${last.seen && last.seen.length ? `<br><span class="small">Colors seen: ${last.seen.map(h => `<span class="swatch" title="${esc(h)}" style="display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;background:${esc(h)}"></span>`).join(' ')}</span>` : ''}</p>`;
+  const pts = last && last.points && !C.keep ? last.points : [];
+  box.innerHTML = `<div class="panel-head"><h2>Camera check</h2>${c.enabled ? '<span class="pill ok">On</span>' : '<span class="pill">Off</span>'}</div>
+    <p class="note">Does the house show what this app sent? A camera that sees the lights takes a picture every so often while they should be on; this app looks along the line of lights you trace on it. It says when they look <b>off</b>, when a <b>stretch is dark</b> (bulbs out?) and when the <b>colors</b> aren\u2019t the pattern\u2019s. Pictures stay in this app\u2019s memory: never saved or sent anywhere.</p>
+    ${lastHtml}
+    <div class="row"><label class="field" style="flex:2">Snapshot address<input type="text" id="camurl" autocomplete="off" spellcheck="false" placeholder="${st.has_url ? 'Saved (paste a new one to replace it)' : 'http://192.168.1.30/cgi-bin/snapshot.cgi'}"></label></div>
+    <div class="row"><label class="field" style="flex:1">Camera user name<input type="text" id="camuser" value="${esc(c.user)}" autocomplete="off" spellcheck="false"></label>
+      <label class="field" style="flex:1">Password<input id="campw" type="password" autocomplete="new-password" placeholder="${st.has_password ? 'Saved' : ''}"></label></div>
+    <p class="note">The camera\u2019s still-picture address, on your home network. Some examples: Reolink <code>http://IP/cgi-bin/api.cgi?cmd=Snap&amp;channel=0</code>, Amcrest and Dahua <code>http://IP/cgi-bin/snapshot.cgi</code>, Hikvision <code>http://IP/ISAPI/Streaming/channels/101/picture</code>. Its manual has the exact one.</p>
+    <div class="row"><button class="small" data-camtest>Get a picture</button></div>
+    ${st.snapshot_at ? `<div class="camwrap" id="camwrap" style="position:relative;max-width:100%;cursor:crosshair">
+        <img id="camimg" src="/api/camera/snapshot?t=${Math.round(st.snapshot_at)}" alt="The camera's picture" style="display:block;width:100%;border-radius:10px">
+        <svg id="camsvg" viewBox="0 0 1000 1000" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg></div>
+      <p class="note">Click along the lights on the picture, from one end to the other (a few clicks: at each corner). The first click is bulb <b>From</b>, the last is bulb <b>To</b>.</p>
+      <div class="row"><button class="small ghost" data-camundo ${C.path.length ? '' : 'disabled'}>Undo a point</button><button class="small ghost" data-camclear ${C.path.length ? '' : 'disabled'}>Clear the line</button>
+        <span class="small muted" id="camn">${C.path.length} point${C.path.length === 1 ? '' : 's'}</span></div>` : '<p class="note">Then trace the line of lights on it.</p>'}
+    <div class="row">${devs.length > 1 ? `<label class="field" style="flex:1">The camera sees<select id="camdev"><option value="">All the lights</option>${devs.map(d => `<option value="${esc(d.id)}" ${c.device === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label>` : ''}
+      <label class="field" style="flex:1">From bulb<input id="camb0" type="number" min="1" max="10000" value="${bulbs[0]}"></label>
+      <label class="field" style="flex:1">To bulb<input id="camb1" type="number" min="1" max="10000" value="${bulbs[1]}"></label>
+      <label class="field" style="flex:1">Look every<select id="camevery">${st.every_choices.map(n => `<option value="${n}" ${n === c.every ? 'selected' : ''}>${n < 60 ? n + ' minutes' : n / 60 + (n === 60 ? ' hour' : ' hours')}</option>`).join('')}</select></label></div>
+    <label class="check"><input type="checkbox" id="camact" ${c.act ? 'checked' : ''}> When the camera sees the lights off twice in a row, set them again</label>
+    <label class="check"><input type="checkbox" id="camon" ${c.enabled ? 'checked' : ''}> Check with the camera while the lights are on</label>
+    <div class="row"><button class="primary small" data-camsave>Save</button><button class="small" data-camnow ${st.has_url && (c.path || []).length >= 2 ? '' : 'disabled'}>Check now</button></div>
+    <p class="note">Colors are only said, never acted on: cameras see colors differently. Daytime pictures are too bright to judge, so it checks at night.</p>`;
+  const svg = $('#camsvg', box);
+  const draw = () => {
+    if (!svg) return;
+    const P = C.path.map(([x, y]) => `${x * 1000},${y * 1000}`).join(' ');
+    svg.innerHTML = (C.path.length > 1 ? `<polyline points="${P}" fill="none" stroke="#fff" stroke-width="6" vector-effect="non-scaling-stroke" opacity=".5"/><polyline points="${P}" fill="none" stroke="#e8a33d" stroke-width="2.5" vector-effect="non-scaling-stroke"/>` : '')
+      + C.path.map(([x, y], i) => `<circle cx="${x * 1000}" cy="${y * 1000}" r="7" fill="${i === 0 ? '#3ec46d' : '#e8a33d'}" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/>`).join('')
+      + pts.map(p => `<circle cx="${p.x * 1000}" cy="${p.y * 1000}" r="4" fill="${p.lit ? esc(p.c) : 'none'}" stroke="${p.lit ? '#fff' : '#ff4d4d'}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`).join('');
+    const n = $('#camn', box); if (n) n.textContent = `${C.path.length} point${C.path.length === 1 ? '' : 's'}`;
+  };
+  draw();
+  const wrap = $('#camwrap', box);
+  if (wrap) wrap.onclick = e => {
+    const r = wrap.getBoundingClientRect();
+    if (C.path.length >= 40) return toast('That\u2019s the most points (40).', true);
+    C.path.push([+((e.clientX - r.left) / r.width).toFixed(4), +((e.clientY - r.top) / r.height).toFixed(4)]);
+    C.keep = true; pts.length = 0; draw();
+    box.querySelectorAll('[data-camundo],[data-camclear]').forEach(x => { x.disabled = false; });
+  };
+  box.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
+    if (b.dataset.camundo !== undefined) { C.path.pop(); C.keep = true; pts.length = 0; return draw(); }
+    if (b.dataset.camclear !== undefined) { C.path.length = 0; C.keep = true; pts.length = 0; return draw(); }
+    const url = $('#camurl').value.trim(), pw = $('#campw').value;
+    const creds = { ...(url ? { url } : {}), user: $('#camuser').value.trim(), ...(pw ? { password: pw } : {}) };
+    if (b.dataset.camtest !== undefined)
+      return busy(b, async () => { if (url || pw || creds.user !== c.user) await api('camera/settings', { body: creds }); return api('camera/test', { body: {} }); })
+        .then(x => { camPanel.draft = { path: C.path, keep: C.keep }; camPanel(box, x); }).catch(() => {});
+    if (b.dataset.camsave !== undefined) {
+      const body = { ...creds, enabled: $('#camon').checked, act: $('#camact').checked, every: +$('#camevery').value,
+        bulbs: [+$('#camb0').value || 1, +$('#camb1').value || 1], path: C.path };
+      if ($('#camdev')) body.device = $('#camdev').value || null;
+      return busy(b, () => api('camera/settings', { body })).then(x => { toast('Saved'); camPanel.draft = null; camPanel(box, x); }).catch(() => {});
+    }
+    if (b.dataset.camnow !== undefined)
+      return busy(b, () => api('camera/check', { body: {} })).then(x => { camPanel.draft = null; camPanel(box, x); }).catch(() => {});
+  };
+}
 
 /* ---------------------------------------------------------------- UPDATES THAT INSTALL (4.15) */
 function updInstallHtml(u) {

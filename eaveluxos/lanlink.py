@@ -432,6 +432,19 @@ def read_state(body: bytes) -> dict:
             **_effects_fields(d[HEAD + RECORD * n:])}
 
 
+def read_switch(body: bytes) -> int:
+    """4.36: only the switch, from the clock answer's first data byte (1 on,
+    0 off, 2 the controller's own Timer mode). It needs only the head, so an
+    answer cut short still tells it (Jeff's controller, 44 patterns: every
+    full read was refused, Dec 2)."""
+    if body[:1] != bytes([SUB_TIME]) or len(body) < 4:
+        raise LinkError("The controller's answer wasn't in the expected layout.")
+    sw = body[3]
+    if sw not in (0, 1, 2):
+        raise LinkError(f"The controller's answer had an unknown switch value ({sw}).")
+    return sw
+
+
 def _effects_fields(tail: bytes) -> dict:
     lay = _effects_layout(tail)
     full = None if lay is None else lay[:2]
@@ -754,6 +767,10 @@ class Link:
 
     def state(self, now: datetime) -> dict:
         return read_state(self.read_all(now))
+
+    def switch_now(self, now: datetime) -> int:
+        """4.36: on (1), off (0) or Timer (2), as the controller itself says."""
+        return read_switch(self.read_all(now))
 
     def _write(self, sub: int, data: bytes):
         """One change, sent the way the Trimlight app sends it: a keep-alive

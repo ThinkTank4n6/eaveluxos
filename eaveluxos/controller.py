@@ -41,11 +41,15 @@ from .weather import WeatherService
 
 log = logging.getLogger("eaveluxos")
 VERIFY_EVERY = 300  # seconds between read-backs of the controllers
+# 4.36: while Trimlight's cloud can't be read, the controllers' switches are
+# checked over the home network instead, this often (light: the switch only;
+# reads every 5 minutes all night once made a controller stop answering, Nov 17)
+LAN_WATCH_EVERY = 600
 OFFLINE_VERIFY_EVERY = 60    # 4.15: while one is offline
 # Which event wins when two happen at once (3.16.1). A severe weather warning
 # sits at 2: above webhook alerts and score celebrations, below the security
 # flash (and alerts marked urgent, like an alarm).
-FLASH_RANK = {"security": 3, "urgent": 3, "alert": 1, "automation": 1, "score": 0}
+FLASH_RANK = {"security": 3, "urgent": 3, "countdown": 2, "alert": 1, "automation": 1, "score": 0}   # countdown: 4.41
 ALERT_RANK = 2
 MAX_HELD = 8
 
@@ -190,6 +194,12 @@ class Controller:
         self.apply_lock = threading.Lock()    # serializes commands to the cloud
         self.last_verify = 0.0
         self.mismatches = 0
+        # 4.36: the home-network check while the cloud can't be read
+        self.lan_watch_at = 0.0
+        self.lan_wrong = 0
+        self.lan_watch = {}                   # device id: {"at", "switch", "want"}
+        self.lan_watch_thread = None
+        self.lan_wrong_key = None
         self._strip_cache = (None, None)
         self.cfg_gen = 0                      # bumps on every settings reload (cache key)
         # Bumps whenever something asks for the target to be sent again (new
@@ -213,6 +223,8 @@ class Controller:
         self.reported_path = os.path.join(str(data_dir), "reported-patterns.json") if data_dir else None
         self.reported = self._load_reported()
         self.runtime = Runtime(data_dir, tz=lambda: self.cfg.loc.tz)    # hours on per month; follows a changed time zone
+        from .nightlog import NightLog
+        self.nightlog = NightLog(data_dir) if data_dir else None       # 4.42: what showed each night, for the recap
         self.pattern_unverified = set()       # target keys the controller doesn't report back as sent
         self.offline: set = set()             # 4.15: controllers the cloud said were offline at the last read-back
         # 4.15: what the lights were doing, kept across app restarts (smart recovery)
@@ -1165,7 +1177,13 @@ class Controller:
                     lv = "".join(f", {k} {v}" for k, v in t.levels.items())
                     what = (f"on ({t.effect.label}{lv}), run by the controller's own timer" if t.delegated
                             else f"on ({t.effect.label}{lv})" if t.on else ("off (backup timer armed)" if t.key == "off|timer" else "off"))
-                    self.note(f"Lights {what} [{t.source or t.reason}]")
+                    # 4.41: a countdown's steps (one every 30 seconds, then every
+                    # second) aren't each noted: its start and end are
+                    if not (t.reason == "flash" and (self.flash or {}).get("kind") == "countdown"
+                            and (self.flash or {}).get("noted")):
+                        self.note(f"Lights {what} [{t.source or t.reason}]")
+                        if t.reason == "flash" and self.flash is not None:
+                            self.flash["noted"] = True
                 except TrimlightError as e:
                     with self.lock:
                         self.known_on = False
@@ -1293,7 +1311,10 @@ class Controller:
         except TrimlightError as e:
             log.debug("controller check failed: %s", e)
             self.read_error = str(e)
+            self._lan_watch(t, now)
             return
+        with self.lock:
+            self.lan_wrong = 0
         self.read_error = None
         if getattr(self, "devices_from_cache", False):
             self.devices_from_cache = False
@@ -1413,6 +1434,64 @@ class Controller:
         if restored:
             self.note(f"{restored} was changed outside this app (power blip or the Trimlight app). Restoring it.",
                       logging.WARNING)
+
+    def _lan_watch(self, t, now: float):
+        """4.36: Trimlight's cloud can't be read (the internet or Trimlight's
+        servers are down), so nothing else would notice the lights being
+        changed. Ask each controller itself, over the home network, whether
+        it's on or off; two wrong answers in a row (as for the cloud check)
+        and the lights are set again. Only the switch: the controller doesn't
+        say which pattern it shows."""
+        if self.lan is None or now - self.lan_watch_at < LAN_WATCH_EVERY:
+            return
+        if self.lan_watch_thread is not None and self.lan_watch_thread.is_alive():
+            return                          # the last one is still asking
+        with self.lock:
+            if t.key != self.applied_key or t.delegated or getattr(t, "music", None) or t.key == "off|timer":
+                return                      # not settled, or the controller's own timers run it
+        self.lan_watch_at = now
+        # Review (4.36): on its own thread. A controller that connects but
+        # doesn't answer holds a read about 9 seconds; on the scheduler's
+        # thread, two of them held the 11:00 PM off ~18 seconds
+        # (tests/repro_min_lanwatch_stall.py).
+        self.lan_watch_thread = threading.Thread(target=self._lan_watch_run, args=(t, now), name="lan-watch", daemon=True)
+        self.lan_watch_thread.start()
+
+    def _lan_watch_run(self, t, now: float):
+        try:
+            self._lan_watch_ask(t, now)
+        except Exception:                   # (a thread of its own: never silently)
+            log.exception("The home-network check failed")
+
+    def _lan_watch_ask(self, t, now: float):
+        wrong = []
+        for d in list(self.devices):
+            dev = d["deviceId"]
+            want = 1 if t.on else 0
+            if want == 1 and t.effect is not None and t.effect.kind == "split" and t.effect.for_device(dev) is None:
+                want = 0
+            sw = self.lan.switch(dev)
+            self.lan_watch[dev] = {"at": now, "switch": sw, "want": want}
+            if sw is not None and sw != want:
+                wrong.append((d.get("name") or dev, sw, want))
+        with self.lock:
+            if t.key != self.applied_key:
+                return                      # the lights moved on while it asked: the answers are stale
+            # review (4.36): counted per target, so a wrong answer before the
+            # lights changed doesn't make the first one after it the second
+            if self.lan_wrong_key != t.key:
+                self.lan_wrong, self.lan_wrong_key = 0, t.key
+            self.lan_wrong = self.lan_wrong + 1 if wrong else 0
+            restore = self.lan_wrong >= 2           # decided under the lock (the cloud check resets it)
+            if restore:
+                self.lan_wrong = 0
+                self._invalidate()
+        if wrong:
+            log.info("Over the home network (Trimlight's cloud can't be read): %s.", "; ".join(
+                f"{n} is {SWITCH_WORD.get(s, s)}, should be {SWITCH_WORD.get(w, w)}" for n, s, w in wrong))
+        if restore:
+            self.note(f"{', '.join(str(n) for n, _, _ in wrong)} was changed outside this app (the controller itself "
+                      "said so over the home network; Trimlight's cloud can't be reached). Restoring it.", logging.WARNING)
 
     def _plans_all(self, d) -> list:
         """[(plan, controller names or None for all)] for windows starting on
@@ -1946,7 +2025,7 @@ class Controller:
         self.tick(maintenance=False)
 
     def start_flash(self, minutes: int | None = None, seconds: int | None = None, effect=None,
-                    label: str | None = None, kind: str = "security", only_if_on: bool = False) -> bool:
+                    label: str | None = None, kind: str = "security", only_if_on: bool = False, quiet: bool = False) -> bool:
         """Flash a pattern for a while, then everything returns to normal.
         effect: an Effect (a webhook's pattern, color or zone; a score
         celebration), or None for the security flash pattern. only_if_on:
@@ -1989,10 +2068,12 @@ class Controller:
             if cur is not None and not extended and ts(cur["until"]) > ts(until):
                 held.append(cur)            # resumes when this shorter one ends
             self.flash_held = held[-MAX_HELD:]
-            self.flash = {"until": until, "eff": effect, "label": label, "kind": kind, "rank": rank, "since": time.time()}
+            self.flash = {"until": until, "eff": effect, "label": label, "kind": kind, "rank": rank, "since": time.time(),
+                          **({"noted": True} if extended and cur.get("noted") else {})}
             self._kick()
             took = f"{secs // 60} min" if secs % 60 == 0 else f"{secs} s"
-            self.note(f"{label} {'extended' if extended else 'started'} for {took}.")
+            if not (quiet and extended):       # 4.41: a countdown's steps: one note, not one a step
+                self.note(f"{label} {'extended' if extended else 'started'} for {took}.")
         self.wake.set()
         self.tick(maintenance=False)
         return True
@@ -2060,6 +2141,10 @@ class Controller:
             except Exception:
                 log.exception("Runtime count failed")
             try:
+                self._night_add()
+            except Exception:
+                log.exception("The nights' record failed")
+            try:
                 self._save_state()            # 4.15: for the next start (smart recovery)
             except Exception:
                 log.exception("Saving the lights' state failed")
@@ -2071,6 +2156,10 @@ class Controller:
                 if f:
                     left = (f["until"] - self.cfg.loc.now()).total_seconds()
                     wait = max(0.5, min(wait, left + 0.3))
+                # 4.39: a street show changes on the minute, at every house at once
+                if self._street_now():
+                    from . import schedule as _sch
+                    wait = max(0.5, min(wait, 60.15 - (time.time() + _sch.street_offset()) % 60))
             end = time.monotonic() + wait
             while not (self.stop_event.is_set() or self.wake.is_set()):
                 left = end - time.monotonic()
@@ -2079,7 +2168,37 @@ class Controller:
                 self.stop_event.wait(min(0.5, left))
             self.wake.clear()
         self.runtime.save()
+        if self.nightlog is not None:
+            self.nightlog.save()
         self._save_state()
+
+    def _street_now(self) -> bool:
+        """A street show is what the schedule shows now (lock held)."""
+        try:
+            t = self._target(commit=False)
+        except Exception:
+            return False
+        if not t.on or t.reason != "schedule":
+            return False
+        rule = next((r for r in self.cfg.schedule.rules if r.name == t.source), None)
+        return bool(rule is not None and getattr(rule, "street", False))
+
+    def _night_add(self):
+        """4.42: what shows now, for the nights' record (the season recap)."""
+        if self.nightlog is None:
+            return
+        with self.lock:
+            t = self._target(commit=False)
+            shown = t.hands_off or (t.on and self.applied_key == t.key)
+        if not shown:
+            key = label = None
+        elif t.hands_off:
+            key, label = "_music", "Music show"
+        elif t.effect is not None:
+            key, label = t.effect.key, t.effect.label
+        else:
+            key = label = None
+        self.nightlog.add(self.cfg.loc.now(), key, label, cap=max(120.0, 3.0 * self.cfg.interval))
 
     def lights_on(self) -> bool:
         """On as far as this app knows: the scheduled or chosen state was sent
@@ -2200,7 +2319,8 @@ class Controller:
             if rule and len(rule.effects) > 1:
                 rot = {"labels": [e.label for e in rule.effects], "minutes": rule.rotate_minutes,
                        "nightly": bool(getattr(rule, "nightly", False)),
-                       "each": list(rule.rotate_each) if getattr(rule, "rotate_each", None) else None}
+                       "each": list(rule.rotate_each) if getattr(rule, "rotate_each", None) else None,
+                       "street": bool(getattr(rule, "street", False))}
         wx = None
         if self.weather:
             cur = self.weather.current()

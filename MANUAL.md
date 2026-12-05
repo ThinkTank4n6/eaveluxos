@@ -908,6 +908,29 @@ door, and the tabs are along the bottom of the screen.
   running (security, a score, an automation) instead of waiting for it.
 - **Activity:** a log of everything the app did.
 
+### Your season: the recap (4.42)
+
+**Home › Your season › Watch the recap** plays the season so far, night by
+night, on your house photo (the front, with its traced roofline) with the
+lights in each night's colors and motion: nights showing the same pattern in
+a row are one chapter ("Christmas, Nov 27 – Dec 24, 28 nights"), with the
+nights lit, the hours of light and your most-loved pattern at the end. In
+about a minute. Without a traced photo, a drawn house stands in.
+
+**Save as a video** records it in the browser itself (an MP4, or a WebM in
+browsers that make that) to your downloads, to share. Nothing is uploaded.
+Chrome, Edge and Safari can save it; other browsers only play it.
+
+- **Which nights:** November to January, the holiday season so far (Nov 1
+  to Jan 31); February and March, the season just ended; April to October,
+  the last 90 nights.
+- **What showed:** from 4.42 on, EaveLuxOS keeps what the lights really
+  showed each night (noon to noon), whatever showed it (the schedule, a
+  choice by hand, a game, a celebration): `nights.json` in the data folder,
+  the last 400 nights, the pattern names and minutes only. Nights before
+  that come from what the schedule planned, and only from when EaveLuxOS
+  was installed. A night with the lights off isn't in the recap.
+
 ## 10. Patterns
 
 The buttons at the top switch between three lists.
@@ -2009,6 +2032,38 @@ or a visit without opening EaveLuxOS.
   *How overlapping rules are decided*, below). They show in **Coming up**.
 - If the calendar can't be read for a while, the events already read stay,
   so tonight's lights still come on. The reason shows on the panel.
+- **Birthdays and anniversaries (4.41):** tick **Birthdays and anniversaries
+  on this calendar light up too**, and an event titled for one lights the
+  house with no word needed: *Jim Smith's birthday*, *Birthday: Mom* or
+  *Happy anniversary* shows your pattern named **Birthday** (or
+  **Anniversary**) for its hours, or the all-day hours. Only the occasion's
+  own event counts: *Buy birthday present for Jim* or *Birthday party
+  planning* doesn't. Name a pattern *Birthday* first (the panel says if you
+  haven't). Google's and Apple's birthday calendars title their events this
+  way; share that calendar's private address, or add the birthdays to the
+  calendar you use here.
+
+### Countdowns (4.41)
+
+**Schedule › Special days › Countdowns**: the lights build up to a moment,
+then celebrate it. **Add New Year's Eve** (midnight, every year) or **Add a
+countdown** for a date and time of yours (a graduation, a party, Christmas
+morning).
+
+| Part | What the lights do |
+|---|---|
+| Build-up (5 to 60 minutes before) | Every 30 seconds a new step: your colors (1 to 6) chasing faster and brighter |
+| The last 10 seconds | One color a second (with Local mode commands; through Trimlight's cloud the last step holds) |
+| The moment | A celebration in many colors (a firework over the home network) for 5 to 60 minutes |
+| Then | Back to the schedule (off, if the schedule says off) |
+
+It runs whatever the schedule says: the lights come on for it at 11:50 PM
+even if the schedule turned them off at 11:00. It waits for a security
+flash and doesn't interrupt a music show the controller runs itself; a
+paused schedule runs no countdown. The moments are on **internet time**
+(see *Street shows*), so the house reaches midnight with the TV. Each step
+isn't noted in Home › Activity: the countdown's start and end are. **Try it
+(30 s)** plays the whole thing in about 30 seconds.
 
 ### Game-time lights
 
@@ -2420,6 +2475,32 @@ With seven automations or more, the list is in groups by what starts them:
 People, Games, Weather, Cameras, sensors and buttons (webhooks), Times and
 the schedule.
 
+### Welcome home (4.40)
+
+**Alerts › Who's home › Welcome home**: when someone arrives, a zone (the
+porch, the front door) lights up bright for a few minutes while the rest of
+the house stays as it was; then the show goes on.
+
+- **When:** anyone arrives, or one person.
+- **Light up:** a zone from the House tab (one named like *porch*, *door*,
+  *entry*, *front* or *garage* is chosen for you), or the whole house.
+- **For:** 1 to 30 minutes, in a warm white, a bright white, soft gold or
+  another color; **only after dark** (ticked to start with).
+
+The rest of the house keeps the colors it was showing, held still and at
+their own brightness (a moving pattern stands still for those minutes). If
+the lights were off, only the zone lights. A zone on one controller (in a
+house with two or more) lights on that controller alone. A pattern chosen by
+hand comes back after the welcome; a second arrival within 10 minutes
+doesn't start it again.
+
+It needs the phones to say when someone arrives: an iPhone Shortcuts
+automation or Home Assistant, as below. With EaveLuxOS connected to Home
+Assistant (Setup › App › Home Assistant), Home Assistant can say it over
+that connection, with no webhook: **Through Home Assistant** under the
+setup steps has the automation to paste. Turn on **Welcome home** here, or
+add the **Welcome home** action to any automation (Alerts › Automations).
+
 ### Templates and motion lights (4.18)
 
 **Start from a template** (next to **Add an automation**) fills in a
@@ -2428,7 +2509,7 @@ ready-made automation to change and save:
 | Template | When | If | Then |
 |---|---|---|---|
 | Motion lights | webhook event `motion` | it's dark | white in the first zone for 60 s |
-| Welcome home | the first one arrives | it's dark | a warm flash for 2 minutes |
+| Welcome home | the first one arrives | it's dark | the first zone bright for 2 minutes, the rest as it was (4.40) |
 | Motion while nobody's home | webhook event `motion` | nobody is home, it's dark | red for 30 s (highest priority, beats a manual choice) |
 | Doorbell | webhook event `doorbell` | | blue for 20 s |
 | Everyone left | the last one leaves | 11 PM to sunrise | off for 8 hours |
@@ -3293,6 +3374,60 @@ problem and when; and its answer time on your home network. **Check now**
 asks the cloud again, reads each controller and greets it on your home
 network. Kept in the data folder (`health.json`).
 
+**When Trimlight's cloud can't be reached (4.36).** The app normally checks
+the lights through Trimlight's cloud every 5 minutes. When the internet (or
+Trimlight's servers) is down, it asks each controller itself instead, over
+your home network, every 10 minutes: only whether it's on or off (the
+controller doesn't say which pattern it shows, and reading it more often
+once made a controller stop answering). Two wrong answers in a row, the
+same rule as the cloud check, and the lights are set again. Each
+controller's card here shows the last answer and when. A controller whose
+answer is cut short (a long pattern list) still tells its switch.
+
+### Camera check (4.38)
+
+Does the house really show what EaveLuxOS sent? If one of your cameras
+sees the lights, **Setup › Controller health › Camera check**
+(Administrators) takes a still picture from it every so often while the
+lights should be on, and looks along the line of lights you trace on it
+once. It says when they look **off**, when a **stretch is dark** (bulbs out,
+or a branch in the way), with the bulb numbers, and when the **colors**
+aren't the pattern's.
+
+1. **Snapshot address:** your camera's still-picture address, on your home
+   network. Examples: Reolink `http://IP/cgi-bin/api.cgi?cmd=Snap&channel=0`,
+   Amcrest and Dahua `http://IP/cgi-bin/snapshot.cgi`, Hikvision
+   `http://IP/ISAPI/Streaming/channels/101/picture`; the camera's manual has
+   the exact one. Its user name and password go in their own boxes (Basic
+   and Digest sign-in both work). Addresses on the internet are refused.
+2. **Get a picture**, then **click along the lights** on it from one end to
+   the other: a click at each corner is enough. The first click is bulb
+   **From**, the last is bulb **To** (the bulbs the camera sees).
+3. With two or more controllers, choose which one **the camera sees**.
+4. Choose how often to **look** (every 15 minutes to 2 hours), tick **Check
+   with the camera while the lights are on**, and **Save**. **Check now**
+   looks at once and shows each point it looked at on the picture.
+
+**Good to know:**
+
+- It looks only while the lights should be on with a pattern, not while
+  they change, during a music show or a security flash.
+- Daytime pictures are too bright to judge, so it's said and nothing else.
+  At night most cameras turn **black and white** (night vision): then it
+  checks whether the lights are lit and dark stretches, and says the colors
+  couldn't be checked.
+- Colors are only said, never acted on: cameras see colors differently, and
+  built-in patterns have no colors to compare. A color problem, a dark
+  stretch or the lights looking off is said once for the same lights, not
+  at every look.
+- **When the camera sees the lights off twice in a row, set them again**
+  (optional) sets them again once for the same lights. If the camera still
+  sees them off after that, it says so (check what the camera sees, or the
+  line traced) and doesn't set them again until the lights change.
+- Pictures stay in the app's memory, for this page: never saved to disk or
+  sent anywhere. The camera's address and password are stored encrypted,
+  and changing them asks for the app password again.
+
 Since 4.9.2, **Color correction**, **Local mode** and **Pattern backups** are
 sections of their own in Setup's row of buttons, next to **Lights &
 controller**, rather than folded panels at the bottom of it. They work as
@@ -3795,6 +3930,56 @@ timers in the Trimlight Edge app (clock icon). This can't happen when the
 computer loses power or shuts down suddenly. When EaveLuxOS starts again it
 takes over as usual.
 
+### Home Assistant, Alexa, Google Home and Apple Home (4.37)
+
+**Setup › App › Home Assistant** (Administrators) puts your lights in Home
+Assistant by themselves, as one device called **EaveLuxOS**:
+
+| In Home Assistant | What it does |
+|---|---|
+| **House lights** (a light) | On, off, and every saved pattern as an *effect* |
+| A light for each controller (with two or more) | The same for that controller alone (patterns split by controller are for House lights only) |
+| **Schedule** (a switch) | Off pauses the schedule; on resumes it |
+| **Run the schedule** (a button) | What the Schedule tab's button does |
+| **Now showing** (a sensor) | The pattern and why, such as *Christmas (schedule)* |
+
+Through Home Assistant, Alexa, Google Home and Apple Home can switch them,
+and Home Assistant's automations can use them ("when the front door opens
+after dark, House lights on with Warm white").
+
+**Setting it up:**
+
+1. In Home Assistant, open **Settings**, then **Add-ons**, **Add-on store**
+   and **Mosquitto broker**: install and start it. Home Assistant offers to set up **MQTT**;
+   accept.
+2. In Home Assistant, open **Settings**, then **People**, **Users** and **Add
+   user**: for example
+   *eaveluxos*, with a password.
+3. In EaveLuxOS: **Setup › App › Home Assistant**: tick **Connect to Home
+   Assistant**, enter Home Assistant's address (such as
+   `homeassistant.local` or `192.168.1.20`), port **1883**, and that user
+   name and password, then **Save**. It says **Connected** in a few seconds.
+4. In Home Assistant, **Settings**, then **Devices & services** and **MQTT**,
+   lists **EaveLuxOS**.
+
+**Good to know:**
+
+- *Just on* (no effect chosen) shows what showed last, or else your first
+  pattern. A change from Home Assistant is a change by hand, like Home's
+  buttons: the schedule takes over at its next change.
+- When EaveLuxOS quits, Home Assistant shows it *unavailable*; when it
+  starts, it connects again by itself. A dropped connection is noticed
+  within about 45 seconds and made again.
+- New or renamed patterns, and controllers, appear in Home Assistant within
+  a few seconds.
+- Anyone who can send to your broker can switch the lights, as with
+  everything in Home Assistant: its user names and passwords keep that to
+  your home. The password is stored encrypted with your other credentials,
+  changing it asks for the app password again, and it's never exported.
+- **More › TLS** encrypts the connection (port 8883, when your broker is set
+  up for it). **Discovery prefix** stays *homeassistant* unless you changed it
+  in Home Assistant.
+
 ## 20. Share patterns with other owners
 
 ### A share code or QR code (one pattern, or a few)
@@ -3897,6 +4082,39 @@ Patterns saved only in the Trimlight app, drawn bulb by bulb or split by
 controller can't be shared this way. If the library isn't on GitHub (an
 Administrator changed its address), **Download the file** instead. (The
 repository's starter kit is in this app's `tools/community-library` folder.)
+
+### Street shows: in time with the neighbors (4.39)
+
+A **street show** is a Studio show that every house playing it shows in
+step: the same look at the same moment, changing on the minute, whenever
+each house's own night started. No server or account is involved: each
+house works out the step from the time.
+
+1. Build the show in **Studio** (two or more looks, each for some minutes).
+2. Tick **Street show** (under *Put it on the schedule*), then **Approve and
+   save**: the looks become your patterns and a schedule rule plays them,
+   marked **Street show** in Schedule › Rules.
+3. **Share** it and send the code to your neighbors. Each opens it (**Open a
+   share code**, in Patterns or Studio); it opens in Studio with **Street
+   show** ticked; **Approve and save**.
+
+Each house chooses its own hours (sunset to 11:00 PM, say); while two
+houses' hours overlap, they're in step. A rule you made yourself can be a
+street show too: **Street show** in the rule's editor, with two or more
+patterns in turn (not one each night).
+
+**It counts on the time.** A street show steps on the minute by internet
+time: EaveLuxOS asks an internet time server how far this computer's clock
+is off (when it starts and every 6 hours) and corrects for it, so houses
+change within about a second of each other even when a computer's clock has
+drifted. The Street show choice says how far off it is. A clock more than
+10 minutes off isn't corrected: set the computer's time.
+
+Every house must play the same looks with the same minutes: change the
+minutes at one house and it's no longer in step. Each house shows the looks
+on its own lights, at its own brightness, so the houses needn't be the same
+size. EaveLuxOS drives Trimlight controllers only, so every house in a
+street show is a Trimlight house running EaveLuxOS.
 
 ### Share Studio shows and automations (4.21)
 

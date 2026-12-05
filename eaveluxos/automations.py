@@ -40,7 +40,7 @@ EVENTS = ("score", "game_start", "game_end", "weather", "webhook", "time", "ligh
 CONDS = ("dark", "between", "before", "after", "days", "dates", "lights", "rule", "pattern",
          "home", "away", "winning", "losing", "someone_home", "nobody_home")
 PRESENCE_EVENTS = ("arrive", "leave")
-ACTIONS = ("flash", "show", "off", "sound")
+ACTIONS = ("flash", "show", "off", "sound", "welcome")
 GAME_EVENTS = ("score", "game_start", "game_end")
 TIME_WINDOW = 120            # seconds after a time event that it may still fire (the engine looks every 15)
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -195,6 +195,14 @@ def parse(raw, effects: dict, teams: set, devices_ok=lambda d: True, people=()) 
                     xx["minutes"] = _int(x["minutes"], 1, 720, where, "showing it")
             elif t == "off":
                 xx["minutes"] = _int(x.get("minutes", 30), 1, 720, where, "turning off")
+            elif t == "welcome":                      # 4.40: a zone bright, the rest as it was
+                col = str(x.get("color") or "#FFE6C0")
+                if len(col) != 7 or col[0] != "#" or not all(ch in "0123456789abcdefABCDEF" for ch in col[1:]):
+                    raise ConfigError(f"{where}: a color is like #FFE6C0.")
+                xx["color"] = col.upper()
+                if x.get("zone"):
+                    xx["zone"] = str(x["zone"])[:60]
+                xx["seconds"] = _int(x.get("seconds", 180), 30, 1800, where, "the welcome (seconds)")
             elif t == "sound":
                 team = x.get("team")
                 if team not in teams:
@@ -265,7 +273,8 @@ def describe(a: dict, names=lambda kind, v: v) -> str:
     for x in a["then"]:
         on = f" on {names('device', x['device'])}" if x.get("device") else ""
         what = names("effect", x["effect"]) if x.get("effect") else x.get("color", "")
-        acts.append({"flash": lambda: f"flash {what}{' in ' + x['zone'] if x.get('zone') else ''} for {x['seconds']} s{on}",
+        acts.append({"welcome": lambda: f"welcome home: {x.get('zone') or 'the whole house'} bright for {round(x['seconds'] / 60)} min, the rest as it was",
+                     "flash": lambda: f"flash {what}{' in ' + x['zone'] if x.get('zone') else ''} for {x['seconds']} s{on}",
                      "show": lambda: f"show {what}{on} " + (f"for {x['minutes']} min" if x.get("minutes") else "until the schedule changes"),
                      "off": lambda: f"turn off{on} for {x['minutes']} min",
                      "sound": lambda: f"play {names('team', x['team'])}'s sound"}[x["type"]]())

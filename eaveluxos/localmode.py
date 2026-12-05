@@ -800,5 +800,6 @@ class Commands:
 
     def switch(self, dev):
         """1 on, 0 off, as the controller itself says; None if unknown."""
-        st = self._do(dev, lambda link: link.state(self.now()))
-        return None if st is None else st["switch"]
+        # 4.36: the switch alone; a full read refused a controller whose
+        # answer was cut short (Jeff's), and so did this
+        return self._do(dev, lambda link: link.switch_now(self.now()))

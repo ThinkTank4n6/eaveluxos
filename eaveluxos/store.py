@@ -850,6 +850,26 @@ class Store:
             return cur + 1
 
     # ---------------------------------------------------------------- history
+    def installed_on(self, runtime_months=()) -> str:
+        """4.42: the day EaveLuxOS started keeping this home's settings
+        (YYYY-MM-DD), recorded once. A copy from before 4.42 works it out:
+        the oldest saved version while all are still kept (fewer than
+        HISTORY_KEEP), else the first month with hours of light."""
+        with self.lock:
+            v = self._get_meta("installed")
+            if v:
+                return v
+            rows = self.con.execute("SELECT COUNT(*), MIN(saved_at) FROM history").fetchone()
+            day = None
+            if rows and rows[0] and rows[0] < HISTORY_KEEP and rows[1]:
+                day = str(rows[1])[:10]
+            elif runtime_months:
+                day = min(runtime_months) + "-01"
+            day = day or time.strftime("%Y-%m-%d")
+            self._set_meta("installed", day)
+            self.con.commit()
+            return day
+
     def history(self, limit: int = 30) -> list[dict]:
         with self.lock:
             return [{"rev": r, "saved_at": t, "summary": s}

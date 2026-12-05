@@ -90,6 +90,80 @@ def zone_payload(payload: dict, start: int, end: int, total: int) -> dict:
     return {**payload, "pixels": pixels}
 
 
+def _stretch(seq, n: int, slots: int) -> list:
+    """seq [(color, count, off)] laid over n bulbs in at most `slots` runs:
+    repeated where there's room, stretched to fill exactly (as zone_payload)."""
+    if n <= 0:
+        return []
+    if not seq or slots <= 0:
+        return [(0, n, True)]
+    seq = seq[:slots]
+    unit = sum(k for _, k, _ in seq)
+    reps = max(1, min(-(-n // unit), slots // len(seq)))
+    want = [k for _ in range(reps) for _, k, _ in seq]
+    cols = [(c, off) for _ in range(reps) for c, _, off in seq]
+    scale = n / sum(want)
+    out, acc, done = [], 0.0, 0
+    for k, (c, off) in zip(want, cols):
+        acc += k * scale
+        m = round(acc) - done
+        done += m
+        if m > 0:
+            out.append((c, m, off))
+    return out
+
+
+def welcome_payload(base: dict | None, start: int, end: int, total: int, color: int, rest_off: bool = False) -> dict:
+    """4.40: Welcome home: bulbs start..end in `color` at full brightness, and
+    every other bulb in the colors of what's showing (base, a pattern's
+    payload), standing still and dimmed to that pattern's own brightness,
+    so the house looks the same around the welcome. Fits the controller's 30
+    color slots. A base without colors (a built-in effect, or one saved in
+    the Trimlight app) leaves the rest a dim warm white."""
+    if not (1 <= start <= end <= total):
+        raise ValueError(f"The zone (bulbs {start}–{end}) is outside the {total} bulbs of your lights.")
+    lvl = 0.45
+    seq = []
+    if base and base.get("category") == 1 and base.get("pixels"):
+        lvl = max(0.05, min(1.0, int(base.get("brightness", 255)) / 255))
+        seq = [(p["color"], max(1, int(p["count"])), bool(p.get("disable"))) for p in base["pixels"]]
+    if rest_off:
+        seq = [(0, 1, True)]                          # the lights were off: only the welcome lights
+    elif not seq:
+        seq = [(0xFFB070, 1, False)]                  # a warm white
+
+    def dim(c):
+        return (int(((c >> 16) & 255) * lvl) << 16) | (int(((c >> 8) & 255) * lvl) << 8) | int((c & 255) * lvl)
+    seq = [(dim(c), k, off) for c, k, off in seq]
+    before, after = start - 1, total - end
+    zone_slots = -(-(end - start + 1) // MAX_PER_COLOR)
+    free = MAX_SLOTS - zone_slots
+
+    def need(n):                                      # slots a stretch of n bulbs takes at least
+        return -(-n // MAX_PER_COLOR) if n else 0
+    # the free slots, shared by the two sides in proportion to their length
+    if before and after:
+        sb = max(need(before), min(free - need(after), round(free * before / (before + after))))
+        sa = free - sb
+    else:
+        sb, sa = (free, 0) if before else (0, free)
+
+    def side(n, slots):
+        """n bulbs in at most `slots` slots (a run of more than 90 bulbs takes more than one)."""
+        if not n:
+            return []
+        for s in range(slots, 1, -1):
+            runs = _stretch(seq, n, s)
+            if sum(need(k) for _, k, _ in runs) <= slots:
+                return runs
+        return [(seq[0][0], n, seq[0][2])]          # one color: need(n) slots
+    runs = side(before, sb) + [(color, end - start + 1, False)] + side(after, sa)
+    pixels = _runs_to_pixels(runs)
+    if len(pixels) > MAX_SLOTS:                       # (only with thousands of bulbs: never send more)
+        raise ValueError(f"Too many bulbs for one pattern around the zone ({total}); use a zone nearer an end.")
+    return {"category": 1, "mode": 0, "speed": 0, "brightness": 255, "pixels": pixels}
+
+
 def find_zone(zones, name: str) -> dict:
     want = str(name or "").strip().lower()
     for z in zones or []:

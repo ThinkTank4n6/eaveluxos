@@ -34,12 +34,12 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from zoneinfo import available_timezones
 
-from . import alerts, automations, autostart, calfeed, catalog, community, gameday, holidays, keepawake, lanlink, localmode, presence, remote, restore, scores, sharecode, sound, updates, winfirewall
+from . import alerts, automations, autostart, calfeed, camcheck, clocksync, countdown, homeassistant, catalog, community, gameday, holidays, keepawake, lanlink, localmode, presence, remote, restore, scores, sharecode, sound, updates, winfirewall
 from .api import TrimlightAPI, TrimlightError, port_base
 from .controller import Controller
 from . import safety
@@ -200,7 +200,9 @@ SENSITIVE = {"/api/credentials", "/api/webhook", "/api/port", "/api/autostart", 
              "/api/update/install", "/api/update/rollback", "/api/update/auto",   # 4.15: replacing the program
              "/api/tokens", "/api/tokens/revoke", "/api/backup/encrypted", "/api/backup/restore",   # 4.17
              "/api/invites",   # 4.29: an invite link makes an account
-             "/api/calendar/settings"}   # 4.31: the calendar's private address
+             "/api/calendar/settings",   # 4.31: the calendar's private address
+             "/api/homeassistant/settings",   # 4.37: the MQTT broker's password
+             "/api/camera/settings"}   # 4.38: the camera's password
 REAUTH_SECONDS = 300
 
 # Roles (3.4). Administrators can do everything. Editors design patterns,
@@ -220,7 +222,8 @@ EDITOR_POSTS = {"/api/community/share", "/api/action", "/api/settings", "/api/ph
                 "/api/musiclink",    # 4.1: a music show from this computer (address, finding and tests: Administrators)
                 "/api/musiczones",   # 4.13: zones that follow the music
                 "/api/health/check", # 4.15: check the controllers now
-                "/api/calendar/refresh"}   # 4.31: read the calendar now
+                "/api/calendar/refresh",   # 4.31: read the calendar now
+                "/api/countdown/try"}      # 4.41: try a countdown
 # Viewers may make a share code: it only reads patterns (3.19.1).
 VIEWER_POSTS = {"/api/share"}
 MOOD_LEVELS = ("calm", "lively", "party")
@@ -228,15 +231,17 @@ MOOD_MINUTES = 3     # a mood pattern ends by itself this long after the last wo
 AI_PER_MINUTE, AI_PER_DAY = 6, 100   # AI pattern ideas cost money on the owner's key (3.18.2)
 ADMIN_GETS = {"/api/remote", "/api/users", "/api/safety/backup", "/api/backups", "/api/backups/patterns", "/api/alerts", "/api/local",
               "/api/audit", "/api/tokens",                       # 4.17
-              "/api/invites"}                                    # 4.29
+              "/api/invites",                                    # 4.29
+              "/api/homeassistant",                              # 4.37
+              "/api/camera"}                                     # 4.38
 # Household settings only an Administrator may change. "community" is the
 # address the app computer fetches the pattern library from: anyone who could
 # set it could make this computer request any address on the home network.
-HOUSEHOLD_KEYS = ("location", "safety", "weather", "setup_done", "color", "community", "ai", "lan", "calendar")   # calendar: 4.31   # ai: the AI model, which spends the owner's money (3.18.2)
+HOUSEHOLD_KEYS = ("location", "safety", "weather", "setup_done", "color", "community", "ai", "lan", "calendar", "homeassistant", "camera")   # calendar: 4.31   # ai: the AI model, which spends the owner's money (3.18.2)
 # This home's own, never in an export and never taken from someone's file:
 # away mode reveals when nobody's home, and usage is this home's equipment and
 # electric rate (3.15.1).
-PRIVATE_KEYS = ("away", "usage", "ai", "lan", "paused", "dates", "presence")   # 4.18: birthdays and who lives here stay home   # ai (3.18.2): which paid model to call is this home's choice
+PRIVATE_KEYS = ("away", "usage", "ai", "lan", "paused", "dates", "presence", "homeassistant", "camera")   # 4.18: birthdays and who lives here stay home   # ai (3.18.2): which paid model to call is this home's choice
 ROLE_NAMES = {"admin": "Administrator", "editor": "Editor", "viewer": "Viewer"}
 # A browser on the app computer itself (when it doesn't require a password).
 LOCAL_USER = {"id": None, "username": "this computer", "role": "admin", "disabled": False, "local": True}
@@ -468,6 +473,31 @@ class App:
                                     clock=self._alert_clock, note=self._alert_note)
         self.gameday = gameday.GameDays(self.store.dir, on_change=self.rebuild)  # game-day lights
         self.calendar = calfeed.CalendarFeed(self.store.dir, on_change=self.rebuild)  # calendar-driven lights (4.31)
+        # 4.39: this computer's clock against internet time, for street shows
+        self.clock = clocksync.Clock()
+        from . import schedule as _schedule
+        _schedule.street_offset = lambda: self.clock.offset
+        # 4.41: countdowns, on internet time
+        self.countdowns = countdown.Countdowns({
+            "list": lambda: self.ctrl.cfg.countdowns if self.ctrl else [],
+            "now": lambda: self.cfg.loc.now() + timedelta(seconds=self.clock.offset) if self.cfg else datetime.now().astimezone(),
+            "show": self._countdown_show, "fast": lambda: bool(self.ctrl and self.ctrl.lan is not None),
+            "gamma": lambda: self.ctrl.cfg.gamma if self.ctrl else None})
+        # 4.38: the camera check
+        self.cam = camcheck.CameraCheck({
+            "settings": lambda: self.store.settings.get("camera") or {},
+            "secrets": lambda: (self.store.secrets.get("camera_url"), (self.store.settings.get("camera") or {}).get("user"),
+                                self.store.secrets.get("camera_password")),
+            "want": self._cam_want, "restore": self._cam_restore,
+            "note": lambda m: self.ctrl.note(m, logging.WARNING) if self.ctrl else None})
+        # 4.37: Home Assistant, through its MQTT broker
+        self._ha_last = None                  # the pattern a plain "on" from Home Assistant shows
+        self._dev_bulbs = {}                  # 4.40: each controller's bulbs, from its ports
+        self.ha = homeassistant.Bridge(str(self.store.dir), VERSION, {
+            "settings": lambda: self.store.settings.get("homeassistant") or {},
+            "password": lambda: self.store.secrets.get("mqtt_password"),
+            "effects": self._ha_effects, "devices": self._ha_devices, "state": self._ha_state,
+            "command": self._ha_command})
         self.country = holidays.CountryHolidays(self.store.dir, on_change=self.rebuild)  # public holidays (3.19)
         self._country_checked = {}                                               # code -> last "Check now" (3.19.1)
         self.scores = scores.ScoreWatch(self.on_score, on_game=self.on_game)     # score celebrations (3.16), automations (4.11)
@@ -582,6 +612,10 @@ class App:
             self.gameday.start(self.game_teams, lambda: self.cfg.loc.tz if self.cfg else timezone.utc)
             self.country.start(self.country_code)
             self.calendar.start(self.calendar_args)                              # 4.31
+            self.ha.start()                                                      # 4.37
+            self.cam.start()                                                     # 4.38
+            self.clock.start()                                                   # 4.39
+            self.countdowns.start()                                              # 4.41
             self.scores.start(lambda: {**self.cfg.watch, **self.cfg.celebrate} if self.cfg else {}, self.gameday.dates,
                               lambda: self.cfg.loc.now() if self.cfg else datetime.now())
             self.autos.start()
@@ -854,7 +888,6 @@ class App:
         if getattr(self, "_rc_memo", (None,))[0] == memo_key:
             return self._rc_memo[1]
         from collections import Counter
-        from datetime import timedelta
         sch, today = self.cfg.schedule, self.cfg.loc.now().date()
         out = {}
         days = [today + timedelta(days=i) for i in range(366)]
@@ -1018,7 +1051,7 @@ class App:
         url = self.store.secrets.get("calendar_url")
         if not (c["enabled"] and url and self.cfg):
             return None
-        return url, c["keyword"], self.cfg.loc.tz, self.cfg.loc.now().date()
+        return url, c["keyword"], self.cfg.loc.tz, self.cfg.loc.now().date(), c["birthdays"]
 
     def calendar_view(self, admin: bool) -> dict:
         """What Schedule › Calendar shows: the settings, how the last read went,
@@ -1043,11 +1076,291 @@ class App:
         url = self.store.secrets.get("calendar_url") or ""
         return {**c, "has_url": bool(url), "hint": calfeed.hint(url) if admin else "", **self.calendar.status(), "events": evs}
 
+    # ------------------------------------------------------------ 4.42: the season recap
+    def recap(self) -> dict:
+        """The season so far, night by night: what the lights showed (the
+        nights' record), and for the nights before it was kept, what the
+        schedule planned. November to January: the holiday season so far (Nov
+        1 to Jan 31); February and March: the season just ended; April to
+        October: the last 90 nights (summer shows, the Fourth of July)."""
+        from .nightlog import night_of
+        if self.ctrl is None or self.cfg is None:
+            raise ApiError("Finish setup first.", 409)
+        c = self.ctrl
+        today = night_of(self.cfg.loc.now())
+        y = today.year if today.month >= 10 else today.year - 1
+        a, b = date(y, 11, 1), min(today, date(y + 1, 1, 31))
+        title = f"The {y}\u2013{str(y + 1)[2:]} season"
+        if 4 <= today.month <= 10:
+            a, b, title = today - timedelta(days=89), today, "The last 90 nights"
+        logged = c.nightlog.between(a, b) if c.nightlog else {}
+        first = c.nightlog.first() if c.nightlog else None
+        # review (4.42): planned nights only from when EaveLuxOS was installed
+        # (a house that began on Nov 20 saw 26 nights lit from Nov 1;
+        # tests/repro_min_recap_before_install.py)
+        since = self.store.installed_on([m for m, s in c.runtime.months.items() if s > 0])
+        effs = c.cfg.effects
+
+        def colors(key):
+            e = effs.get(key)
+            return [x for x in e.swatches() if x != "off"][:8] if e is not None else []
+        nights, d = [], a
+        while d <= b:
+            iso = d.isoformat()
+            if iso in logged:
+                items = [{"key": k, "label": v["label"], "minutes": round(v["minutes"]), "colors": colors(k)}
+                         for k, v in sorted(logged[iso].items(), key=lambda kv: -kv[1]["minutes"]) if v["minutes"] >= 1]
+                src = "shown"
+            elif (first is None or iso < first) and iso >= since:
+                items = []
+                for p, _names in c._plans_all(d):
+                    e0 = p.rule.pick(p.window.start, p.window.start)[0] if p.rule.effects else None
+                    items.append({"key": e0.key if e0 else None, "label": p.effect_label(),
+                                  "minutes": round((ts(p.end) - ts(p.start)) / 60), "colors": colors(e0.key) if e0 else []})
+                items.sort(key=lambda x: -x["minutes"])
+                src = "planned"
+            else:
+                items, src = [], "shown"            # recorded, and the lights were off (or the app was)
+            if items:
+                nights.append({"date": iso, "items": items[:4], "source": src})
+            d += timedelta(days=1)
+        by = {}
+        for n in nights:
+            top = n["items"][0]
+            by.setdefault(top["label"], {"label": top["label"], "nights": 0, "key": top["key"]})["nights"] += 1
+        minutes = sum(i["minutes"] for n in nights for i in n["items"])
+        return {"title": title, "from": a.isoformat(), "to": b.isoformat(), "nights": nights,
+                "stats": {"nights": len(nights), "hours": round(minutes / 60), "patterns": len({i["label"] for n in nights for i in n["items"]}),
+                          "top": sorted(by.values(), key=lambda x: -x["nights"])[:3]},
+                "recorded_from": first, "installed": since}
+
+    # ------------------------------------------------------------ 4.41: countdowns
+    def _countdown_show(self, eff, seconds, label) -> bool:
+        if self.ctrl is None:
+            return False
+        return self.ctrl.start_flash(seconds=seconds, effect=eff, label=label, kind="countdown", quiet=True)
+
+    def countdowns_view(self) -> dict:
+        now = self.cfg.loc.now() if self.cfg else datetime.now().astimezone()
+        cds = self.ctrl.cfg.countdowns if self.ctrl else []
+        return {"countdowns": [{**c, **self.countdowns.preview(c, now)} for c in cds],
+                "fast": bool(self.ctrl and self.ctrl.lan is not None), "clock": self.clock.st}
+
+    # ------------------------------------------------------------ 4.38: the camera check
+    def _cam_want(self):
+        """What the camera should see now, or None when there's nothing to
+        check (lights off or being changed, a music show, a flash)."""
+        if self.ctrl is None:
+            return None
+        c = self.ctrl
+        t = c._target(commit=False)
+        if (not t.on or t.reason == "flash" or t.hands_off or getattr(c, "music", None) or t.delegated
+                or t.key != c.applied_key or t.effect is None):
+            return None
+        e = t.effect
+        dev = (self.store.settings.get("camera") or {}).get("device")
+        if e.kind in ("split", "each"):
+            e = e.for_device(dev) if dev else None
+            if e is None:
+                return None if dev else {"key": t.key, "colors": [], "label": t.effect.label}
+        return {"key": t.key, "colors": [x for x in e.swatches() if x != "off"], "label": e.label}
+
+    def _cam_restore(self, why):
+        if self.ctrl is None:
+            return
+        with self.ctrl.lock:
+            self.ctrl._invalidate()
+        self.ctrl.note(why, logging.WARNING)
+
+    def cam_view(self) -> dict:
+        c = self.store.settings.get("camera") or {}
+        last = self.cam.last
+        return {"settings": {"enabled": bool(c.get("enabled")), "user": c.get("user") or "", "path": c.get("path") or [],
+                             "bulbs": c.get("bulbs"), "every": c.get("every") or 30,
+                             "act": bool(c.get("act")), "device": c.get("device")},
+                "has_url": bool(self.store.secrets.get("camera_url")),
+                "has_password": bool(self.store.secrets.get("camera_password")),
+                "snapshot_at": self.cam.snapshot[2] if self.cam.snapshot else None,
+                "last": last, "every_choices": list(camcheck.EVERY),
+                "devices": [{"id": d, "name": n} for d, n in self._ha_devices()]}
+
+    def cam_save(self, b: dict) -> dict:
+        cur = dict(self.store.settings.get("camera") or {})
+        if "url" in b:
+            u = b.get("url")
+            if u in (None, ""):
+                self.store.save_secrets(camera_url=None)
+            else:
+                try:
+                    self.store.save_secrets(camera_url=camcheck.clean_url(u))
+                except camcheck.CameraError as e:
+                    raise ApiError(str(e)) from None
+            self.cam.snapshot = None
+        if "password" in b:
+            pw = b.get("password")
+            if pw is not None and (not isinstance(pw, str) or len(pw) > 200):
+                raise ApiError("That password is too long.")
+            self.store.save_secrets(camera_password=pw or None)
+        if "user" in b:
+            u = str(b.get("user") or "").strip()
+            if len(u) > 120:
+                raise ApiError("That user name is too long.")
+            cur["user"] = u
+        if "enabled" in b:
+            cur["enabled"] = b["enabled"] is True
+        if "act" in b:
+            cur["act"] = b["act"] is True
+        if "every" in b:
+            if b["every"] not in camcheck.EVERY:
+                raise ApiError("Every 15, 30, 60 or 120 minutes.")
+            cur["every"] = b["every"]
+        if "device" in b:
+            d = b.get("device")
+            if d is not None and d not in {x for x, _ in self._ha_devices()}:
+                raise ApiError("Choose one of your controllers.")
+            cur["device"] = d
+        if "path" in b:
+            p = b.get("path")
+            ok = (isinstance(p, list) and (len(p) == 0 or 2 <= len(p) <= 40)
+                  and all(isinstance(q, list) and len(q) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                                                                      and 0 <= v <= 1 for v in q) for q in p))
+            if not ok:
+                raise ApiError("The line of lights is 2 to 40 points on the picture.")
+            cur["path"] = [[round(float(x), 4), round(float(y), 4)] for x, y in p]
+        if "bulbs" in b:
+            bl = b.get("bulbs")
+            if not (isinstance(bl, list) and len(bl) == 2 and all(isinstance(v, int) and not isinstance(v, bool)
+                                                                   and 1 <= v <= 10000 for v in bl)):
+                raise ApiError("The bulbs are numbers from 1 to 10000.")
+            cur["bulbs"] = bl
+        if cur.get("enabled") and not self.store.secrets.get("camera_url"):
+            raise ApiError("Enter the camera's snapshot address first.")
+        if cur.get("enabled") and len(cur.get("path") or []) < 2:
+            raise ApiError("Trace the line of lights on the camera's picture first.")
+        s = copy.deepcopy(self.store.settings)
+        s["camera"] = cur
+        self.save_settings(s)
+        self.cam.next_at = 0
+        return self.cam_view()
+
+    def cam_test(self) -> dict:
+        try:
+            self.cam.grab()
+        except camcheck.CameraError as e:
+            raise ApiError(str(e)) from None
+        return self.cam_view()
+
+    def cam_check_now(self) -> dict:
+        try:
+            r = self.cam.check(self._cam_want())
+        except camcheck.CameraError as e:
+            raise ApiError(str(e)) from None
+        if r.get("key") is None and r["verdict"] != "daylight":
+            r["verdict"] = "seen"             # nothing to compare with: neither right nor wrong
+            r["words"] = ("The lights aren't on as a pattern right now (or are changing), so only what the camera "
+                          f"sees is said: {r['lit']}% of the line is lit.")
+            self.cam.last = r
+        return self.cam_view()
+
+    # ------------------------------------------------------------ 4.37: Home Assistant
+    def _ha_effects(self):
+        c = self.ctrl.cfg if self.ctrl else self.cfg
+        return [(k, e.label, e.kind == "split") for k, e in (c.effects if c else {}).items()]
+
+    def _ha_devices(self):
+        return [(d["deviceId"], d.get("name") or d["deviceId"]) for d in (self.ctrl.devices if self.ctrl else [])]
+
+    def _ha_state(self):
+        if self.ctrl is None:
+            return {"on": False, "effect_key": None, "label": "Not set up", "paused": False, "parts": {}}
+        t = self.ctrl._target(commit=False)
+        effs = self._ha_effects()
+        by_label = {}
+        for k, lb, _ in effs:
+            by_label.setdefault(lb, k)
+        why = {"schedule": "schedule", "manual": "set by hand", "weather": "weather", "flash": "security flash",
+               "paused": "schedule paused"}.get(t.reason, t.reason)
+        label = (f"{t.effect.label} ({why})" if t.on and t.effect else f"Off ({why})" if not t.on else f"On ({why})")
+        parts = {dev: {"on": bool(p.get("on")), "effect_key": by_label.get(p.get("effect"))}
+                 for dev, p in (t.parts or {}).items()}
+        if t.on and t.effect is not None and t.effect.kind == "split" and not parts:
+            for dev, _ in self._ha_devices():
+                e = t.effect.for_device(dev)
+                parts[dev] = {"on": e is not None, "effect_key": by_label.get(e.label) if e else None}
+        return {"on": bool(t.on), "effect_key": t.effect.key if t.effect else None, "label": label,
+                "paused": bool(self.store.settings.get("paused")), "parts": parts}
+
+    def _ha_command(self, what, effect_key=None, device=None, person=None, state=None):
+        """A command from Home Assistant (checked there: effect_key is a saved
+        pattern's, device one of the controllers run)."""
+        if self.ctrl is None:
+            raise ValueError("EaveLuxOS isn't set up yet")
+        if what == "presence":                   # 4.40: an arrival or departure, from Home Assistant
+            r = self.presence_set(person, state, via="Home Assistant")
+            log.info("Home Assistant: %s %s.", r.get("person"), "arrived" if r.get("state") == "home" else "left")
+            return
+        if what in ("pause", "resume", "run"):
+            paused = bool(self.store.settings.get("paused"))
+            if (what == "pause") != paused:
+                s = copy.deepcopy(self.store.settings)
+                if what == "pause":
+                    s["paused"] = {"since": datetime.now().isoformat(timespec="seconds")}
+                else:
+                    s.pop("paused", None)
+                self.save_settings(s)
+            if what != "pause":
+                self.ctrl.resume(force=what == "run")
+            log.info("Home Assistant: %s.", {"pause": "schedule paused", "resume": "schedule resumed",
+                                              "run": "ran the schedule"}[what])
+            return
+        if what == "off":
+            self.ctrl.manual(False, device=device)
+        elif what == "on":
+            key = effect_key
+            if key is None:                      # just "on": what showed last, else the first pattern
+                t = self.ctrl._target(commit=False)
+                key = t.effect.key if t.on and t.effect is not None and t.effect.kind != "each" else self._ha_last
+                if key not in (self.ctrl.cfg.effects if self.ctrl.cfg else {}):
+                    key = next(iter(self.ctrl.cfg.effects), None)
+                if key is None:
+                    raise ValueError("there are no saved patterns")
+            self.ctrl.manual(True, key, device=device)
+            self._ha_last = key
+        else:
+            raise ValueError(what)
+        log.info("Home Assistant: %s%s%s.", "on" if what == "on" else "off",
+                 f" ({self.ctrl.cfg.effects[key].label})" if what == "on" else "",
+                 f" for {dict(self._ha_devices()).get(device, device)}" if device else "")
+
+    def ha_view(self) -> dict:
+        c = self.store.settings.get("homeassistant") or {}
+        return {"settings": {"enabled": bool(c.get("enabled")), "host": c.get("host") or "", "port": c.get("port") or 1883,
+                             "username": c.get("username") or "", "tls": bool(c.get("tls")),
+                             "prefix": c.get("prefix") or "homeassistant"},
+                "has_password": bool(self.store.secrets.get("mqtt_password")), **self.ha.status()}
+
+    def ha_save(self, b: dict) -> dict:
+        try:
+            c = homeassistant.clean_settings(b, self.store.settings.get("homeassistant") or {})
+        except ValueError as e:
+            raise ApiError(str(e)) from None
+        if "password" in b:
+            pw = b.get("password")
+            if pw is not None and (not isinstance(pw, str) or len(pw) > 200):
+                raise ApiError("That password is too long.")
+            self.store.save_secrets(mqtt_password=pw or None)
+        s = copy.deepcopy(self.store.settings)
+        s["homeassistant"] = c
+        self.save_settings(s)
+        if getattr(self, "started", False):
+            self.ha.restart()
+        return self.ha_view()
+
     def calendar_save(self, b: dict) -> dict:
         """Administrators: the address (a secret: it opens the calendar), the word and the all-day times.
         Everything is checked before anything is saved."""
         cur = dict(self.store.settings.get("calendar") or {})
-        new = {**cur, **{k: b[k] for k in ("enabled", "keyword", "allday_on", "allday_off") if k in b}}
+        new = {**cur, **{k: b[k] for k in ("enabled", "keyword", "allday_on", "allday_off", "birthdays") if k in b}}
         try:
             c = calendar_settings(new)
         except ConfigError as e:
@@ -1355,7 +1668,6 @@ class App:
         """The time the controller should hold: reading it over the home
         network sets its clock, so the Setup offset goes along, as with every
         cloud request (review #3, 4.3.1; music from this computer since 4.1)."""
-        from datetime import timedelta
         return self.now() + timedelta(minutes=self.clock_offset())
 
     def _after_local_write(self, dev: str):
@@ -2299,6 +2611,38 @@ class App:
         elif not c.start_flash(seconds=x["seconds"], effect=eff, label=a["name"], kind="automation"):
             raise RuntimeError("something more important is showing")
 
+    def auto_welcome(self, x: dict, a: dict, ev: dict):
+        """4.40: Welcome home: a zone (or the whole house) bright in the
+        welcome color for a few minutes, the rest as it was (its colors, held
+        still), then everything goes back."""
+        from .schedule import _hex_to_int
+        from .triggers import find_zone, welcome_payload
+        c = self.ctrl
+        z = find_zone(self._auto_zones(None), x["zone"]) if x.get("zone") else None
+        # review (4.40): a zone's numbers are its own controller's: shown on
+        # that controller alone, out of its own bulbs (the Deck lit its bulbs
+        # 5-14 for the Front porch; tests/repro_min_welcome_device_zone.py)
+        dev = (z or {}).get("device")
+        if dev and dev not in {d["deviceId"] for d in c.devices}:
+            raise ValueError(f"the zone {z['name']} is on a controller this app doesn't run now")
+        total = self._dev_bulbs.get(dev) if dev else self.address_space()
+        if dev and not total:
+            self.devices()
+            total = self._dev_bulbs.get(dev)
+        if not total:
+            raise ValueError("the number of bulbs isn't known yet (open Setup \u203a Lights & controller once)")
+        start, end = (int(z["start"]), int(z["end"])) if z else (1, int(total))
+        t = c._target(commit=False)
+        cur = t.effect.for_device(dev) if dev and t.effect is not None else t.effect
+        base = cur.payload if t.on and cur is not None and cur.kind == "custom" else None
+        eff = Effect("_welcome", f"Welcome home \u00b7 {x.get('zone') or 'the house'}", "custom",
+                     payload=welcome_payload(base, start, end, int(total), gamma_correct(_hex_to_int(x["color"]), c.cfg.gamma),
+                                             rest_off=not t.on or (dev is not None and cur is None)))
+        if dev:
+            c.flash_one(dev, eff, x["seconds"])          # then back to what that controller showed
+        elif not c.start_flash(seconds=x["seconds"], effect=eff, label=a["name"], kind="automation"):
+            raise RuntimeError("something more important is showing")
+
     def auto_show(self, x: dict, a: dict, ev: dict):
         c = self.ctrl
         if x.get("device"):
@@ -2453,6 +2797,8 @@ class App:
                         "effect": keys if len(keys) > 1 else keys[0]}
                 if len(keys) > 1:
                     rule["rotate_each"] = [k["minutes"] for k in show["keyframes"]]
+                    if show.get("street"):          # 4.39: in time with the neighbors
+                        rule["street"] = True
                 s.setdefault("rules", []).append(rule)
                 out["rule"] = name
                 if show["fade"] and not (s.get("transitions") or {}).get("fade_seconds"):
@@ -2565,7 +2911,9 @@ class App:
             con = d.get("connectivity")
             out.append({"id": dev, "name": d.get("name") or dev, "run": dev in run,
                         "online": None if con is None else con == 1, "firmware": d.get("fwVersionName"),
-                        "address": self._lan_address(dev) or None, **self.health.summary(dev)})
+                        "address": self._lan_address(dev) or None, **self.health.summary(dev),
+                        # 4.36: the home-network check while the cloud couldn't be read
+                        "watch": (self.ctrl.lan_watch.get(dev) if self.ctrl else None)})
         return {"devices": out, "now": time.time()}
 
     def health_check(self, dev: str | None = None) -> dict:
@@ -2750,7 +3098,7 @@ class App:
 
     def conflicts(self, day: str | None = None) -> dict:
         """4.15: who wins a night (noon to noon), for each controller."""
-        from datetime import date as _date, timedelta
+        from datetime import date as _date
         from . import conflicts
         c = self.ctrl
         if c is None:
@@ -2774,7 +3122,6 @@ class App:
         timeline: spans of {start, end, effect (key), label, rule}. Only the
         schedule (rules and holidays): weather, scores, alerts and choices by
         hand can't be known ahead."""
-        from datetime import timedelta
         c = self.ctrl
         if c is None:
             raise ApiError("Finish setup first.", 409)
@@ -3024,6 +3371,11 @@ class App:
                 if isinstance(p.get("end"), int) and not p.get("unused")]
         if ends and max(ends) > 0:
             self._bulbs = max(ends)
+        # 4.40: each controller's own count (a zone's numbers are its controller's)
+        for it in out:
+            e = [p.get("end", 0) for p in it.get("ports") or [] if isinstance(p.get("end"), int) and not p.get("unused")]
+            if e and max(e) > 0:
+                self._dev_bulbs[it["id"]] = max(e)
         return out
 
     def unused_ports(self, dev, field="unused_ports") -> set:
@@ -3334,7 +3686,6 @@ class App:
                 sent.append(dev)
             except TrimlightError as e:
                 raise ApiError(str(e), 502)
-        from datetime import timedelta
         shown = real + timedelta(minutes=offset)
         return {"ok": True, "sent": sent, "offset_min": offset, "label": shown.strftime("%a %b %d, %I:%M %p")}
 
@@ -3407,7 +3758,6 @@ class App:
             return [(p, None if len(names) == len(devs) else names) for p, names in out]
         out = []
         start = loc.now().date()
-        from datetime import timedelta
         if month is not None:
             import calendar
             m = re.fullmatch(r"(\d{4})-(\d{2})", str(month))
@@ -3934,6 +4284,12 @@ def make_server(app: App, host: str, port: int):
                 if path == "/api/sound/clip":      # 4.9: to listen in the browser
                     data, kind = app.sound_clip(q.get("team", ""))
                     return self._send(200, data, "audio/mpeg" if kind == "mp3" else "audio/wav")
+                if path == "/api/camera/snapshot":        # 4.38: Administrators; the last picture, from memory
+                    if not self._is_admin():
+                        return self._json(403, {"error": "Only an Administrator can see the camera."})
+                    if not app.cam.snapshot:
+                        return self._json(404, {"error": "No picture yet."})
+                    return self._send(200, app.cam.snapshot[0], app.cam.snapshot[1])
                 if path.startswith("/api/photo/"):
                     f = app.photo_path(path.rsplit("/", 1)[-1])
                     if not f.is_file():
@@ -3991,6 +4347,7 @@ def make_server(app: App, host: str, port: int):
                 st["setup"] = app.setup_state()
                 st["slot_limit"] = TrimlightAPI.slot_limit     # bulbs per color slot this controller takes (90 or 60)
                 st["coming"] = app.coming_up()                  # next holiday and game, for the panel summaries (4.0.1)
+                st["clock"] = app.clock.st                      # 4.39: this computer's clock against internet time
                 st["lan"] = app.lan_home()                      # each controller's home-network address, for Home (4.1.2; 4.5)
                 # 4.7.1: every controller on the account, and which ones this app
                 # runs (Home shows those as active and the others greyed out)
@@ -4082,6 +4439,14 @@ def make_server(app: App, host: str, port: int):
                 r["address"] = f"https://{r['name']}" if r.get("name") else None
                 r["direct"] = f"{'https' if https else 'http'}://{r['ip']}:{port}" if r.get("ip") else None
                 return r
+            if path == "/api/recap":                  # 4.42: the season recap
+                return app.recap()
+            if path == "/api/countdowns":             # 4.41
+                return app.countdowns_view()
+            if path == "/api/camera":                 # Administrators (4.38)
+                return app.cam_view()
+            if path == "/api/homeassistant":          # Administrators (4.37)
+                return app.ha_view()
             if path == "/api/ai":
                 from .textpattern import AI_MODEL
                 return {"configured": bool(app.store.secrets.get("ai_key")),
@@ -4348,6 +4713,19 @@ def make_server(app: App, host: str, port: int):
                 return app.musiclink_find()
             if path == "/api/mood":                # Editors: mood follow, from the listening page (3.18)
                 return app.mood(b.get("level"), b.get("tab"))
+            if path == "/api/countdown/try":       # Editors (4.41): the whole countdown in 30 seconds
+                c = next((x for x in (app.ctrl.cfg.countdowns if app.ctrl else []) if x["id"] == b.get("id")), None)
+                if c is None:
+                    raise ApiError("Save the countdown first.")
+                return app.countdowns.try_now(c)
+            if path == "/api/camera/settings":     # Administrators (4.38)
+                return app.cam_save(b)
+            if path == "/api/camera/test":         # Administrators (4.38): a picture now
+                return app.cam_test()
+            if path == "/api/camera/check":        # Administrators (4.38): look now
+                return app.cam_check_now()
+            if path == "/api/homeassistant/settings":  # Administrators (4.37): the MQTT broker
+                return app.ha_save(b)
             if path == "/api/ai/settings":         # Administrators: the owner's own Anthropic API key
                 key = b.get("key")
                 if key is not None and (not isinstance(key, str) or len(key) > 300 or (key and not key.strip().startswith("sk-"))):
@@ -4699,6 +5077,7 @@ def make_server(app: App, host: str, port: int):
                 app.alerts.quitting()          # 4.27: a Quit isn't reported as "was off"
 
                 def quit_now():
+                    app.ha.stop()                  # 4.37: Home Assistant shows it unavailable
                     # 4.17: the controller's own timers take over, when asked
                     app.hand_over()
                     # Run as a login service, a plain exit is restarted at once;

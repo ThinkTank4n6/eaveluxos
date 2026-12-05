@@ -330,13 +330,50 @@ def _starts(ev: dict, frm: date, to: date, local) -> list:
     return out
 
 
-def occurrences(text: str, local, frm: date, to: date, keyword: str = "Lights") -> list[dict]:
+# 4.41: with "birthdays and anniversaries" on, these titles light up too,
+# with the pattern named Birthday or Anniversary (no "Lights:" needed).
+# Review: the occasion's own event only, titled for it ("Jim Smith's
+# birthday", "Birthday: Mom", "Happy anniversary"): "birthday" anywhere lit
+# the house for "Buy birthday present for Jim"
+# (tests/repro_min_calendar_birthday_words.py).
+OCCASION = re.compile(r"^\s*(?:happy\s+)?(birthday|b-day|bday|anniversary)\b(?!\s+(?:party|present|gift|card|cake|dinner|planning|shopping))"
+                      r"|\b(birthday|b-day|bday|anniversary)\W*$", re.I)
+
+
+class _Looks:
+    """The look an event's title asks for: "Lights: Eagles colors" (the
+    keyword), or (birthdays on) "Mom's birthday" -> Birthday."""
+
+    def __init__(self, kw: str, birthdays: bool):
+        self.pat = re.compile(r"^\s*" + re.escape(kw) + r"\s*[:\-–—]\s*(.+)$", re.I | re.S)
+        self.birthdays = birthdays
+
+    def match(self, title: str):
+        m = self.pat.match(title)
+        if m:
+            return m
+        if self.birthdays:
+            o = OCCASION.search(title)
+            if o:
+                return _Found("Anniversary" if (o.group(1) or o.group(2)).lower() == "anniversary" else "Birthday")
+        return None
+
+
+class _Found:
+    def __init__(self, look):
+        self.look = look
+
+    def group(self, i):
+        return self.look
+
+
+def occurrences(text: str, local, frm: date, to: date, keyword: str = "Lights", birthdays: bool = False) -> list[dict]:
     """The events from `frm` to `to` whose title starts with the keyword
     ("Lights: Eagles colors", "lights - Christmas"): what follows is the look
     asked for. Returns [{"date", "start", "end", "allday", "look", "title"}],
     sorted, at most MAX_EVENTS."""
     kw = keyword.strip().lower()
-    pat = re.compile(r"^\s*" + re.escape(kw) + r"\s*[:\-–—]\s*(.+)$", re.I | re.S)
+    pat = _Looks(kw, birthdays)
     evs = _events(text, local)
     # single changed or canceled occurrences replace the repeat on that day
     moved = {}
@@ -449,7 +486,7 @@ class CalendarFeed:
             self._save()
         return changed
 
-    def refresh(self, url: str, keyword: str, local, today: date) -> bool:
+    def refresh(self, url: str, keyword: str, local, today: date, birthdays: bool = False) -> bool:
         """Read the calendar now. True if the events changed. A failure keeps
         the events already known (a calendar that's down for an hour mustn't
         cancel tonight's lights)."""
@@ -458,7 +495,7 @@ class CalendarFeed:
                 text = self.fetch(url).decode("utf-8", "replace")
                 if "BEGIN:VCALENDAR" not in text[:2000].upper():
                     raise CalendarError("That address isn't a calendar (.ics). Use its private iCal address.")
-                evs = occurrences(text, local, today - timedelta(days=1), today + timedelta(days=DAYS_AHEAD), keyword)
+                evs = occurrences(text, local, today - timedelta(days=1), today + timedelta(days=DAYS_AHEAD), keyword, birthdays)
             except CalendarError as e:
                 with self.lock:
                     self.cache["error"] = str(e)

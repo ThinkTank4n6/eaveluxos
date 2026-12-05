@@ -1,5 +1,168 @@
 # Changelog
 
+## 4.42.0: the season recap
+
+The last of the Dec 5 list.
+
+- **Home › Your season › Watch the recap.** The season so far, night by
+  night, on the house photo (its traced roofline) with the lights in each
+  night's colors and motion, chapters for runs of the same pattern, the
+  nights, hours and most-loved pattern at the end; about a minute. A drawn
+  house stands in without a traced photo.
+- **Save as a video**: the browser records the same picture (MP4, or WebM)
+  to the downloads, on the device; nothing is uploaded.
+- **What showed each night** is kept from now on (`nights.json`: the
+  pattern names and minutes, noon to noon, 400 nights), whatever showed it;
+  earlier nights come from the schedule's plan. November to January: the
+  holiday season so far; February and March: the season just ended; April
+  to October: the last 90 nights.
+- Review: the nights before the record were filled in from the plan even
+  before EaveLuxOS was installed (a house that began Nov 20 saw "26 nights
+  lit" from Nov 1); now only from the day it was installed, recorded once
+  (`tests/repro_min_recap_before_install.py`). A check interval longer than
+  two minutes undercounted the minutes; the cap follows the interval. The
+  drawn house spreads every bulb the lights have.
+
+## 4.41.0: countdowns
+
+The sixth of the Dec 5 list.
+
+- **Schedule › Special days › Countdowns.** The lights build up to a moment
+  (midnight on New Year's Eve, every year, or a date and time of yours):
+  every 30 seconds a step, the colors chasing faster and brighter; the last
+  10 seconds one color a second (over the home network); at the moment a
+  celebration in many colors (a firework over the home network) for 5 to 60
+  minutes; then back to the schedule. It runs whatever the schedule says,
+  on internet time (4.39); **Try it (30 s)** plays it all at once. A
+  countdown's flash outranks automations' (not the security flash), and
+  its steps aren't each noted in Activity.
+- **Calendar: birthdays and anniversaries.** With the new choice ticked, an
+  event titled for one ("Jim Smith's birthday", "Birthday: Mom", "Happy
+  anniversary") shows the pattern named Birthday or Anniversary, no
+  "Lights:" needed.
+- Review: "birthday" anywhere in a title counted, so "Buy birthday present
+  for Jim" lit the house; only the occasion's own event does now
+  (`tests/repro_min_calendar_birthday_words.py`). Each countdown step
+  logged "Lights on" (about 30 lines); the start and end only now.
+  `timedelta` is imported once in server.py (it was imported inside six
+  functions, and the countdown's clock would have failed without it).
+
+## 4.40.0: welcome home
+
+The fifth of the Dec 5 list.
+
+- **Alerts › Who's home › Welcome home.** When someone arrives (anyone, or
+  one person; only after dark, to start with), a zone lights up bright for
+  1 to 30 minutes in a warm white or another color, and the rest of the
+  house stays as it was: its colors held still at their own brightness, all
+  fitted into the controller's 30 color slots. If the lights were off, only
+  the zone lights. Then everything goes back, including a pattern chosen by
+  hand. A porch-like zone is chosen for you.
+- **A new automation action, Welcome home**, for any automation; the Welcome
+  home template uses it (it was a whole-house flash).
+- **Arrivals through Home Assistant**: with EaveLuxOS connected (4.37), Home
+  Assistant can say who arrives or leaves over that connection
+  (`eaveluxos/<id>/presence/set`), no webhook needed; the automation to
+  paste is under Who's home.
+- Review: a zone's bulb numbers belong to its own controller, but the
+  welcome went to every controller, so the Deck lit its bulbs 5-14 for the
+  Front porch (`tests/repro_min_welcome_device_zone.py`); such a zone now
+  lights on its controller alone, out of that controller's own bulbs.
+
+## 4.39.0: street shows
+
+The fourth of the Dec 5 list.
+
+- **Street show** (Studio, and a rule's editor): a show's turns count from a
+  moment every house shares (midnight UTC, Jan 1 1970) instead of from
+  tonight's start, so every house playing the same show (shared with
+  **Share**) shows the same look at the same moment, changing on the
+  minute, whatever time each house's night began. No server: each house
+  works it out from the time. While one plays, the scheduler wakes on the
+  minute so the change goes out at once. A shared code keeps the choice;
+  Schedule › Rules marks such a rule.
+- **Internet time.** Windows sets its clock from internet time about once a
+  week and drifts seconds between, so two houses changed looks seconds
+  apart (`tests/repro_min_street_clock.py`). EaveLuxOS now asks an internet
+  time server (SNTP: Cloudflare, then pool.ntp.org, Google, Microsoft) how
+  far this clock is off, at start and every 6 hours, and street shows
+  correct for it; the Street show choice says how far off it is. A clock
+  more than 10 minutes off isn't corrected but said.
+
+## 4.38.0: the camera check
+
+The third of the Dec 5 list.
+
+- **Setup › Controller health › Camera check** (Administrators). A camera's
+  still picture, taken every 15 minutes to 2 hours while the lights should
+  be on, is looked at along the line of lights traced on it once (a click
+  at each corner). It says when the lights look **off**, when a **stretch is
+  dark** (with the bulb numbers) and when the **colors** aren't the
+  pattern's. Optionally, lights seen off twice in a row are set again.
+- Snapshot addresses on the home network only (refused on the internet, no
+  redirects elsewhere), Basic and Digest sign-in, the address and password
+  stored encrypted. Pictures stay in memory for the page, never saved or
+  sent. Daytime pictures are too bright to judge and are only said.
+- Review: most cameras turn black-and-white at night, when it looks, so
+  every lit bulb looked white and red-and-green said "other colors" every
+  night; a black-and-white picture now checks lit or not, and says the
+  colors couldn't be checked (`tests/repro_min_camera_nightvision.py`). A
+  camera aimed elsewhere (or a line traced off the lights) saw them "off"
+  every time and set them again all night: once now, then it says so.
+  "Check now" with the lights off says what the camera sees, not "looks
+  right". The panel's text boxes (and Home Assistant's) are styled like the
+  rest.
+
+## 4.37.0: Home Assistant
+
+The second of the Dec 5 list.
+
+- **Setup › App › Home Assistant.** EaveLuxOS connects to Home Assistant's
+  MQTT broker (the Mosquitto add-on) and announces itself, so Home Assistant
+  lists it by itself as one device: **House lights** (on, off, each saved
+  pattern as an effect), a light for each controller, a **Schedule** switch,
+  a **Run the schedule** button and a **Now showing** sensor. Through Home
+  Assistant, Alexa, Google Home and Apple Home can switch them.
+- A small MQTT client is built in (no extra packages): QoS 0, retained
+  discovery and state, a last will so Home Assistant shows EaveLuxOS
+  unavailable when it stops, keep-alives, and reconnecting by itself (5
+  seconds, then longer). Announced again when Home Assistant restarts, and
+  when patterns or controllers change (a removed controller's light goes).
+- Commands are checked: size-limited, ON/OFF or JSON, a pattern only by an
+  exact name from the list sent. Settings are for Administrators, the
+  broker password is stored encrypted, asks for the app password again and
+  is never exported.
+- Review: a connection that died without a word (a Wi-Fi drop) took the
+  pings without complaint, so EaveLuxOS thought itself connected while Home
+  Assistant showed it unavailable; silence from the broker for 45 seconds
+  now drops it and connects again (`tests/repro_min_mqtt_halfopen.py`). An
+  unexpected error in the bridge no longer ends it for good. A pattern
+  split by controller is offered on House lights only.
+
+## 4.36.0: a check that works without the internet
+
+The first of the Dec 5 list. The cloud check (every 5 minutes) can't run
+while the internet or Trimlight's servers are down, and nothing else
+noticed the lights being changed then.
+
+- **The controllers themselves, over the home network.** While Trimlight's
+  cloud can't be read, each controller is asked every 10 minutes whether
+  it's on or off (only the switch: reading it more often once made a
+  controller stop answering, Nov 17). Two wrong answers in a row set the
+  lights again, as for the cloud check. Not while the controller's own
+  timers run the lights or a music show is on. Setup › Controller health
+  shows the last answer; Home's "cloud can't be reached" note says so.
+- **The switch from a cut-short answer.** The switch is now read from the
+  head of the controller's answer alone, so a controller whose pattern
+  list comes back cut short (Jeff's, 44 patterns) still tells it, here
+  and where the cloud's report is double-checked.
+- Review: the check asks on its own thread (a controller that connects but
+  never answers held the scheduler about 9 seconds a read: two held the
+  11:00 PM off ~18 seconds; `tests/repro_min_lanwatch_stall.py`); answers
+  for lights that changed while it asked are dropped; and wrong answers
+  are counted per target, so one from before a change can't count toward
+  a restore after it.
+
 ## 4.35.0: AI that knows your house
 
 GitHub issue #2 (batterbob): "Are landmarks and the house photo passed to AI

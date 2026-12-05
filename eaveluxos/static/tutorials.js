@@ -32,6 +32,14 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.42.0', items: [['Home \u203a Your season: a recap of the season on your house, to save as a video', null]] },
+    { v: '4.41.0', items: [['Countdowns: a New Year\u2019s Eve countdown that builds to midnight', null],
+      ['Calendar: birthdays and anniversaries light up too', null]] },
+    { v: '4.40.0', items: [['Welcome home: the porch lights up when someone arrives, the rest of the house as it was', null]] },
+    { v: '4.39.0', items: [['Street shows: share a Studio show and every house plays it in step', null]] },
+    { v: '4.38.0', items: [['Camera check: a camera that sees the lights says when they look off, dark in places, or the wrong colors', null]] },
+    { v: '4.37.0', items: [['Home Assistant: your lights in Home Assistant, and through it Alexa, Google Home and Apple Home', null]] },
+    { v: '4.36.0', items: [['With the internet down, the app asks the controllers themselves whether the lights are on', null]] },
     { v: '4.35.0', items: [['Describe it with AI can design for your house: its zones, landmarks and, if you like, its photo', 4]] },
     { v: '4.34.8', items: [['Pattern cards: Folder, Share and Delete are under More', 2],
       ['Coming up \u203a Month: one bar per rule, named once a week', 23],

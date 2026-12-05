@@ -121,6 +121,10 @@
     { t: 'Start automatically', w: 'Setup › App', v: 'app', h: 'Start automatically', k: 'startup boot windows login autostart' },
     { t: 'Lights usage', w: 'Setup › App', v: 'app', f: 'usage', k: 'hours cost electricity power usage kwh' },
     { t: 'AI pattern ideas', w: 'Setup › App', v: 'app', f: 'ai', k: 'ai key openai anthropic claude describe generate' },
+    { t: 'Season recap', w: 'Home › Your season', v: 'home', k: 'recap season video year review highlights share movie' },
+    { t: 'Countdowns', w: 'Schedule › Special days', v: 'schedule', f: 'countdowns', k: 'countdown new year eve midnight party celebrate graduation' },
+    { t: 'Camera check', w: 'Setup › Controller health', v: 'health', k: 'camera snapshot dead bulbs burned out check verify see lights reolink amcrest hikvision' },
+    { t: 'Home Assistant', w: 'Setup › App', v: 'app', f: 'homeassistant', k: 'home assistant mqtt mosquitto alexa google home apple homekit siri voice smart home integration' },
     { t: 'Version history', w: 'Setup › App', v: 'app', f: 'history', k: 'undo history earlier settings revert' },
     // Manual
     { t: 'Manual', w: 'Help', v: 'manual', k: 'help guide instructions documentation how' },

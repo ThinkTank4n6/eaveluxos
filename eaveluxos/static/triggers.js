@@ -137,6 +137,7 @@ function hookBase(a) { return `${a.scheme || 'http'}://${a.addresses && a.addres
 async function presencePanel(box, admin) {
   let st; try { st = await api('presence'); } catch (e) { box.innerHTML = `<h2>Who’s home</h2><p class="muted small">${esc(e.message)}</p>`; return; }
   let a = null; if (admin) { try { a = S.account = await api('account'); } catch { /* recipes need the webhook */ } }
+  let ha = null; if (admin && (S.settings.homeassistant || {}).enabled) { try { ha = await api('homeassistant'); } catch { /* fine */ } }
   const people = (S.settings.presence || {}).people || [], ro = role() === 'viewer';
   const since = t => t ? new Date(t * 1000).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
   const who = people[0] || 'Chris';
@@ -149,6 +150,7 @@ async function presencePanel(box, admin) {
         <button class="small ghost danger" data-pdel="${esc(p.name)}" aria-label="Remove ${esc(p.name)}">Remove</button>`}</div>`).join('')
       : '<p class="muted small">Nobody added yet.</p>'}</div>
     <p class="small"><a href="#phone">Set up a phone</a>: one page that also does its certificate and home-screen icon.</p>
+    ${ro ? '' : welcomeCard(people)}
     ${ro ? '' : `<div class="row"><input type="text" id="pname" maxlength="30" placeholder="A name, e.g. Chris" style="max-width:16em"><button class="small" data-padd>Add</button></div>
       <label class="row small" style="gap:6px">A phone at the edge of the Wi-Fi can go home, away, home: after a change, ignore the next one for
         <input type="number" id="psettle" min="0" max="30" value="${(S.settings.presence || {}).settle_minutes ?? 2}" style="width:4.5em"> minutes</label>
@@ -181,7 +183,19 @@ automation:
           person: ${esc(who)}
           state: "{{ 'home' if trigger.to_state.state == 'home' else 'away' }}"</pre>
       <p class="note">Put the webhook token in Home Assistant’s <code>secrets.yaml</code> as <code>eaveluxos_token</code>.</p></details>`
-      : '<p class="note">Turn on webhooks under Alerts › Webhooks to let phones say when someone arrives or leaves.</p>') : ''}`;
+      : '<p class="note">Turn on webhooks under Alerts › Webhooks to let phones say when someone arrives or leaves.</p>') : ''}
+    ${ha && ha.connected ? `<details><summary>Through Home Assistant (no webhook needed)</summary><div class="stack" style="margin-top:8px">
+      <p class="note">EaveLuxOS is connected to Home Assistant (Setup › App › Home Assistant), so Home Assistant can say who arrives over that connection. Add this automation in Home Assistant (Settings, Automations, Create, Edit in YAML), once per person:</p>
+      <pre class="code">alias: ${esc(who)} home or away (EaveLuxOS)
+triggers:
+  - trigger: state
+    entity_id: person.${esc(who.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}
+actions:
+  - action: mqtt.publish
+    data:
+      topic: eaveluxos/${esc(ha.node)}/presence/set
+      payload: >-
+        {"person": "${esc(who)}", "state": "{{ 'home' if trigger.to_state.state == 'home' else 'away' }}"}</pre></div></details>` : ''}`;
   box.onchange = e => {
     if (e.target.id !== 'psettle') return;
     const v = Math.max(0, Math.min(30, Math.round(+e.target.value || 0)));
@@ -193,6 +207,7 @@ automation:
       const ab = $('#autobox'); if (ab && ab.querySelector('[data-autotpl]')) autoPanel(ab); }).catch(() => {}); };   // the templates that need people
   box.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if (d.wcsave !== undefined || d.wcoff !== undefined || d.wctry !== undefined) return welcomeAct(b, box, admin);
     if (d.prcopy !== undefined) { const el = $('#prtok', box); el.select();
       return navigator.clipboard?.writeText ? navigator.clipboard.writeText(el.value).then(() => toast('Copied'), () => toast('Selected: copy it with Ctrl+C or ⌘C.')) : toast('Selected: copy it with Ctrl+C or ⌘C.'); }
     if (d.padd !== undefined) {
@@ -210,6 +225,50 @@ automation:
     if (d.pset !== undefined) return busy(b, () => api('presence', { body: { person: d.pset, state: d.state } }))
       .then(r => { S.presenceSeen = null; toast(`${r.person}: ${r.state === 'home' ? 'home' : 'away'}${(r.automations || []).length ? ' · ' + r.automations.join(' ') : ''}`); presencePanel(box, admin); }).catch(() => {});
   };
+}
+
+/* 4.40: Welcome home. An automation of its own ("welcome"): when someone
+   arrives, a zone (the porch, the door) bright in a warm white for a few
+   minutes, the rest of the house as it was; then everything goes back. */
+const WELCOME_WHITES = [['#FFE6C0', 'Warm white'], ['#FFFFFF', 'Bright white'], ['#FFC870', 'Soft gold']];
+function welcomeAuto() { return (S.settings.automations || []).find(x => x.id === 'welcome') || null; }
+function welcomeCard(people) {
+  const w = welcomeAuto(), x = (w && (w.then || []).find(t => t.type === 'welcome')) || {};
+  const zones = [...new Set((mapData().zones || []).map(z => z.name))];
+  const guess = x.zone ?? (zones.find(z => /porch|door|entr|front|garage/i.test(z)) || '');
+  const color = x.color || '#FFE6C0', who = (w && w.when && w.when.person) || 'any';
+  const dark = !w || (w.if || []).some(c => c.type === 'dark');
+  const opt = (v, cur, l) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(l)}</option>`;
+  return `<div class="panel stack" id="welcomebox" style="background:var(--surface2,transparent)"><div class="panel-head"><h3 style="margin:0">Welcome home</h3>
+      ${w && w.enabled ? '<span class="pill ok">On</span>' : '<span class="pill">Off</span>'}</div>
+    <p class="note">When someone arrives, ${zones.length ? 'a zone (the porch, the front door) lights' : 'the house lights'} up bright for a few minutes; the rest of the house stays as it was. Then the show goes on. It needs the phones to say when someone arrives (below).</p>
+    <div class="row" style="flex-wrap:wrap;gap:10px">
+      <label class="field" style="flex:1;min-width:10em">When<select id="wcwho">${opt('any', who, 'anyone arrives')}${people.map(p => opt(p, who, `${p} arrives`)).join('')}</select></label>
+      <label class="field" style="flex:1;min-width:10em">Light up<select id="wczone">${opt('', guess, 'the whole house')}${zones.map(z => opt(z, guess, z)).join('')}</select></label>
+      <label class="field" style="flex:1;min-width:8em">For<select id="wcmin">${WELCOME_MIN.map(m => opt(m * 60, x.seconds ?? 180, `${m} minute${m > 1 ? 's' : ''}`)).join('')}</select></label></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap">${WELCOME_WHITES.map(([c, l]) => `<label class="check" style="gap:6px"><input type="radio" name="wccolor" value="${c}" ${c === color ? 'checked' : ''}><span class="swatch" style="display:inline-block;width:16px;height:16px;border-radius:50%;border:1px solid var(--line);background:${c}"></span>${l}</label>`).join('')}
+      <label class="check" style="gap:6px"><input type="radio" name="wccolor" value="custom" ${WELCOME_WHITES.some(([c]) => c === color) ? '' : 'checked'}>Another <input type="color" id="wccustom" value="${esc(color)}" aria-label="Another color"></label></div>
+    <label class="check"><input type="checkbox" id="wcdark" ${dark ? 'checked' : ''}> Only after dark</label>
+    ${zones.length ? '' : '<p class="note">Make a zone for the porch or the door on the House tab, and only it lights up.</p>'}
+    <div class="row"><button class="primary small" data-wcsave>${w && w.enabled ? 'Save' : 'Turn on'}</button>${w ? `<button class="small ghost" data-wctry>Try it now</button>${w.enabled ? '<button class="small ghost" data-wcoff>Turn off</button>' : ''}` : ''}</div></div>`;
+}
+async function welcomeAct(b, box, admin) {
+  const d = b.dataset, cur = welcomeAuto();
+  if (d.wctry !== undefined) return busy(b, () => api('automation/try', { body: { id: 'welcome' } })).then(r => toast(r.result || 'Done')).catch(() => {});
+  const n = clone(S.settings); n.automations = (n.automations || []).filter(x => x.id !== 'welcome');
+  if (d.wcoff !== undefined) {
+    if (cur) n.automations.push({ ...cur, enabled: false });
+  } else {
+    const pick = $('input[name=wccolor]:checked', box)?.value || '#FFE6C0';
+    const color = (pick === 'custom' ? $('#wccustom', box).value : pick).toUpperCase();
+    const zone = $('#wczone', box).value;
+    // beats_manual: a pattern chosen by hand comes back after the welcome's few minutes
+    n.automations.push({ id: 'welcome', name: 'Welcome home', enabled: true, priority: 150, cooldown: 600, beats_manual: true,
+      when: { type: 'arrive', person: $('#wcwho', box).value },
+      if: $('#wcdark', box).checked ? [{ type: 'dark', from: 'sunset', to: 'sunrise' }] : [],
+      then: [{ type: 'welcome', color, seconds: +$('#wcmin', box).value, ...(zone ? { zone } : {}) }] });
+  }
+  return busy(b, () => saveSettings(n, d.wcoff !== undefined ? 'Welcome home is off' : 'Welcome home is on')).then(() => presencePanel(box, admin)).catch(() => {});
 }
 
 /* ---------------------------------------------------------------- voice, buttons and motion (Alerts › Webhooks) */
@@ -247,9 +306,10 @@ const AUTO_TEMPLATES = {
   motion: { label: 'Motion lights (a camera or sensor)', make: () => ({ name: 'Motion lights', priority: 200, cooldown: 90,
     when: { type: 'webhook', name: 'motion' }, if: [{ type: 'dark', from: 'sunset', to: 'sunrise' }],
     then: [{ type: 'flash', color: '#FFFFFF', seconds: 60, ...(firstZone() ? { zone: firstZone() } : {}) }] }) },
-  welcome: { label: 'Welcome home', people: true, make: () => ({ name: 'Welcome home', cooldown: 300,
+  // 4.40: the welcome action (a zone bright, the rest as it was), not a whole-house flash
+  welcome: { label: 'Welcome home', people: true, make: () => ({ name: 'Welcome home', cooldown: 300, beats_manual: true,
     when: { type: 'arrive', person: 'any', first: true }, if: [{ type: 'dark', from: 'sunset', to: 'sunrise' }],
-    then: [{ type: 'flash', color: '#FFB347', seconds: 120 }] }) },
+    then: [{ type: 'welcome', color: '#FFE6C0', seconds: 120, ...(firstZone() ? { zone: firstZone() } : {}) }] }) },
   intruder: { label: 'Motion while nobody’s home', people: true, make: () => ({ name: 'Motion while away', priority: 300, cooldown: 60, beats_manual: true,
     when: { type: 'webhook', name: 'motion' }, if: [{ type: 'nobody_home' }, { type: 'dark', from: 'sunset', to: 'sunrise' }],
     then: [{ type: 'flash', color: '#FF0000', seconds: 30 }] }) },
@@ -413,7 +473,7 @@ function codeDialog(title, r, how) {
 function sharedPreview(r) {
   if (r.kind === 'show') {
     const s = r.show;
-    return `<p><b>A Studio show: “${esc(s.name)}”</b>, ${plural(s.keyframes.length, 'look')}${s.fade ? `, fading ${s.fade} s` : ''}:</p>
+    return `<p><b>A ${s.street ? 'street show' : 'Studio show'}: “${esc(s.name)}”</b>, ${plural(s.keyframes.length, 'look')}${s.fade ? `, fading ${s.fade} s` : ''}${s.street ? ', in time with every house playing it' : ''}:</p>
       ${s.keyframes.map(k => `<div class="small"><b>${esc(k.pattern.label)}</b>, ${k.minutes} min ${strand(k.pattern.colors, k.pattern.counts)}</div>`).join('')}
       <p class="note">It opens in Studio, to play on your lights and approve. Nothing is added until you do.</p>`;
   }
@@ -447,6 +507,7 @@ async function calendarPanel(box) {
       <div class="row"><label class="field">The word titles start with<input type="text" id="calkw" maxlength="20" value="${esc(c.keyword)}"></label>
         <label class="field">All-day events: on<input type="text" id="calon2" value="${esc(c.allday_on)}" placeholder="sunset"></label>
         <label class="field">off<input type="text" id="caloff" value="${esc(c.allday_off)}" placeholder="23:00"></label></div>
+      <label class="check"><input type="checkbox" id="calbday" ${c.birthdays ? 'checked' : ''}> <span>Birthdays and anniversaries on this calendar light up too, with no word needed (\u201cMom\u2019s birthday\u201d shows your pattern named <b>Birthday</b>; an anniversary, <b>Anniversary</b>)${Object.values(S.settings.effects || {}).some(e => /^birthday$/i.test(e.label || '')) ? '' : '. <span class="warn">You have no pattern named Birthday yet.</span>'}</span></label>
       <div class="row"><button class="primary" data-calsave>Save</button>${c.has_url ? '<button class="ghost" data-calrm>Remove the address</button>' : ''}</div>` : ''}
     ${c.enabled ? `<div class="row" style="align-items:center"><span class="grow small muted">${c.error ? `<span class="pill bad">Couldn’t read it</span> ${esc(c.error)}` : c.fetched ? `Read ${esc(new Date(c.fetched * 1000).toLocaleString([], { hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' }))}, every 15 minutes` : 'Reading it…'}</span>
       ${editor ? '<button class="small ghost" data-calnow>Read it now</button>' : ''}</div>
@@ -458,7 +519,8 @@ async function calendarPanel(box) {
     const b = e.target.closest('button'); if (!b) return;
     const done = async () => { await loadSettings().catch(() => {}); foldSums(); calendarPanel(box); };   // (the saved settings' new revision too)
     if (b.dataset.calsave !== undefined) {
-      const body = { enabled: $('#calon', box).checked, keyword: $('#calkw', box).value.trim(), allday_on: $('#calon2', box).value.trim(), allday_off: $('#caloff', box).value.trim() };
+      const body = { enabled: $('#calon', box).checked, keyword: $('#calkw', box).value.trim(), allday_on: $('#calon2', box).value.trim(), allday_off: $('#caloff', box).value.trim(),
+        birthdays: $('#calbday', box).checked };
       const u = $('#calurl', box).value.trim(); if (u) body.url = u;
       return busy(b, () => api('calendar/settings', { body })).then(r => { toast('Calendar saved'); done(r); }).catch(() => {});
     }

@@ -429,6 +429,14 @@ def _rotate_each(c: dict, n_effects: int, where: str) -> tuple | None:
     return tuple(out)
 
 
+# 4.39: what every house's street-show rotation counts from
+STREET_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+# ...on internet time: this computer's clock plus this (seconds; set by the
+# app from its clock check, clocksync.py), so houses whose clocks drift
+# still change together (tests/repro_min_street_clock.py)
+street_offset = lambda: 0.0      # noqa: E731
+
+
 def _pick_timed(effects: list, every: int, each, window_start: datetime, now: datetime):
     """(effect, step) for timed rotation: the same time for each pattern
     (every), or a playlist with its own time per pattern (each). step only
@@ -497,6 +505,7 @@ class Rule:
     nightly: bool = False
 
     rotate_each: tuple | None = None
+    street: bool = False                     # 4.39: in time with the neighbors (see from_config)
 
     @property
     def effect_label(self) -> str:
@@ -532,6 +541,9 @@ class Rule:
         if self.nightly:
             i = self.night_index(window_start.date())
             return self.effects[i], f"n{window_start.date().isoformat()}"
+        if self.street:
+            return _pick_timed(self.effects, self.rotate_minutes, self.rotate_each, STREET_EPOCH,
+                               now + timedelta(seconds=street_offset()))
         return _pick_timed(self.effects, self.rotate_minutes, self.rotate_each, window_start, now)
 
     @classmethod
@@ -563,6 +575,13 @@ class Rule:
                    _rotate(c, len(effs), where), _levels(c, where), ds, de, frozenset(wd))
         rule.nightly = len(effs) > 1 and str(c.get("rotate", "")).lower() == "nightly"
         rule.rotate_each = _rotate_each(c, len(effs), where)
+        # 4.39: a street show: the rotation counts from a moment every house
+        # shares (midnight UTC, Jan 1 1970), not from tonight's start, so
+        # every house playing the same show is on the same step
+        st = c.get("street", False)
+        if not isinstance(st, bool):
+            raise ConfigError(f"{where}: street is true or false")
+        rule.street = st and len(effs) > 1 and not rule.nightly
         from .circadian import parse_curve
         rule.curve = parse_curve(c, where)
         cs = c.get("controllers")
@@ -860,6 +879,7 @@ class Config:
     total_bulbs: int | None = None                     # House map address space, when set there
     celebrate: dict = field(default_factory=dict)      # team key -> score celebration settings (3.16)
     automations: list = field(default_factory=list)   # 4.11: When/If/Then (automations.py)
+    countdowns: list = field(default_factory=list)    # 4.41: countdowns (countdown.py)
     watch: dict = field(default_factory=dict)          # 4.11: teams automations follow, celebrations off or not
     gamma: float | None = None
     people: list = field(default_factory=list)          # 4.18: who's home (presence.py)
@@ -1225,7 +1245,8 @@ def calendar_settings(cc) -> dict:
     if not KEYWORD_RE.fullmatch(kw):
         raise ConfigError("The calendar word is 1 to 20 letters, like Lights.")
     out = {"enabled": bool(cc.get("enabled", False)), "keyword": kw,
-           "allday_on": str(cc.get("allday_on") or "sunset"), "allday_off": str(cc.get("allday_off") or "23:00")}
+           "allday_on": str(cc.get("allday_on") or "sunset"), "allday_off": str(cc.get("allday_off") or "23:00"),
+           "birthdays": cc.get("birthdays") is True}           # 4.41: birthdays and anniversaries light up too
     for k in ("allday_on", "allday_off"):
         try:
             TimeExpr.parse(out[k])
@@ -1387,6 +1408,8 @@ def build_config(raw: dict, secrets: dict, need_secrets: bool = True, gamedates:
     from .presence import check_people as _cp
     people = _cp(raw.get("presence"))
     autos = _ap(raw.get("automations"), effects, gd_teams, people=people)
+    from .countdown import check as _cd
+    cds = _cd(raw.get("countdowns"))                   # 4.41
     return Config(
         loc=loc, effects=effects, schedule=Schedule(rules, loc, away), weather_rules=wrules,
         weather=weather, security=security, safety=safety,
@@ -1400,7 +1423,7 @@ def build_config(raw: dict, secrets: dict, need_secrets: bool = True, gamedates:
         music=build_music(raw, loc),
         weather_alerts=wx_alerts, zones=zones, total_bulbs=total_bulbs,
         celebrate=_celebrations(raw.get("gameday"), effects), gamma=gamma,
-        automations=autos, watch={**_game_watch(raw.get("gameday")), **_aw(raw.get("gameday"), autos)}, paused=pz,
+        automations=autos, countdowns=cds, watch={**_game_watch(raw.get("gameday")), **_aw(raw.get("gameday"), autos)}, paused=pz,
         people=people,
         fade_seconds=_fade_check(raw.get("transitions")),
     )

@@ -205,7 +205,11 @@ def check_show(raw) -> dict:
     if isinstance(fade, bool) or fade not in CHOICES:
         raise ValueError("A fade is 0, 2, 3, 5 or 8 seconds.")
     name = " ".join(str(raw.get("name") or "").split())[:40]
-    return {"name": name or "Studio show", "keyframes": out, "fade": fade}
+    st = raw.get("street", False)
+    if not isinstance(st, bool):
+        raise ValueError("street is true or false.")
+    # 4.39: a street show plays in time with every house playing it
+    return {"name": name or "Studio show", "keyframes": out, "fade": fade, **({"street": True} if st else {})}
 
 
 # ---------------------------------------------------------------- words

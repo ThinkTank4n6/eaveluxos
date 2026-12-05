@@ -48,6 +48,7 @@ VIEWS.studio = async () => {
       <p class="note small">Plays the show once, quickly (the real minutes are for the schedule), then the last look stays for 10 minutes. Any button ends it. Fades need Local mode.</p>
       <label class="field">Name<input type="text" id="stname" maxlength="40" value="${esc(s.name)}" placeholder="e.g. Christmas Eve"></label>
       <label class="check stsched"><input type="checkbox" id="stsched" checked> Put it on the schedule: every night from <input type="text" id="ston" value="sunset" style="width:7em" aria-label="From"> to <input type="text" id="stoff" value="23:00" style="width:6em" aria-label="Until">, the looks in turn</label>
+      ${s.keyframes.length > 1 ? `<label class="check"><input type="checkbox" id="ststreet" ${s.street ? 'checked' : ''}> <span><b>Street show:</b> in time with the neighbors. Every house playing this show (shared with <b>Share</b>) shows the same look at the same moment, changing on the minute, whenever each house\u2019s own night starts.<br><span class="small">${clockLine()}</span></span></label>` : ''}
       <div class="row"><button class="primary" data-stsave>Approve and save</button><button class="ghost" data-stshare>Share</button><button class="ghost danger" data-stclear>Start over</button></div></div>`}
   </div>`;
   const redraw = () => { stSave(); VIEWS.studio(); };
@@ -56,6 +57,7 @@ VIEWS.studio = async () => {
     if (t.dataset.kfmin !== undefined) { s.keyframes[+t.dataset.kfmin].minutes = Math.max(1, Math.min(240, Math.round(+t.value || 1))); return redraw(); }
     if (t.id === 'stfade') { s.fade = +t.value; return stSave(); }
     if (t.id === 'stname') { s.name = t.value.trim(); return stSave(); }
+    if (t.id === 'ststreet') { if (t.checked) s.street = true; else delete s.street; return stSave(); }      // 4.39
     if (t.id === 'stfrom' && t.value) {
       const e2 = S.settings.effects[t.value];
       s.keyframes.push({ minutes: 10, pattern: { label: e2.label || t.value, colors: e2.colors.filter(c => c !== 'off'), counts: (e2.counts || []).filter((n, i) => e2.colors[i] !== 'off'),
@@ -82,7 +84,9 @@ VIEWS.studio = async () => {
     if (d.stplay !== undefined) return busy(b, () => api('studio/play', { body: { show: s, hold: +$('#sthold').value } })).then(r => { toast(`Playing ${plural(r.steps, 'look')} on the lights`); stWatch(); }).catch(() => {});
     if (d.ststop !== undefined) return busy(b, () => api('studio/stop', { body: {} })).then(() => toast('Stopped: back to the schedule')).catch(() => {});
     if (d.stshare !== undefined) { s.name = ($('#stname') || {}).value?.trim() || s.name;      // 4.21
-      return busy(b, () => api('share/show', { body: { show: s } })).then(r => codeDialog(`Share “${r.labels[0]}”`, r, 'The other person taps <b>Open a share code</b> (Patterns or Studio) and pastes it; the show opens in their Studio to play and approve. Only the looks and their minutes are in it.')).catch(() => {}); }
+      return busy(b, () => api('share/show', { body: { show: s } })).then(r => codeDialog(`Share “${r.labels[0]}”`, r, s.street
+        ? 'A <b>street show</b>: send it to your neighbors. Each taps <b>Open a share code</b> (Patterns or Studio), pastes it, then <b>Approve and save</b> with <b>Street show</b> ticked; every house then shows the same look at the same moment. Only the looks and their minutes are in it.'
+        : 'The other person taps <b>Open a share code</b> (Patterns or Studio) and pastes it; the show opens in their Studio to play and approve. Only the looks and their minutes are in it.')).catch(() => {}); }
     if (d.stclear !== undefined) { if (!await confirmBox('Start over?', 'The timeline is cleared (nothing saved is touched).', 'Start over', true)) return; ST.show = stBlank(); return redraw(); }
     if (d.stsave !== undefined) {
       s.name = $('#stname').value.trim();
