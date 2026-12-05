@@ -106,6 +106,13 @@ const SUMS = {
     const i = st.days.findIndex((d, k) => k > 0 && d.on);
     return i < 0 ? 'Nothing in the coming week' : `${i === 1 ? 'Tomorrow' : st.days[i].dow + ' ' + st.days[i].label} ${st.days[i].on} – ${st.days[i].off}: ${st.days[i].effect || ''}`;
   },
+  // 4.34.8: tonight at a glance (the games, then the lights), like the other rows
+  whowins: () => {
+    const st = S.status; if (!st?.days) return '';
+    const games = (st.coming?.tonight || []).map(g => `${g.team}${g.start ? ' ' + hm12(g.start) : ''}`);
+    const w = (st.days[0]?.windows || []).at(-1);         // the evening's, after any morning one
+    return [...games, w ? `${w.effect || w.rule} ${w.on} – ${w.off}` : 'Lights off tonight'].join(' · ');
+  },
   calendar: () => { const c = S.settings.calendar || {}; return onOff(c.enabled, `events titled “${c.keyword || 'Lights'}: …”`); },
   holidays: () => { const h = S.settings.holidays || {}; const n = (h.list || []).length, nx = S.status?.coming?.holiday;
     return onOff(h.enabled && (n || h.country), [S.status?.holiday && !S.status.holiday.around ? `today: ${S.status.holiday.name}` : nx ? `next: ${nx.name}, ${shortDay(nx.date)}` : '',
@@ -283,8 +290,14 @@ function go(asked, extra, replace = false) {
   const sub = $('#subnav');
   if (sub) {
     sub.hidden = tab !== 'setup';
-    sub.innerHTML = tab === 'setup' ? SETUP_SECS.filter(([k]) => !Nav.ADMIN_SECS.includes(k) || isAdmin()).map(([k, l]) => `<button data-sec="${k}" aria-current="${k === view ? 'page' : 'false'}">${l}</button>`).join('') : '';
+    // 4.34.8: two labeled groups that wrap (the eight didn't fit the panel),
+    // and on a phone one "Section" list instead of a row scrolled out of sight
+    const secs = SETUP_SECS.filter(([k]) => !Nav.ADMIN_SECS.includes(k) || isAdmin());
+    const grp = (label, keys) => { const b = secs.filter(([k]) => keys.includes(k)); return b.length ? `<div class="subgrp" role="group" aria-label="${label}"><span class="sublabel">${label}</span>${b.map(([k, l]) => `<button data-sec="${k}" aria-current="${k === view ? 'page' : 'false'}">${l}</button>`).join('')}</div>` : ''; };
+    sub.innerHTML = tab === 'setup' ? grp('The lights', Nav.SETUP_GROUPS.lights) + grp('This app', Nav.SETUP_GROUPS.app)
+      + `<label class="subpick">Section<select id="subpick">${secs.map(([k, l]) => `<option value="${k}" ${k === view ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : '';
     sub.onclick = e => { const b = e.target.closest('[data-sec]'); if (b) go(b.dataset.sec); };
+    sub.onchange = e => { if (e.target.id === 'subpick') go(e.target.value); };
     // On a phone the sections scroll sideways: keep the current one in view (4.0.1).
     const cur = $('[aria-current=page]', sub);
     if (cur) { const x = cur.getBoundingClientRect().left - sub.getBoundingClientRect().left + sub.scrollLeft;
@@ -297,6 +310,26 @@ function go(asked, extra, replace = false) {
   quiet(Promise.resolve(fn(extra)).finally(foldSums));
   window.scrollTo(0, 0);
 }
+// 4.34.7 (review): copy to the clipboard, saying truly whether it worked.
+// writeText's refusal is a rejected promise (a try/catch never saw it: the
+// page said "Copied" and logged an error), and the clipboard is missing
+// altogether on a phone's plain-http page.
+function copyText(text, ok = 'Copied', fail = 'Select it and copy it with Ctrl+C (\u2318C on a Mac).') {
+  const p = navigator.clipboard?.writeText ? navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard'));
+  return p.then(() => { toast(ok); return true; }, () => { toast(fail, true); return false; });
+}
+// 4.34.8: the less-used actions on a card, behind one "More" button. One
+// menu open at a time; a click elsewhere, Escape, or choosing closes it.
+function moreMenu(items, what = '') {
+  return items ? `<details class="more"><summary aria-label="More for ${esc(what)}">More</summary><div class="menu">${items}</div></details>` : '';
+}
+document.addEventListener('click', ev => {
+  for (const d of document.querySelectorAll('details.more[open]'))
+    if (!d.contains(ev.target) || ev.target.closest('.menu button')) d.open = false;
+});
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape') for (const d of document.querySelectorAll('details.more[open]')) { d.open = false; d.querySelector('summary').focus(); }
+});
 const VIEWS = {};
 
 /* ---------------------------------------------------------------- feature search (4.2.1)
@@ -547,7 +580,7 @@ async function alertPanel(box) {
   box.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     e.stopPropagation();
-    if (b.dataset.alcopy !== undefined) { try { navigator.clipboard.writeText(a.topic); toast('Topic copied'); } catch (x) { toast('Select the topic and copy it.', true); } }
+    if (b.dataset.alcopy !== undefined) copyText(a.topic, 'Topic copied', 'Select the topic and copy it.');
     else if (b.dataset.altest !== undefined) busy(b, () => api('alerts/test', { body: {} })).then(() => { toast('Sent. Check your phone.'); alertPanel(box); }).catch(() => alertPanel(box));
     else if (b.dataset.alsave !== undefined) save({ topic: $('#altop').value.trim(), server: $('#alsrv').value.trim() }, b).then(() => alertPanel(box)).catch(() => {});
   };
@@ -1226,7 +1259,7 @@ VIEWS.patterns = async (tab) => {
       ${e.colors ? strand(e.colors, e.counts) : strand(effectSwatches(e))}
       <p class="small muted">${esc(effectKind(e))}${usedBy(k).length ? ` · used by ${usedBy(k).length}` : ''}<span data-fxk="${esc(k)}"></span></p>
       ${e.scene && HouseFX.sceneTotal(e) !== addressSpace() && !houseDevs().some(x => devBulbs(x) === HouseFX.sceneTotal(e)) ? `<p class="small warn">Made for ${HouseFX.sceneTotal(e)} bulbs; your lights now have ${addressSpace()}. Edit it and save it again.</p>` : ''}
-      <div class="actions"><button class="small" data-on="${esc(k)}">Turn on</button><button class="small ghost" data-edit="${esc(k)}">Edit</button>${role() !== 'viewer' ? `<button class="small ghost" data-pfold="${esc(k)}">Folder${e.folder ? ': ' + esc(e.folder) : ''}</button>` : ''}${shareable(e) ? `<button class="small ghost" data-share="${esc(k)}">Share</button>` : ''}<button class="small ghost danger" data-del="${esc(k)}">Delete</button></div>
+      <div class="actions"><button class="small" data-on="${esc(k)}">Turn on</button><button class="small ghost" data-edit="${esc(k)}">Edit</button>${moreMenu(`${role() !== 'viewer' ? `<button class="small ghost" data-pfold="${esc(k)}">Folder${e.folder ? ': ' + esc(e.folder) : '\u2026'}</button>` : ''}${shareable(e) ? `<button class="small ghost" data-share="${esc(k)}">Share</button>` : ''}<button class="small ghost danger" data-del="${esc(k)}">Delete</button>`, e.label || k)}</div>
     </div>`).join('') || '<p class="muted small">No patterns in this folder.</p>'}</div>`;
     const ps = $('#psort', body);
     if (ps) ps.onchange = () => { S.psort = ps.value; lsSet('psort', ps.value); VIEWS.patterns('mine'); };
@@ -1472,6 +1505,7 @@ VIEWS.create = async (opts = {}) => {
               <button class="small primary" data-tmake>Make it</button>${D.desc ? '<button class="small ghost" data-tagain>Try another</button>' : ''}</div>
             <div class="row small">${S.aiOn ? `<label class="check"><input type="checkbox" id="tai" ${D.useAi ? 'checked' : ''}> Use AI (Claude, with your API key)</label>` : '<span class="muted">Built in, free and on this computer. For AI ideas, add an Anthropic API key in Setup › App › AI pattern ideas.</span>'}
               ${D.why ? `<span class="muted">${esc(D.why)}</span>` : ''}</div>
+            ${aiHouseRow(D)}
             <div class="row small" style="align-items:center">
               <label class="btn small ghost" tabindex="0">From a photo…<input type="file" id="tphoto" accept="image/*" hidden></label>
               <label class="row" style="gap:6px">colors<select id="tphotok" style="width:auto">${[2, 3, 4, 5, 6, 7, 8].map(k => `<option value="${k}" ${k === (D.photoK || 4) ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
@@ -1570,6 +1604,20 @@ VIEWS.create = async (opts = {}) => {
       const desc = ($('#tdesc').value || '').trim(); if (!desc) { $('#tdesc').focus(); return toast('Describe the pattern first.', true); }
       D.variant = d.tagain !== undefined && desc === D.desc ? (D.variant || 0) + 1 : 0;
       D.desc = desc; D.useAi = !!($('#tai') && $('#tai').checked);
+      D.forHouse = D.useAi && !!($('#thouse') && $('#thouse').checked);
+      D.housePic = D.forHouse && !!($('#thousepic') && $('#thousepic').checked);
+      if (D.forHouse) {
+        // 4.35 (issue #2): a design for the house's zones and landmarks, opened in Paint bulbs
+        return busy(b, () => api('textpattern', { body: { prompt: desc, ai: true, house: true, photo: D.housePic,
+            total: addressSpace(S.designDev), device: S.designDev || null } })).then(p => {
+          Object.assign(D, { label: p.label, mode: 0, speed: 0, brightness: p.brightness, sel: 0, exact: false,
+            why: 'AI, for your house' + (p.why ? ': ' + p.why : '') });
+          painterOpen(D);
+          D.paint.scope = 'house'; D.paint.canvas = p.canvas; D.paint.color = p.canvas.find(c => c !== 'off') || '#FFFFFF';
+          D.paint.hover = `Painted from ${p.used.length ? p.used.join(', ') : 'the background only'}. Adjust any bulb, then Use this pattern.`;
+          render(); toast(p.slots > PT.MAX_SLOTS ? `It needs ${p.slots} color slots (the controller holds ${PT.MAX_SLOTS}): simplify it in Paint bulbs.` : 'Here it is, painted on your house. Adjust it, then Use this pattern.', p.slots > PT.MAX_SLOTS);
+        }).catch(() => {});
+      }
       return busy(b, () => api('textpattern', { body: { prompt: desc, variant: D.variant, ai: D.useAi } })).then(p => {
         Object.assign(D, { label: p.label, segs: p.colors.map((c, i) => ({ c, n: p.counts[i] || 3 })), mode: p.custom_mode, speed: p.speed,
           brightness: p.brightness, sel: 0, why: (p.source === 'AI' ? 'AI: ' : '') + (p.why || ''), exact: false, paint: null });
@@ -2336,8 +2384,11 @@ function moodPanel(box) {
   const effs = Object.entries(S.settings.effects || {});
   const sel = lv => `<select data-mood="${lv}" ${ro || MOOD.on ? 'disabled' : ''}><option value="">Choose…</option>${effs.map(([k, e]) => `<option value="${esc(k)}" ${md[lv] === k ? 'selected' : ''}>${esc(e.label || k)}</option>`).join('')}</select>`;
   const ready = MOOD_LEVELS_UI.every(([lv]) => md[lv]);
+  const whyOff = MOOD.on ? '' : ro ? 'Viewers can\u2019t start it.' : !moodAvailable() ? 'This page can\u2019t use a microphone here: open EaveLuxOS on the app computer (localhost).'
+    : LINK.on ? 'Music from this computer is on: stop it first.' : !ready ? 'Choose a pattern for each of the three below to start.' : '';
   box.innerHTML = `<div class="panel-head"><h2>Mood follow <span class="pill">Beta</span></h2>
       ${MOOD.on ? '<button class="small danger" data-moodstop>Stop</button>' : `<button class="small primary" data-moodgo ${!ready || ro || !moodAvailable() || LINK.on ? 'disabled' : ''}>Start listening</button>`}</div>
+    ${whyOff ? `<p class="hint" style="text-align:right;margin-top:-4px">${esc(whyOff)}</p>` : ''}
     <p class="note">The app computer's microphone listens to the music and switches between three of your patterns as it gets calmer or livelier, every 10 seconds or so. It follows the <b>mood</b>, not the beat: Trimlight's cloud is far too slow for the beat (that's what the controller's own music mode is for).</p>
     <div class="cols" style="gap:10px">${MOOD_LEVELS_UI.map(([lv, l]) => `<label class="field">${l}${sel(lv)}</label>`).join('')}</div>
     ${!moodAvailable() ? `<p class="callout small">A browser only lets a page use the microphone on the computer itself. Open EaveLuxOS on the app computer (<b>${location.protocol}//localhost:${location.port || 8787}</b>) and start it there, with the music playing near that computer.</p>` : ''}
@@ -2477,11 +2528,16 @@ function upcomingPanel(box) {
     }
     const lead = day(list[0]).getDay(), today = new Date().toDateString();
     const rules = [...new Set(list.flatMap(d => (d.windows || []).map(w => w.rule)))];
+    // 4.34.8: a rule's name only where its run starts (or a week starts), so
+    // a season reads as one bar instead of "Chri\u2026" in every day
+    // days this rule runs on from day i, in the same week row (the name may use their width)
+    const runs = (i, rule) => { let n = 1; while (i + n < list.length && day(list[i + n]).getDay() !== 0 && (list[i + n].windows || []).some(w => w.rule === rule)) n++; return n; };
+    const named = (i, rule) => i === 0 || day(list[i]).getDay() === 0 || !(list[i - 1].windows || []).some(w => w.rule === rule);
     out.innerHTML = `<div class="cal" role="grid" aria-label="${esc(title)}">
         ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<div class="calh">${w}</div>`).join('')}
         ${'<div></div>'.repeat(lead)}
-        ${list.map((d, i) => `<button class="calday${day(d).toDateString() === today ? ' today' : ''}${(d.windows || []).length || (d.games || []).length ? '' : ' off'}" data-calday="${i}" aria-label="${esc(day(d).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }))}: ${esc([...(d.windows || []).map(w => w.rule), ...(d.games || []).map(g => g.team + ' game' + (g.start ? ' ' + hm12(g.start) : ''))].join(', ') || 'off')}">
-          <span class="n">${day(d).getDate()}</span>${(d.windows || []).map(w => `<span class="bar" style="background:${ruleColor(w.rule)}" title="${esc(w.rule)}"><span>${esc(w.rule)}</span></span>`).join('')}${(d.games || []).map(g => `<span class="gamechip" title="${esc(g.team)} game"><span aria-hidden="true">${SPORT_ICON[g.sport] || '\u{1F3C6}'}</span><span>${g.start ? esc(hm12(g.start)) : esc(g.team)}</span></span>`).join('')}</button>`).join('')}
+        ${list.map((d, i) => `<button class="calday${day(d).toDateString() === today ? ' today' : ''}${(d.windows || []).length || (d.games || []).length ? '' : ' off'}" style="z-index:${40 - i}" data-calday="${i}" aria-label="${esc(day(d).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }))}: ${esc([...(d.windows || []).map(w => w.rule), ...(d.games || []).map(g => g.team + ' game' + (g.start ? ' ' + hm12(g.start) : ''))].join(', ') || 'off')}">
+          <span class="n">${day(d).getDate()}</span>${(d.windows || []).map(w => `<span class="bar${named(i, w.rule) ? '' : ' cont'}${runs(i, w.rule) > 1 ? ' runs' : ''}" style="background:${ruleColor(w.rule)}" title="${esc(w.rule)}">${named(i, w.rule) ? `<span style="width:calc(${runs(i, w.rule)} * (100% + 22px) - 14px)">${esc(w.rule)}</span>` : ''}</span>`).join('')}${(d.games || []).map(g => `<span class="gamechip" title="${esc(g.team)} game"><span aria-hidden="true">${SPORT_ICON[g.sport] || '\u{1F3C6}'}</span><span>${g.start ? esc(hm12(g.start)) : esc(g.team)}</span></span>`).join('')}</button>`).join('')}
       </div>
       ${rules.length ? `<div class="legend" style="margin-top:10px">${rules.map(r => `<span><span class="dot" style="background:${ruleColor(r)}"></span>${esc(r)}</span>`).join('')}</div>` : '<p class="muted small" style="margin-top:8px">Nothing scheduled this month.</p>'}
       ${list.some(d => (d.games || []).length) ? `<p class="small muted" style="margin-top:6px">${[...new Set(list.flatMap(d => (d.games || []).map(g => SPORT_ICON[g.sport] || '\u{1F3C6}')))].join(' ')} A game of a team you follow (game-time lights or score celebrations), with its start time.</p>` : ''}
@@ -3318,9 +3374,15 @@ async function linkPanel(box, fresh = true) {
   const zdevs = Object.entries(zs.devices), canDelay = o.input === 'file' || o.input === 'screen';
   const zonesOk = zdevs.some(([d, v]) => o.zdevs.includes(d) && v.address && (v.tested || {}).fps);
   const startOff = ro || !moodAvailable() || MOOD.on || st.show || (zones ? !zonesOk : !st.address);
+  // 4.34.7 (review): a grayed-out Start says why
+  const whyOff = !startOff || LINK.on ? '' : ro ? 'Viewers can\u2019t start a show.'
+    : !moodAvailable() ? 'This page can\u2019t hear sound here: open EaveLuxOS on the app computer (localhost) in Chrome, Edge or Safari.'
+    : MOOD.on ? 'Mood follow is listening: stop it first.' : st.show ? 'A music show is on: stop it first (Music show, above).'
+    : zones ? 'Choose a controller below that has an address and a speed test.' : 'Enter the controller\u2019s address first.';
   box.innerHTML = `<div class="panel-head"><h2>Music from this computer</h2>
       ${LINK.on ? '<button class="small danger" data-lkstop>Stop</button>'
-        : `<button class="small primary" data-lkgo ${startOff ? 'disabled' : ''}>Start the show</button>`}</div>
+        : `<button class="small primary" data-lkgo ${startOff ? 'disabled' : ''} ${whyOff ? `title="${esc(whyOff)}"` : ''}>Start the show</button>`}</div>
+    ${whyOff ? `<p class="hint" style="text-align:right;margin-top:-4px">${esc(whyOff)}</p>` : ''}
     <p class="note">The lights dance to music this computer hears or plays, beat by beat, with no phone: this app talks to the controller directly on your home network, the way the Trimlight app does in music mode. Choose the music pattern and sensitivity here instead of in the Trimlight app.</p>
     ${addr}
     <div class="row" role="group" aria-label="What the lights follow"><span class="small">The lights follow</span>
@@ -3485,6 +3547,14 @@ function zonesSave(t, box) {
 
 const SHOW_LENGTHS = [[30, '30 minutes'], [60, '1 hour'], [90, '1½ hours'], [120, '2 hours'], [180, '3 hours'], [0, 'Until I stop it']];
 const fmtMin = n => n % 60 === 0 ? `${n / 60} hour${n === 60 ? '' : 's'}` : n > 60 ? `${Math.floor(n / 60)} h ${n % 60} min` : `${n} minutes`;
+// 4.34.7 (review): what the lights do now, said truly on the Music tab
+// (it said "follow the schedule" while the schedule was paused or a
+// pattern was chosen by hand)
+const musicNow = t => !t ? 'The lights follow the schedule now'
+  : t.reason === 'paused' ? 'The schedule is paused: this app leaves the lights as they are'
+  : t.reason === 'manual' ? `The lights are set by hand now${t.until ? `; the schedule takes over at ${esc(t.until)}` : ''}`
+  : t.reason === 'flash' ? 'A security flash is on now'
+  : 'The lights follow the schedule now';
 VIEWS.music = async () => {
   const m = $('#main');
   m.innerHTML = `<div class="view"><p class="muted">Loading…</p></div>`;
@@ -3498,7 +3568,7 @@ VIEWS.music = async () => {
     const state = mu.active
       ? `<div class="callout" style="border-color:var(--lamp)"><b>${mu.scheduled ? `Show night \u201c${esc(mu.source)}\u201d is on` : 'A music show is on'}</b>${mu.until ? ` until ${esc(mu.until)}` : ', until you stop it'}.
          This app isn\u2019t sending anything to the lights, so the controller\u2019s music mode can run them. ${mu.scheduled ? 'Stopping ends it for tonight only.' : ''}</div>`
-      : `<p class="note">The lights follow the schedule now${mu.next ? `. Next show night: <b>${esc(mu.next.name)}</b>, ${esc(mu.next.day)} ${esc(mu.next.start)} \u2013 ${esc(mu.next.end)}` : ''}.</p>`;
+      : `<p class="note">${musicNow(st.target)}${mu.next ? `. Next show night: <b>${esc(mu.next.name)}</b>, ${esc(mu.next.day)} ${esc(mu.next.start)} \u2013 ${esc(mu.next.end)}` : ''}.</p>`;
     m.innerHTML = `<div class="view">
       <div class="panel-head"><h2>Music</h2><span class="muted small">Two different ways to light the house to music.</span></div>
       <h3 class="secthead">Music show: the controller's own music mode</h3>
@@ -3754,9 +3824,9 @@ async function localPanel(box, fresh = false) {
     setTimeout(async () => { try {
       const st = await api('local' + ((fresh || q) ? '?' + [fresh ? 'fresh=1' : '', q].filter(Boolean).join('&') : ''));
       $('#lcbody', box).innerHTML = `<p class="small">Ports: ${st.ports.map(p => `${p.port}: ${p.start}–${p.end}`).join(' · ')}</p>
-        <h3 style="margin:8px 0 4px">On ${many ? esc((devs.find(d => d.id === S.lcDev) || {}).name || 'the controller') : 'the controller'} now (${st.patterns.length})</h3>
+        <div class="row" style="margin:8px 0 4px;align-items:center;justify-content:space-between"><h3 style="margin:0">On ${many ? esc((devs.find(d => d.id === S.lcDev) || {}).name || 'the controller') : 'the controller'} now (${st.patterns.length})</h3>${st.patterns.length ? `<button class="small ghost" data-lcedit aria-pressed="${!!S.lcEdit}">${S.lcEdit ? 'Done' : 'Edit list'}</button>` : ''}</div>
         ${st.unreadable ? `<p class="note small">The controller also sent ${st.unreadable} slot${st.unreadable === 1 ? '' : 's'} that ${st.unreadable === 1 ? 'isn\u2019t a pattern' : 'aren\u2019t patterns'} (numbered 0 or past 60, usually without a name). They\u2019re left out here and never changed by this app.</p>` : ''}
-        <div class="list">${st.patterns.map(p => `<div class="item"><div class="grow"><b>${esc(p.name)}</b> <span class="small muted">#${p.id}</span>
+        <div class="list${S.lcEdit ? '' : ' lclocked'}" id="lclist">${st.patterns.map(p => `<div class="item"><div class="grow"><b>${esc(p.name)}</b> <span class="small muted">#${p.id}</span>
           <div>${swatches(p.colors.map(c => c[1]), 10)}</div></div>
           ${p.extra === null || p.extra === undefined ? '' : `<label class="row small" style="gap:4px">Effect<select data-lceff="${p.id}" style="width:auto" aria-label="Effect for ${esc(p.name)}">${[['', 'None'], ['lightning', 'Lightning'], ['snowflake', 'Snowflake'], ...(p.extra && !['lightning', 'snowflake'].includes(p.extra) ? [[p.extra, 'Another effect (set in the Trimlight app)']] : [])].map(([v, l]) => `<option value="${v}" ${p.extra === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`}
           <button class="small ghost danger" data-lcdel="${p.id}" data-name="${esc(p.name)}">Delete</button></div>`).join('') || '<p class="muted small">No saved patterns.</p>'}</div>
@@ -3856,6 +3926,13 @@ async function localPanel(box, fresh = false) {
       const a = document.createElement('a'); a.href = url; a.download = r.file; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
       const bk = $('#bkbox'); if (bk && S.lightDevObj) backupPanel(bk, S.lightDevObj);
     }).catch(() => {});
+    if (ds.lcedit !== undefined) {
+      // 4.34.8: Delete shows only after Edit list, so a stray tap can't start one
+      S.lcEdit = !S.lcEdit;
+      $('#lclist', box)?.classList.toggle('lclocked', !S.lcEdit);
+      b.textContent = S.lcEdit ? 'Done' : 'Edit list'; b.setAttribute('aria-pressed', S.lcEdit);
+      return;
+    }
     if (ds.lcdel !== undefined) {
       const who = many ? ((devs.find(d => d.id === dev) || {}).name || 'the controller') : 'the controller';
       if (!await confirmBox(`Delete “${ds.name}” from ${who}?`, `It is removed from the controller's own library (the Trimlight app's list) over your home network. Timers in the Trimlight app that use it stop showing it. A backup of the controller is taken first, so it can be put back from Pattern backups.`, 'Delete', true)) return;
@@ -5862,6 +5939,21 @@ async function roofClick(e, b, md, side) {
    into color runs (painter.js). The controller holds 30 runs, so the slot
    count is shown live and Apply is refused past 30. */
 const PT = window.Painter;
+/* 4.35 (GitHub issue #2, batterbob): "Are landmarks and the house photo
+   passed to AI?" With AI on and zones or landmarks on the House map, the
+   AI can design for them (and see the front photo, if ticked). */
+function aiHouseRow(D) {
+  if (!S.aiOn) return '';
+  const md = mapData(), dev = S.designDev;
+  const z = md.zones.filter(x => forDev(x, dev)).length, l = md.landmarks.filter(x => forDev(x, dev)).length;
+  if (!z && !l) return `<p class="small muted">Add zones or landmarks on the House tab, and the AI can design for them (a color for the eaves, the front door\u2026).</p>`;
+  if (S.photos === undefined) { S.photos = null; api('photos').then(p => { S.photos = new Set(p); if (S.view === 'create') VIEWS.createRender(); }).catch(() => { S.photos = new Set(); }); }
+  const pic = S.photos && S.photos.size > 0;
+  return `<div class="row small" style="align-items:center">
+      <label class="check"><input type="checkbox" id="thouse" ${D.forHouse ? 'checked' : ''}> Design it for my house (${z ? plural(z, 'zone') : ''}${z && l ? ', ' : ''}${l ? plural(l, 'landmark') : ''})</label>
+      ${pic ? `<label class="check"><input type="checkbox" id="thousepic" ${D.housePic ? 'checked' : ''}> and its photo</label>` : ''}
+      <span class="muted">With Use AI: their names and bulb numbers${pic ? ' (and the front photo, if ticked)' : ''} go to Anthropic with the description. The design opens in Paint bulbs.</span></div>`;
+}
 function painterOpen(D) {
   const unit = PT.expand(D.segs);
   D.paint = { scope: 'repeat', canvas: unit.length ? unit : ['#FFFFFF'], hist: [], color: D.segs[D.sel]?.c || '#FF0000',

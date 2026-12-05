@@ -645,7 +645,10 @@ class Commands:
         def again(n):
             if self.gen.get(dev) != g:
                 return                              # something newer was sent: leave it
-            if self._do(dev, lambda link: send(link) or True) is True and n == 0:
+            # checked again on the connection (4.34.7, review): an Off sent
+            # between the check above and this send went first, and the
+            # pattern followed it
+            if self._do(dev, lambda link: self.gen.get(dev) == g and (send(link) or True)) is True and n == 0:
                 log.info("Over the home network (%s): sent %s again as the controller finished starting "
                          "(it can bring back its last pattern then).", self.host(dev), what)
 

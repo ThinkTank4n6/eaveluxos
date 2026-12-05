@@ -234,7 +234,7 @@ screen (they step aside while you type, so they never cover the keyboard).
 | **Alerts** | Automations (When · If · Then) and templates, who's home, weather rules and weather looks, severe weather alerts, the security flash, webhooks, Home Assistant, Siri, Alexa and Google. |
 | **Music** | Music shows (the controller's music mode), music from this computer, music zones and mood follow. |
 | **House** | The house map: photos, rooflines, camera calibration, landmarks, zones, the bulb finder, bulb numbering, house view and scenes. |
-| **Setup** | **Lights & controller** (ports, the backup timer, start the controllers together), **Color correction**, **Local mode** (including **Lightning and Snowflake**), **Pattern backups**, **Controller health**, **Location & time**, **Accounts & access** and **App** (set up a phone, lights usage and energy, updates, start automatically). |
+| **Setup** | **Lights & controller** (ports, the backup timer, start the controllers together), **Color correction**, **Local mode** (including **Lightning and Snowflake**), **Pattern backups**, **Controller health**, **Location & time**, **Accounts & access** and **App** (set up a phone, lights usage and energy, updates, start automatically). They're in two groups, *The lights* and *This app*; on a phone, pick one from the **Section** list (4.34.8). |
 
 Getting around:
 
@@ -916,12 +916,14 @@ The buttons at the top switch between three lists.
 - **Turn on** shows the pattern now.
 - **Edit** opens it in Create, or for built-in effects lets you change speed,
   brightness and length.
-- **Delete** removes it. A pattern that a rule uses can't be deleted until
-  you change that rule.
+- **More** (4.34.8) holds **Folder**, **Share** and **Delete**:
+  - **Delete** removes it. A pattern that a rule uses can't be deleted until
+    you change that rule.
 - **The star** pins it to Home as a big one-tap button (up to 6). Tap it again
   to unpin.
-- **Folder** (4.9.1) puts it in a folder, such as *Christmas* or *Fourth of
-  July*: type a new name or pick one you've used. Leave it empty for none.
+- **More › Folder** (4.9.1) puts it in a folder, such as *Christmas* or
+  *Fourth of July*: type a new name or pick one you've used. Leave it empty
+  for none.
 
 **Order** lists them **A to Z** (the usual), **Newest first** or **Oldest
 first**. Once a pattern has a folder, buttons above the list show **All**,
@@ -989,7 +991,8 @@ network:
 1. Open **Setup › Local mode** (Administrators). The controller's address
    must be set there (section 17).
 2. Under **On the controller now**, find the pattern. Each one has an
-   **Effect** choice next to **Delete**.
+   **Effect** choice. (**Delete** shows only after **Edit list**, at the top
+   of the list, 4.34.8; **Done** hides it again.)
 3. Choose **Lightning**, **Snowflake** or **None**. The app backs the
    controller up, sends the change, and reads the controller back to check
    it. A message says when it's done.
@@ -1090,6 +1093,22 @@ the same words.
   another, built in, has no limit). If Use AI says the model wasn't found
   (Anthropic retires older models), enter a newer model name under the key
   in **Setup › App › AI pattern ideas**; leave it empty for the default.
+- **Design it for my house (4.35):** with **Use AI** ticked and zones or
+  landmarks on the House tab, tick **Design it for my house** and describe
+  the look in terms of your house: "Eagles green on the garage, white
+  everywhere else, the front door in silver". Claude is told your zones and
+  landmarks for the controller you're designing for (their names and bulb
+  numbers) along with the description, and answers with a color for each
+  zone, accents at landmarks (a few bulbs centered on each), and a color for
+  the rest. EaveLuxOS paints that onto every bulb and opens it in **Paint
+  bulbs** (Whole house), so you can change any bulb before **Use this
+  pattern** and **Save**. Tick **and its photo** too (shown once a house
+  photo is saved) and the front of the house goes with it, shrunk to 1024
+  pixels, and Claude is told where each landmark pin sits on it. Names the
+  answer uses that aren't on your House map are left out, and the note
+  under the description says which. The result is a still look (like a
+  scene). Like any AI idea it counts toward 6 a minute and 100 a day. Nothing
+  about the house is sent unless this box is ticked.
 
 ### Colors from a photo (4.33)
 
@@ -1769,7 +1788,8 @@ next scheduled change.
 
 **Coming up** on the right shows what will run, two ways:
 - **Month** (what it opens to): a calendar. Each rule has its own color, so
-  seasons, game nights and gaps stand out. Use **‹ ›** to change month (up to
+  seasons, game nights and gaps stand out. A rule's days in a week are one
+  bar, named where the run starts (4.34.8). Use **‹ ›** to change month (up to
   two years ahead) and tap a day for its exact times.
 - **List:** the next three weeks, with on and off times. Daylight saving
   changes are marked.
@@ -2233,7 +2253,9 @@ Good to know:
 
 ### Who wins tonight (4.15)
 
-**Schedule › Who wins tonight** lays out a night (noon to noon; pick any
+Folded, its row says tonight at a glance (4.34.8): the games of the teams
+you follow with their start (*Flyers 7:30 PM*), then the evening's lights
+and times. Open, **Schedule › Who wins tonight** lays out a night (noon to noon; pick any
 date) for each controller: each stretch of time, the pattern it shows, the
 rule, holiday or game day it comes from with its priority, what it beats and
 why (lower priority, or the same priority but listed later), and which
@@ -2876,7 +2898,10 @@ same router, or devices the router can reach directly).
    what's sent, and a good level keeps most of them moving without all of
    them hitting the top.
 4. Tap **Start the show**. The bars move with the music and so do the lights.
-   Music pattern and Sensitivity can be changed while it runs.
+   Music pattern and Sensitivity can be changed while it runs. If **Start the
+   show** is grayed out, the line under it says why (no address yet, a show
+   already on, or a page that can't hear sound). One page runs the show at a
+   time: another page that presses Start is told so.
 5. Tap **Stop**. The app sends the scheduled pattern again, which ends
    music mode on the controller.
 
@@ -3614,7 +3639,9 @@ automatically, AI pattern ideas, version history and Setup and about.
   **Invite someone** (4.29): instead of making up a password for someone,
   send them a link. Choose who it's for (optional, shown to them), what they
   can do (**Viewer** or **Editor**) and how long the link works (1, 2 or 7
-  days), then **Make invite link**. Send the link by text or email, or let
+  days), then **Make invite link**. (Until your own Administrator account
+  exists, it's grayed out and says so: the first account is never a
+  Viewer's.) Send the link by text or email, or let
   them scan the QR code. They open it, choose their own user name and
   password, and they're signed in; you never know their password.
   - A link works **once**. It stops working when it runs out, when you
@@ -3772,7 +3799,7 @@ takes over as usual.
 
 ### A share code or QR code (one pattern, or a few)
 
-1. On **Patterns › My patterns**, tap **Share** on a pattern, or **Share
+1. On **Patterns › My patterns**, tap **More › Share** on a pattern, or **Share
    patterns** to pick up to 8 (as a playlist, each showing a few minutes).
 2. A code starting with `ELX1:` appears, with a **QR code**. Tap **Copy the
    code** (or **Send…** on a phone) and paste it into a text, email or post,
@@ -3845,7 +3872,7 @@ is the public GitHub repository `ThinkTank4n6/eaveluxos-patterns`. You share
 a pattern by opening an *issue* there, which EaveLuxOS fills in for you. You
 need a free GitHub account.
 
-1. In **Patterns › My patterns**, press **Share** on the pattern, then
+1. In **Patterns › My patterns**, press **More › Share** on the pattern, then
    **Share to the community library…** at the bottom.
 2. Check the **Name**, and add your name or handle (shown with it), a short
    **Description** and a few **Tags** (fall, autumn, orange…). Press **Next**.

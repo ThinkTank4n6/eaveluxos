@@ -32,6 +32,14 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.35.0', items: [['Describe it with AI can design for your house: its zones, landmarks and, if you like, its photo', 4]] },
+    { v: '4.34.8', items: [['Pattern cards: Folder, Share and Delete are under More', 2],
+      ['Coming up \u203a Month: one bar per rule, named once a week', 23],
+      ['Who wins tonight shows tonight\u2019s game and lights on its row', 23],
+      ['Setup\u2019s sections in two groups (a list on a phone)', null],
+      ['Local mode: Delete shows after Edit list', 40]] },
+    { v: '4.34.7', items: [['Music from this computer and Mood follow say why Start is grayed out', 36],
+      ['The Music tab says when the schedule is paused or a pattern is set by hand', null]] },
     { v: '4.34.6', items: [['Game-time lights come on for every game, whatever its start time', 20]] },
     { v: '4.34.5', items: [['At sunset the lights show your scheduled pattern, not the one from the morning', null]] },
     { v: '4.34.4', items: [['A controller answer that comes back cut short is kept, so it can be looked at', null]] },

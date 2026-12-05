@@ -194,8 +194,10 @@ class Browser(unittest.TestCase):
     def test_3_4_phone_sections_in_view_and_the_tab_bar_while_typing(self):
         pg = self.page(phone=True)
         self.open(pg, "app")
-        bb = pg.locator("#subnav [aria-current=page]").bounding_box()
+        # 4.34.8: on a phone, one Section list (it fits; the row scrolled out of sight)
+        bb = pg.locator("#subpick").bounding_box()
         self.assertLessEqual(bb["x"] + bb["width"], 390)
+        self.assertEqual(pg.eval_on_selector("#subpick", "e => e.value"), "app")
         self.open(pg, "create")
         self.assertTrue(pg.locator("#ribbon").is_visible())
         pg.click("#dname")

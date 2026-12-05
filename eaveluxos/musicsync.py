@@ -184,25 +184,50 @@ class ZoneStreamer:
                 if self.state["tab"] != tab:
                     raise L.LinkError("A music show from this computer is already running on another page. Stop it there first.")
                 return
+            # 4.34.7 (review): the show is claimed before the connection opens
+            # (about a second). Two pages pressing Start together both got past
+            # the check above, and two connections streamed every frame twice.
+            stop_evt = self.stop_evt = threading.Event()
+            fps = min(4, int(max_fps))
+            # ceiling: the most it may rise to again; a pace that lagged is never tried again this show
+            mine = self.state = {"host": host, "tab": tab, "sid": sid, "fps": fps, "max_fps": int(max_fps),
+                                 "ceiling": int(max_fps), "since": time.time()}
+            self.thread = None
+            self.frame, self.fed, self.sent, self.last_error = None, time.monotonic(), 0, None
+
+        def unclaim():
+            with self.lock:
+                if self.state is mine:
+                    self.state = None
         link = self.link_factory(host)
-        link.open()
         try:
+            link.open()
             if clock is not None:
                 link.read_all(clock())
             link.ping()
             if power_on:
                 link.power(True)
                 link.ping()              # taken in before the first frame (it handles requests in order)
-        except L.LinkError:
+        except BaseException:
             link.close()
+            unclaim()
             raise
         with self.lock:
-            self.stop_evt = threading.Event()
-            fps = min(4, int(max_fps))
-            # ceiling: the most it may rise to again; a pace that lagged is never tried again this show
-            self.state = {"host": host, "tab": tab, "sid": sid, "fps": fps, "max_fps": int(max_fps), "ceiling": int(max_fps),
-                          "since": time.time()}
-            self.frame, self.fed, self.sent, self.last_error = None, time.monotonic(), 0, None
+            stopped = stop_evt.is_set() or self.state is not mine
+            if stopped:
+                # Stop was pressed while it connected
+                why = mine.get("why", "stopped")
+                if self.state is mine:
+                    self.state = None
+        if stopped:
+            link.close()
+            try:
+                self.on_end(why, sid)
+            except Exception:
+                pass
+            return
+        with self.lock:
+            self.fed = time.monotonic()
             self.thread = threading.Thread(target=self._run, args=(link, self.stop_evt, wanted), daemon=True,
                                            name="music-zones")
             self.thread.start()

@@ -52,6 +52,10 @@ const INV_ROLE = { viewer: 'Viewer (look only)', editor: 'Editor (control the li
 async function invitePanel(box, made) {
   const list = await api('invites').catch(e => { box.innerHTML = `<p class="callout warn small">${esc(e.message)}</p>`; return null; });
   if (!list) return;
+  // 4.34.8: an invite needs an Administrator account to exist; said up front
+  // (asked fresh: the first account may have been added since the page loaded)
+  const ses = await api('session').catch(() => null);
+  const noAdmin = !!ses && ses.password_set === false;
   const where = { home: 'At home, on your Wi-Fi', anywhere: 'Anywhere, with Tailscale', here: 'The address you use now' };
   // Review #2 (4.29): no home-network address found: the address this page is on
   if (made && !made.links.length) made.links = [{ where: 'here', url: `${location.origin}${location.pathname}#invite=${made.token}` }];
@@ -68,7 +72,8 @@ async function invitePanel(box, made) {
     <label class="field">Who it’s for (optional, shown to them)<input type="text" id="invnote" maxlength="60" placeholder="e.g. Mom"></label>
     <label class="field">What they can do<select id="invrole"><option value="viewer">${INV_ROLE.viewer}</option><option value="editor">${INV_ROLE.editor}</option></select></label>
     <label class="field">The link works for<select id="invdays"><option value="1">1 day</option><option value="2" selected>2 days</option><option value="7">7 days</option></select></label>
-    <div><button data-invmake>Make invite link</button></div>
+    ${noAdmin ? '<p class="callout warn small">Make your own Administrator account first (under <b>Accounts</b> on this page): an invite needs someone in charge, so the first account is never a Viewer\u2019s.</p>' : ''}
+    <div><button data-invmake ${noAdmin ? 'disabled' : ''}>Make invite link</button></div>
     ${list.length ? `<h3 style="margin:.4em 0 0">Waiting</h3><div class="list">${list.map(i => `<div class="item"><div class="grow"><div class="name">${esc(i.note || 'Invite')} · ${esc(INV_ROLE[i.role] || i.role)}</div>
       <div class="sub">made ${esc(secWhen(i.created))}${i.by ? ' by ' + esc(i.by) : ''} · works until ${esc(secWhen(i.expires))}</div></div>
       <button class="small ghost danger" data-invcancel="${esc(i.id)}">Cancel</button></div>`).join('')}</div>` : ''}`;
@@ -196,7 +201,7 @@ async function tailscalePanel(el, fresh) {
     ${!s3 && t.direct ? `<p class="note">Without step 3, <code>${esc(t.direct)}</code> may work from the phone too${t.https ? ', but the browser warns about the certificate there' : ''}, and Windows Firewall may block it. Step 3 avoids both.</p>` : ''}`;
   el.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.tscopy !== undefined) { try { navigator.clipboard.writeText(t.command); toast('Copied'); } catch { toast('Select the command and copy it.', true); } }
+    if (b.dataset.tscopy !== undefined) copyText(t.command, 'Copied', 'Select the command and copy it.');
     if (b.dataset.tscheck !== undefined) busy(b, () => tailscalePanel(el, true)).catch(() => {});
   };
 }

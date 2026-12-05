@@ -68,6 +68,8 @@ VIEWS.studio = async () => {
     if (d.tabjump) return go(d.tabjump);
     if (d.stopen !== undefined) return openShareDialog();
     if (d.stwords !== undefined) {
+      // 4.34.7 (review): nothing typed is said here, not sent for a 400
+      if (!$('#stwords').value.trim()) { toast('Describe the show first, for example \u201cslow warm whites, then red and green\u201d.', true); $('#stwords').focus(); return; }
       return busy(b, () => api('studio/describe', { body: { text: $('#stwords').value } })).then(r => {
         ST.show = { name: r.name, fade: r.fade, keyframes: r.keyframes }; stSave(); VIEWS.studio().then(() => { const w = $('#stwhy'); if (w) w.textContent = r.why; });
       }).catch(() => {});

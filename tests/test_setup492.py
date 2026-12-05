@@ -57,19 +57,19 @@ class Browser(TwoBase):
             pg = br.new_page(viewport=size)
             pg.on("pageerror", lambda e: errors.append(str(e)))
             pg.goto(base + "#lights")
-            pg.wait_for_selector("#subnav [data-sec=color]")
-            self.assertEqual(pg.locator("#subnav [data-sec]").all_inner_texts()[:4],
+            pg.wait_for_selector("#subnav [data-sec=color]", state="attached")
+            self.assertEqual(pg.locator("#subnav [data-sec]").all_text_contents()[:4],
                              ["Lights & controller", "Color correction", "Local mode", "Pattern backups"])
             for f in ("color", "local", "backups"):
                 self.assertEqual(pg.locator(f'[data-fold="{f}"]').count(), 0, f"{f} isn't folded under Lights any more")
-            pg.click("#subnav [data-sec=color]")
+            (pg.select_option("#subpick", "color") if pg.is_visible("#subpick") else pg.click("#subnav [data-sec=color]"))  # 4.34.8: a list on a phone
             pg.wait_for_selector("#gbox h2")
             self.assertEqual(pg.evaluate("location.hash"), "#color")
             self.assertIn("Color correction", pg.inner_text("#gbox h2"))
-            pg.click("#subnav [data-sec=local]")
+            (pg.select_option("#subpick", "local") if pg.is_visible("#subpick") else pg.click("#subnav [data-sec=local]"))  # 4.34.8: a list on a phone
             pg.wait_for_selector("#lcbox [data-lcsavedev]")
             self.assertEqual(pg.locator("#lcbox [data-lcsavedev]").count(), 2)
-            pg.click("#subnav [data-sec=backups]")
+            (pg.select_option("#subpick", "backups") if pg.is_visible("#subpick") else pg.click("#subnav [data-sec=backups]"))  # 4.34.8: a list on a phone
             pg.wait_for_selector("#bkdev")
             pg.wait_for_selector("#bkbox h2")
             pg.select_option("#bkdev", FRONT)

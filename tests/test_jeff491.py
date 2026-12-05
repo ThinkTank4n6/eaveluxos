@@ -119,6 +119,7 @@ class Browser(TwoBase):
         until(lambda: names() == ["American Flag", "Zebra"], "no folder")
         pg.locator("[data-pfolder]").first.click()
         until(lambda: len(names()) == 3, "all")
+        pg.locator(".card", has_text="Zebra").locator("details.more summary").click()       # 4.34.8: under More
         pg.locator(".card", has_text="Zebra").locator("[data-pfold]").click()
         pg.fill("input[name=folder]", "Fourth of July")
         pg.locator("#dlg button[type=submit], #dlg .primary").last.click()

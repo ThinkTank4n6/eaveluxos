@@ -1163,6 +1163,11 @@ class App:
             for t in self.gameday.summary(self.game_teams(), today):
                 if t["next"] and (out["game"] is None or t["next"][0] < out["game"]["date"]):
                     out["game"] = {"name": t["name"], "date": t["next"][0]}
+        # 4.34.8: tonight's games (team and start), for Who wins tonight's summary line
+        try:
+            out["tonight"] = [{"team": g["team"], "start": g["start"]} for g in self._upcoming_games().get(today, [])]
+        except Exception:
+            out["tonight"] = []
         return out
 
     def holidays_refresh(self, code) -> dict:
@@ -2151,11 +2156,62 @@ class App:
         if why != "app" and self._our_show(sid):       # only this show: never a newer one
             c.stop_music()
 
-    def ai_pattern(self, prompt) -> dict:
+    def house_for_ai(self, total, device=None, photo=False) -> tuple:
+        """4.35 (issue #2): what the AI is told about the house: the zones
+        and landmarks of this controller (names and bulb numbers), and the
+        front photo when asked for (shrunk to 1024 pixels)."""
+        from . import textpattern
+        m = self.store.settings.get("map") or {}
+        dev = device if isinstance(device, str) and device else None
+
+        def mine(x):
+            return not x.get("device") or not dev or x.get("device") == dev
+        zones = [{"name": str(z["name"]).strip(), "start": z["start"], "end": z["end"]}
+                 for z in (m.get("zones") or []) if isinstance(z, dict) and mine(z)][:textpattern.MAX_ZONES_SENT]
+        lms = [{"name": str(l["name"]).strip(), "bulb": l["bulb"], "side": l.get("side"), "x": l.get("x"), "y": l.get("y")}
+               for l in (m.get("landmarks") or []) if isinstance(l, dict) and mine(l)][:textpattern.MAX_LANDMARKS_SENT]
+        house = {"total": total, "zones": zones, "landmarks": lms}
+        pic = None
+        if photo:
+            sides = [x for x in (m.get("sides") or []) if isinstance(x, dict) and not x.get("of") and mine(x)]
+            side = next((x for x in sides if x.get("kind") == "front"), None) or next(
+                (x for x in sides if x.get("id") == "front"), None) or (sides[0] if sides else {"id": "front"})
+            sid = side.get("use") or side.get("id")
+            try:
+                f = self.photo_path(str(sid))
+                if f.is_file():
+                    pic = shrink_photo(f.read_bytes(), 1024)
+                    house["photo_side"] = sid
+            except (ApiError, PhotoUnreadable, OSError):
+                pic = None
+            if pic is None:
+                raise ApiError("There's no house photo to send: add one on the House tab, or untick \u201cand its photo\u201d.")
+        return house, pic
+
+    def ai_house_pattern(self, prompt, total, device=None, photo=False) -> dict:
+        """4.35 (issue #2): an AI design for the house's zones and landmarks,
+        counted against the same limits as any AI idea."""
+        from . import textpattern
+        if not (isinstance(total, int) and not isinstance(total, bool) and 1 <= total <= textpattern.MAX_HOUSE_BULBS):
+            raise ApiError("How many bulbs the lights have isn't known yet (Setup \u203a Lights & controller).")
+        house, pic = self.house_for_ai(total, device, photo)
+        if not (house["zones"] or house["landmarks"]):
+            raise ApiError("Add zones or landmarks on the House tab first, so the AI knows where things are.")
+        self._ai_count()
+        model = (self.store.settings.get("ai") or {}).get("model") or textpattern.AI_MODEL
+        return textpattern.ai_house(prompt, self.store.secrets.get("ai_key"), house, pic, fetch=self.ai_fetch, model=model)
+
+    def ai_pattern(self, prompt: str) -> dict:
         """An AI pattern idea (3.18), limited to AI_PER_MINUTE a minute and
         AI_PER_DAY a day: every call costs money on the owner's key, and
         editors can ask (3.18.2)."""
         from . import textpattern
+        self._ai_count()
+        model = (self.store.settings.get("ai") or {}).get("model") or textpattern.AI_MODEL
+        return textpattern.ai_generate(prompt, self.store.secrets.get("ai_key"), fetch=self.ai_fetch, model=model)
+
+    def _ai_count(self):
+        """One AI call against AI_PER_MINUTE and AI_PER_DAY (raises when over)."""
         now = time.time()
         with self.lock:
             calls = [t for t in self.ai_calls if now - t < 86400]
@@ -2165,8 +2221,6 @@ class App:
                 raise ApiError(f"The daily limit of {AI_PER_DAY} AI ideas is reached. Try again tomorrow, or use Try another (free).", 429)
             calls.append(now)
             self.ai_calls = calls
-        model = (self.store.settings.get("ai") or {}).get("model") or textpattern.AI_MODEL
-        return textpattern.ai_generate(prompt, self.store.secrets.get("ai_key"), fetch=self.ai_fetch, model=model)
 
     # --- 4.11: automations (automations.py) -------------------------------------
 
@@ -4271,6 +4325,8 @@ def make_server(app: App, host: str, port: int):
                 except (TypeError, ValueError):
                     v = 0
                 try:
+                    if b.get("ai") and b.get("house"):      # 4.35 (issue #2): zones, landmarks, photo
+                        return app.ai_house_pattern(b.get("prompt"), b.get("total"), b.get("device"), bool(b.get("photo")))
                     if b.get("ai"):
                         return app.ai_pattern(b.get("prompt"))
                     return textpattern.generate(b.get("prompt"), max(0, min(50, v)))

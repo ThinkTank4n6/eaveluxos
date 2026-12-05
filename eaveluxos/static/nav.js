@@ -16,6 +16,8 @@
   // sections (they were folded panels under Lights & controller).
   const SETUP_SECS = [['lights', 'Lights & controller'], ['color', 'Color correction'], ['local', 'Local mode'],
     ['backups', 'Pattern backups'], ['health', 'Controller health'], ['time', 'Location & time'], ['access', 'Accounts & access'], ['app', 'App']];
+  // 4.34.8: shown in two groups (every section is in one)
+  const SETUP_GROUPS = { lights: ['lights', 'color', 'local', 'backups', 'health'], app: ['time', 'access', 'app'] };
   const ADMIN_SECS = ['local', 'backups'];                     // Administrators only, as the panels were
   const VIEW_ALIAS = { settings: 'access', setup: null };      // setup: the last Setup section used
 
@@ -29,7 +31,7 @@
     return { view, tab, replace, setup: SETUP_SECS.some(([k]) => k === view) };
   }
 
-  const api = { TABS, TAB_OF, SETUP_SECS, ADMIN_SECS, VIEW_ALIAS, resolve };
+  const api = { TABS, TAB_OF, SETUP_SECS, SETUP_GROUPS, ADMIN_SECS, VIEW_ALIAS, resolve };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Nav = api;
 })(typeof window !== 'undefined' ? window : globalThis);

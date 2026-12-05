@@ -517,3 +517,35 @@ pre.code{padding:10px;white-space:pre-wrap;margin:0}
 .tsstep { display: grid; grid-template-columns: 1.6em 1fr; gap: 4px; align-items: start; }
 .tsstep > b:first-child { color: var(--accent, inherit); }
 .tsstep code { overflow-wrap: anywhere; }
+
+/* 4.34.8: a "More" menu for the less-used actions on a card */
+details.more{position:relative;display:inline-block}
+details.more>summary{list-style:none;cursor:pointer;color:var(--ink);background:transparent;border:1px solid var(--line);
+  border-radius:999px;min-height:34px;padding:5px 12px;font-size:.88rem;display:inline-flex;align-items:center;gap:4px;user-select:none}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary::after{content:"\25BE";font-size:.8em;color:var(--muted)}
+details.more>summary:hover{border-color:var(--muted)}
+details.more[open]>summary{border-color:var(--lamp)}
+details.more .menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;display:grid;gap:4px;min-width:170px;padding:6px;
+  background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+details.more .menu button{justify-content:flex-start;text-align:left;width:100%}
+
+/* 4.34.8: a rule's name is written once per run and runs on across the
+   days after it (its bar continues under it), instead of "Chri…" each day */
+.calday{overflow:visible;min-width:0;position:relative}  /* each day above the ones after it (z-index set per day) */
+.calday .bar{overflow:visible;position:relative}
+.calday .bar>span{position:relative;z-index:2;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  background:inherit;border-radius:4px;margin-left:-4px;padding-left:4px}  /* its color carries over the gaps between days */
+.calday .bar.cont{border-top-left-radius:0;border-bottom-left-radius:0}
+.calday .bar.runs{border-top-right-radius:0;border-bottom-right-radius:0}
+
+/* 4.34.8: Setup's sections in two labeled groups that wrap; a list on a phone */
+.subnav{flex-wrap:wrap;overflow-x:visible;row-gap:8px;column-gap:20px;align-items:center}
+.subnav .subgrp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.subnav .sublabel{font-size:.72rem;font-weight:650;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-right:2px}
+.subnav .subpick{display:none;align-items:center;gap:10px;width:100%;font-weight:650}
+.subnav .subpick select{flex:1;min-height:42px}
+@media (max-width:640px){ .subnav .subgrp{display:none} .subnav .subpick{display:flex} }
+
+/* 4.34.8: Local mode's Delete buttons only after Edit list */
+.lclocked [data-lcdel]{display:none}

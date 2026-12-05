@@ -1,5 +1,82 @@
 # Changelog
 
+## 4.35.0: AI that knows your house
+
+GitHub issue #2 (batterbob): "Are landmarks and the house photo passed to AI
+so they can design patterns with these in mind? It would be nice if this
+were an option." They weren't: Use AI sent only the words typed. Now it's
+an option.
+
+- **Create › Describe it › Design it for my house** (with Use AI, once the
+  House tab has zones or landmarks). Claude gets the zones and landmarks of
+  the controller being designed for (names and bulb numbers) and answers
+  with a color per zone, accents at landmarks and a background; EaveLuxOS
+  paints that onto every bulb and opens it in Paint bulbs (Whole house) to
+  adjust before saving. Names not on the House map are left out, and said.
+- **and its photo:** the front of the house goes too (shrunk to 1024 pixels
+  on this computer), and Claude is told where each landmark pin sits on it.
+  Offered once a house photo is saved; refused, with nothing sent or
+  counted, when there isn't one.
+- Nothing about the house is sent unless the box is ticked. A house design
+  counts toward the same AI limits (6 a minute, 100 a day), and the reply is
+  data: checked color by color, bounded (accents up to 15 bulbs, at most 60
+  zones and landmarks), and the system prompt says to ignore instructions in
+  the description, the names or the photo.
+
+## 4.34.8: easier to read, harder to slip
+
+Chris, Dec 4: build in the usability ideas from the 4.34.7 review.
+
+- **Pattern cards** have Turn on, Edit and **More**; Folder, Share and
+  Delete are in More's menu (it closes with a click elsewhere, Escape or a
+  choice). Five buttons a card were a crowd, with Delete one slip from Edit.
+- **Schedule › Coming up › Month:** a rule's days in a week are one bar,
+  named once where the run starts (or the week does), instead of "Chri…" in
+  every day.
+- **Who wins tonight** says tonight on its row, like the others: the games
+  of the teams you follow and their start ("Flyers 7:30 PM"), then the
+  evening's lights and times.
+- **Setup's sections** are in two groups that wrap, *The lights* and *This
+  app*; on a phone, one **Section** list (the row scrolled sideways, out of
+  sight).
+- **Make invite link** says up front, and is grayed out, until an
+  Administrator account exists (it said so only after the tap).
+- **Local mode:** the controller's patterns show without Delete until
+  **Edit list** (then **Done**), so a stray tap can't start a delete.
+
+## 4.34.7: a whole-app review
+
+Chris, Dec 3: review every module, screen, checkbox and button as a senior
+engineer, and look at the app as a user. Every screen was opened in a real
+browser and every button, checkbox, list and fold on it used (321 controls
+on 20 screens, and each Patterns tab): no script errors. Found and fixed:
+
+- **Two pages pressing Start together streamed twice.** In Music from this
+  computer, both pages got past "a show is already running" while their
+  connections opened (about a second), so two connections sent every frame
+  for the whole show, and the first page was never told. The show is now
+  claimed before connecting: the second page is told another page has it,
+  and a Stop pressed while it connects is kept. Repro:
+  `tests/repro_min_zones_two_starts.py`.
+- **An Off could be followed by the pattern it replaced.** The 4.34.5
+  "send it again once the controller has started" checked that nothing
+  newer had been sent, then waited for the connection; an Off that got the
+  connection first was followed by the old pattern. It's checked again on
+  the connection. Repro: `tests/repro_min_settle_off_race.py`.
+- **Copy said "Copied" when it hadn't.** Two Copy buttons (an alert's
+  topic, the Tailscale command) caught a refusal the wrong way: the
+  browser's refusal arrives later, so the page said "Copied" and logged an
+  error. On a phone's page the clipboard can be missing altogether. They now
+  say to select and copy it by hand when it didn't work.
+- **The Music tab said "The lights follow the schedule now" while the
+  schedule was paused** or a pattern was set by hand. It says which, and
+  when the schedule takes over.
+- **A grayed-out Start said nothing.** Music from this computer and Mood
+  follow now say why under the button (no address yet, a show already on,
+  the three patterns not chosen, a page that can't hear sound).
+- Studio: **Lay it out** with nothing typed asks for a description instead
+  of sending it and showing the server's refusal.
+
 ## 4.34.6: game-time lights on every game night
 
 Chris, Dec 3: "I have game time lights turned on.. but the pattern is not

@@ -103,7 +103,8 @@ class Browser(ServerBase):
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.goto(f"http://localhost:{srv.server_address[1]}/#patterns")
-        pg.wait_for_selector("[data-share='fall']", timeout=20000)
+        pg.wait_for_selector("[data-share='fall']", state="attached", timeout=20000)
+        pg.locator(".card", has=pg.locator("[data-share='fall']")).locator("details.more summary").click()   # 4.34.8: under More
         pg.click("[data-share='fall']")
         pg.click("[data-community='fall']", timeout=20000)
         pg.fill("#dlg input[name=au]", "ThinkTank4n6")
