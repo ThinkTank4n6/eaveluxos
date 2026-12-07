@@ -118,6 +118,19 @@ class LinkError(Exception):
     pass
 
 
+class ShortList(LinkError):
+    """4.43: a checked answer (its MD5 fits) that can't be laid out as the
+    number of patterns its count says. 4.43.3: Len's "5 short" (54/49, 45/40,
+    39/34) was newer firmware's 32-byte built-in effects, now read (see
+    record_spans). said and room are the two counts."""
+    def __init__(self, said: int, room: int, ports=None, names=None):
+        # ports and the names that did come: they're at the start, so a
+        # controller can still be told apart from another (Find and match)
+        self.said, self.room, self.ports, self.names = said, room, ports or [], names or []
+        super().__init__(f"The controller's answer was shorter than its pattern count says ({said} patterns said, "
+                         f"room for {room})")
+
+
 # ------------------------------------------------------------------ frames
 def frame(cmd: int, payload: bytes, key: int | None = None) -> bytes:
     """A scrambled frame, as the app sends them."""
@@ -395,13 +408,67 @@ def preview_message(e: dict):
 def read_record(r: bytes) -> dict:
     """One saved pattern. kind (r[26]) is 2 for a pattern of its own colors
     and 1 for a built-in effect, whose number is r[30] and direction r[31]
-    (4.7.1; seen in the Nov 17, 2026 capture)."""
+    (4.7.1; seen in the Nov 17, 2026 capture). 4.43.3: a built-in effect's
+    32-byte record (newer firmware) has no color slots; they read as empty."""
+    r = r.ljust(RECORD, b"\0")
     slots = [[r[32 + 5 * i], "#%02X%02X%02X" % tuple(r[33 + 5 * i:36 + 5 * i]), r[36 + 5 * i]] for i in range(SLOTS)]
     out = {"id": r[0], "name": r[1:1 + NAME_LEN].split(b"\0")[0].decode("ascii", "replace"),
            "kind": r[26], "mode": r[27], "speed": r[28], "brightness": r[29], "slots": slots}
     if r[26] == 1:
         out.update(effect=r[30], reverse=bool(r[31]))
     return out
+
+
+COMPACT = 32                            # a built-in effect's record on newer firmware (4.43.3)
+
+
+def _sane(recs) -> bool:
+    """Records that look like patterns: numbered 1-60, each once, of a kind
+    seen (1 built-in effect, 2 own colors)."""
+    ids = [r[0] for r in recs]
+    return all(1 <= i <= MAX_PATTERN_ID for i in ids) and len(set(ids)) == len(ids) and \
+        all(r[26] in (1, 2) for r in recs)
+
+
+def _clock_at_end(tail: bytes) -> bool:
+    if len(tail) < 13 or tail[-8] != 0:
+        return False
+    y, mo, dy, hh, mi, ss, wd = tail[-7:]
+    return 1 <= mo <= 12 and 1 <= dy <= 31 and hh <= 23 and mi <= 59 and ss <= 59 and wd <= 7
+
+
+def record_spans(d: bytes):
+    """(records, where the rest starts, compact) for a decoded clock answer,
+    or None when it can't be laid out.
+
+    4.43.3 (Len's controller, Dec 6, offered 0F): newer firmware keeps a
+    built-in effect's pattern (kind 1) in 32 bytes, with no color slots, and
+    the others in 182. Read as 182 each, its 39 patterns looked "5 short" (7
+    of them were built-in effects: 7 x 150 bytes), however many he deleted,
+    and a controller with just one built-in effect would have been read with
+    garbled patterns after it (likely the 4.9.1 one: "54 of them, nameless or
+    with garbled names, after its 2 real ones"). Older firmware (Chris's,
+    03) uses 182 for both kinds. The fixed layout is kept whenever it reads
+    as sane patterns, as before; the compact one is used only when it reads
+    as sane patterns AND ends with the controller's clock."""
+    n = d[22]
+    fixed = None
+    if len(d) >= HEAD + RECORD * n:
+        fixed = [d[HEAD + RECORD * k:HEAD + RECORD * (k + 1)] for k in range(n)]
+        if _sane(fixed):
+            return fixed, HEAD + RECORD * n, False
+    pos, recs = HEAD, []
+    for _ in range(n):
+        if pos + 27 > len(d):
+            break
+        size = COMPACT if d[pos + 26] == 1 else RECORD
+        if pos + size > len(d):
+            break
+        recs.append(d[pos:pos + size])
+        pos += size
+    if len(recs) == n and _sane(recs) and _clock_at_end(d[pos:]) and any(r[26] == 1 for r in recs):
+        return recs, pos, True
+    return None if fixed is None else (fixed, HEAD + RECORD * n, False)    # as before 4.43.3
 
 
 def read_state(body: bytes) -> dict:
@@ -413,12 +480,15 @@ def read_state(body: bytes) -> dict:
     if len(d) < HEAD:                   # review #6 (4.3.1): a short declared length
         raise LinkError("The controller's answer was shorter than expected.")
     n = d[22]
-    if len(d) < HEAD + RECORD * n:
-        raise LinkError(f"The controller's answer was shorter than its pattern count says ({n} patterns said, "
-                        f"room for {max(0, (len(d) - HEAD) // RECORD)})")
     ports = [{"port": i + 1, "start": int.from_bytes(d[3 + 4 * i:5 + 4 * i], "big"),
               "end": int.from_bytes(d[5 + 4 * i:7 + 4 * i], "big")} for i in range(4)]
-    every = [read_record(d[HEAD + RECORD * k:HEAD + RECORD * (k + 1)]) for k in range(n)]
+    spans = record_spans(d)
+    if spans is None:
+        room = max(0, (len(d) - HEAD) // RECORD)
+        came = [read_record(d[HEAD + RECORD * k:HEAD + RECORD * (k + 1)]) for k in range(room)]
+        raise ShortList(n, room, ports, [p["name"] for p in came if 1 <= p["id"] <= MAX_PATTERN_ID])
+    recs, rest, compact = spans
+    every = [read_record(r) for r in recs]
     # 4.9.1: a slot numbered 0, or past the library's 60, isn't a pattern (a
     # controller showed 54 of them, nameless or with garbled names, after its
     # 2 real ones). They're left out of everything, so nothing can delete,
@@ -428,8 +498,8 @@ def read_state(body: bytes) -> dict:
     # decoded yet (its timers) can be looked at.
     # switch: the first byte, 1 with the lights on and 0 off (seen Nov 15-16, 2026).
     return {"head": d[:3].hex(" "), "switch": d[0], "ports": ports, "patterns": pats, "raw": body.hex(),
-            "unreadable": len(every) - len(pats), "daily": read_daily(d[HEAD + RECORD * n:]),
-            **_effects_fields(d[HEAD + RECORD * n:])}
+            "unreadable": len(every) - len(pats), "daily": read_daily(d[rest:]), "compact": compact,
+            **_effects_fields(d[rest:])}
 
 
 def read_switch(body: bytes) -> int:
@@ -758,7 +828,8 @@ class Link:
         file, so it can be looked at. read_state still refuses it."""
         if body[:1] == bytes([SUB_TIME]) and len(body) >= 3 + HEAD:
             d = body[3:3 + int.from_bytes(body[1:3], "big")]
-            if len(d) >= HEAD and len(d) < HEAD + RECORD * d[22]:
+            # 4.43.3: only an answer that can't be laid out either way
+            if len(d) >= HEAD and record_spans(d) is None:
                 log.warning("The controller at %s says it holds %d patterns, but its answer has room for %d "
                             "(%d bytes, %d declared, %d needed).", self.host, d[22], max(0, (len(d) - HEAD) // RECORD),
                             len(body), int.from_bytes(body[1:3], "big"), HEAD + RECORD * d[22])

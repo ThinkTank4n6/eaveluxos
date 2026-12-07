@@ -59,5 +59,40 @@ class Container(unittest.TestCase):
             self.assertIn(needle, compose)
 
 
+class Published(unittest.TestCase):
+    """4.43.2: an image with every release, for amd64 and arm64."""
+    def test_the_release_publishes_it_after_the_downloads(self):
+        from tests.test_release_workflow import WF, jobs
+        text = WF.read_text(encoding="utf-8")
+        j = jobs(text)
+        self.assertIn("needs: build", j["container"])
+        self.assertIn("needs: container", j["container-tags"])
+        for job in ("container", "container-tags"):
+            self.assertIn("startsWith(github.ref, 'refs/tags/')", j[job])
+            self.assertIn("packages: write", j[job])
+            self.assertIn("--password-stdin", j[job], "the token never goes on a command line")
+            self.assertNotIn("${{ secrets.GITHUB_TOKEN }}\" |", j[job])
+        self.assertIn("ubuntu-24.04-arm", j["container"], "arm64 built on an arm64 machine")
+        self.assertIn("${GITHUB_REPOSITORY_OWNER,,}", j["container"], "image names must be lower case")
+        self.assertIn('-t "$image:$version" -t "$image:latest"', j["container-tags"])
+        self.assertNotIn("packages: write", text.split("\njobs:\n", 1)[0], "only those jobs can push images")
+
+    def test_compose_runs_it_and_says_how_to_update(self):
+        compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+        self.assertIn("image: ghcr.io/thinktank4n6/eaveluxos:${EAVELUXOS_TAG:-latest}", compose)
+        self.assertIn("build: .", compose, "--build still builds from source")
+        self.assertIn("docker compose pull", compose)
+        self.assertIn("# network_mode: host", compose, "offered, never on by default")
+        self.assertIn("EAVELUXOS_TAG=latest", (ROOT / "env.example").read_text(encoding="utf-8"))
+        self.assertIn('org.opencontainers.image.source="https://github.com/ThinkTank4n6/eaveluxos"',
+                      (ROOT / "Dockerfile").read_text(encoding="utf-8"))
+
+    def test_updates_in_a_container_say_pull(self):
+        js = (ROOT / "eaveluxos" / "static" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("u.container ?", js)
+        self.assertIn("<code>docker compose pull</code>", js)
+        self.assertIn('"container": os.environ.get("EAVELUXOS_CONTAINER") == "1"',
+                      (ROOT / "eaveluxos" / "updates.py").read_text(encoding="utf-8"))
+
 if __name__ == "__main__":
     unittest.main()

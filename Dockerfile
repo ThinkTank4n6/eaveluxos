@@ -5,6 +5,12 @@
 #   docker compose up -d --build      (see compose.yaml and MANUAL.md)
 FROM python:3.13-slim
 
+# 4.43.2: ties the published image (ghcr.io) to this project's page
+LABEL org.opencontainers.image.title="EaveLuxOS" \
+      org.opencontainers.image.description="Scheduling and lighting control for Trimlight Edge permanent lights" \
+      org.opencontainers.image.source="https://github.com/ThinkTank4n6/eaveluxos" \
+      org.opencontainers.image.licenses="MIT"
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     EAVELUXOS_DATA_DIR=/data \

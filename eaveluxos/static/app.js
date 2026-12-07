@@ -3958,6 +3958,7 @@ async function localPanel(box, fresh = false) {
         out.innerHTML = (r.found.length ? `<div class="list">${r.found.map(f => `<div class="item"><div class="grow"><b class="num">${esc(f.address)}</b>
             <span class="small muted">${f.how === 'answered' ? 'answered the search' : 'its controller port is open'}</span>
             <div class="small">${f.error ? `<span class="warn">${esc(f.error)}</span>` : `Ports ${f.ports.filter(p => p.start || p.end).map(p => `${p.port}: ${p.start}\u2013${p.end}`).join(' \u00b7 ')}. ${f.count} pattern${f.count === 1 ? '' : 's'}${f.patterns.length ? ': ' + esc(f.patterns.join(', ')) + (f.count > f.patterns.length ? ` and ${f.count - f.patterns.length} more` : '') : ''}.`}</div>
+            ${f.warning ? `<div class="small warn">${esc(f.warning)}</div>` : ''}
             <div class="small">${f.saved_for ? `Saved as <b>${esc(name(f.saved_for))}</b>\u2019s address.${f.match && f.match !== f.saved_for ? ` <span class="warn">Its ports match ${esc(name(f.match))} instead.</span>` : ''}`
               : f.match ? `This is <b>${esc(name(f.match))}</b> (its ports match).` : esc(f.note || 'Not matched to a controller on your account.')}</div></div>
             ${f.match && f.saved_for !== f.match ? `<button class="small" data-lcmatch="${esc(f.address)}" data-dev="${esc(f.match)}">Use for ${esc(name(f.match))}</button>` : ''}</div>`).join('')}</div>`
@@ -4324,7 +4325,7 @@ VIEWS.settings = async (sec) => {
       ${u.newer ? `<div class="row">${u.download ? `<a class="btn small primary" href="${esc(u.download)}" target="_blank" rel="noopener noreferrer">Download ${esc(u.download_name)}</a>${local ? '' : ' <span class="small muted">for the app computer, not this device</span>'}` : ''}
         <a class="btn small ${u.download ? 'ghost' : 'primary'}" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">What's new</a></div>
         ${u.notes ? `<details><summary>Release notes</summary><div class="small" style="white-space:pre-wrap;margin-top:6px">${esc(u.notes)}</div></details>` : ''}
-        <p class="note">${u.from_source ? 'This copy runs from the source code: download the new zip from that page (or <code>git pull</code>) and start it the same way.' : 'Quit the app, open the download and start the new version; your settings are kept.'} See Manual, section 21.</p>` : ''}
+        <p class="note">${u.container ? 'This copy runs in a container: on the server, run <code>docker compose pull</code> and then <code>docker compose up -d</code>. Your settings are kept in its data volume.' : u.from_source ? 'This copy runs from the source code: download the new zip from that page (or <code>git pull</code>) and start it the same way.' : 'Quit the app, open the download and start the new version; your settings are kept.'} See Manual, section 21.</p>` : ''}
       ${admin ? `<label class="check"><input type="checkbox" id="updon" ${u.enabled ? 'checked' : ''}> Check GitHub for a new version once a day</label>
         <div><button class="small ghost" data-updnow ${u.enabled ? '' : 'disabled'}>Check now</button></div>` : ''}
       ${admin ? updInstallHtml(u) : ''}
@@ -5063,6 +5064,33 @@ function housePreview(effect, minutes) {
 }
 // A zone or landmark for a controller applies to it; one for all to every one.
 const forDev = (x, dev) => !x.device || !dev || x.device === dev;
+/* 4.43: Port 1, Port 2, ... as zones, from each controller's ports, for
+   Combine patterns by zone (Jon, Dec 6: "port 1 Independence Day chasing,
+   port 2 off, port 3 warm white"). Adds only; asks first, saying what it
+   adds and what it leaves out. */
+async function portZonesMake(b, done) {
+  if (R.tracing) return toast('Save or cancel the roofline section first.', true);
+  // review #2: fresh, in case the ports changed since this page loaded (the Trimlight app)
+  await loadDevices(true).catch(() => {});
+  const many = houseDevs().length > 1, dev = houseDev();
+  const devices = dev ? houseDevs().filter(x => x.id === dev) : houseDevs();
+  if (!devices.length) return toast('No controller with ports read yet. Open Setup › Lights & controller first.', true);
+  const { add, skipped } = window.ZoneMix.portZones({ devices, zones: mapData().zones, owned: many });
+  // confirmBox puts this in a <p>: lines and spans only, no blocks. Ports
+  // with no bulbs are only counted; the other reasons are said one by one.
+  const said = skipped.filter(x => x.kind !== 'empty'), empty = skipped.length - said.length;
+  const why = said.length || empty ? `<br><span class="small muted">${said.length ? `Left out: ${said.map(x => esc(x.why)).join('; ')}. ` : ''}${empty ? `${empty} port${empty === 1 ? ' has' : 's have'} no bulbs and no zone.` : ''}</span>` : '';
+  if (!add.length) return confirmBox('No new zones', `Every port already has a zone, or none can have one.${why}`, 'OK');
+  const list = add.map(z => `<b>${esc(z.name)}</b>${many ? ' on ' + esc(devName(z.device)) : ''}: bulbs ${z.start}–${z.end}`).join('<br>');
+  if (!await confirmBox(`Add ${add.length} zone${add.length === 1 ? '' : 's'}?`, `${list}${why}<br><span class="small">Then open <b>Create › Combine patterns by zone</b> to give each port its own pattern, or turn one off. A controller moves all its bulbs with one motion, so <b>Still</b> looks best.</span>`, 'Add zones')) return;
+  // Built again from the zones saved now, so a zone saved meanwhile isn't
+  // doubled; review #3: and the message counts what was really saved
+  return busy(b, async () => { const n = clone(S.settings); n.map = mapData();
+      const r = window.ZoneMix.portZones({ devices, zones: n.map.zones, owned: many });
+      if (!r.add.length) return toast('Those zones were saved meanwhile.');
+      n.map.zones.push(...r.add);
+      await saveSettings(n, `Added ${r.add.length} port zone${r.add.length === 1 ? '' : 's'}`); }).then(done).catch(() => {});
+}
 async function saveMap(mut, msg) { const n = clone(S.settings); n.map = mapData(); mut(n.map); await saveSettings(n, msg); }
 
 /* Runs of [color, count] -> designer segments, each at most 90 bulbs. */
@@ -5153,6 +5181,7 @@ VIEWS.map = async () => {
             ${fold('zones', 'Zones', `<div class="panel stack"><h2>Zones</h2>
               <div class="row"><input type="text" id="zname" maxlength="60" placeholder="e.g. Garage roof" class="grow" style="flex:1"><button class="small" data-savezone ${F.range ? '' : 'disabled'}>Save ${F.range ? `${F.bulb}–${F.end}` : 'range'}</button></div>
               ${F.range ? '' : '<p class="note">Turn on <b>Select a range</b> in the finder to save a section of roofline.</p>'}
+              <div class="row"><button class="small ghost" data-portzones ${houseDevs().length ? '' : 'disabled title="No controller with ports read yet"'}>Make a zone for each port</button><span class="small muted">${houseDev() ? `For ${esc(devName(houseDev()))}’s ports.` : 'Port 1, Port 2… from Setup › Lights &amp; controller, ready for <b>Combine patterns by zone</b>.'}</span></div>
               <div class="list">${md.zones.length ? md.zones.map((z, i) => `<div class="item"><div class="grow"><div class="name">${esc(z.name)}</div><div class="sub">Bulbs ${z.start}–${z.end} (${z.end - z.start + 1})${z.reverse ? ' · runs the other way' : ''}${many ? ' · ' + (z.device ? esc(devName(z.device)) : 'every controller') : ''}</div></div>
                 <button class="small" data-gozone="${i}">Show</button><button class="small ghost" data-editzone="${i}" aria-label="Edit ${esc(z.name)}">Edit</button><button class="small ghost danger" data-delzone="${i}" aria-label="Delete ${esc(z.name)}">✕</button></div>`).join('')
                 : '<p class="muted small">Zones are named sections, like "garage roof", that you can paint in Create.</p>'}</div></div>`)}
@@ -5247,6 +5276,7 @@ VIEWS.map = async () => {
     if (d.gozone) { const z = md.zones[+d.gozone]; if (z.device) S.houseDev = z.device; F.range = true; F.bulb = z.start; F.end = z.end; render(); return busy(b, show).catch(() => {}); }
     if (d.delzone) return busy(b, () => saveMap(mp => mp.zones.splice(+d.delzone, 1), 'Zone deleted')).then(render).catch(() => {});
     if (d.editzone) return zoneDialog(+d.editzone, F, render);
+    if (d.portzones !== undefined) return portZonesMake(b, render);
     if (d.savezone !== undefined) { const nm = $('#zname').value.trim(); if (!nm) return toast('Type a zone name first.', true);
       return busy(b, () => saveMap(mp => mp.zones.push({ name: nm, start: F.bulb, end: F.end, ...(houseDev() ? { device: houseDev() } : {}) }), `Saved zone \u201c${nm}\u201d${houseDev() ? ' for ' + devName(houseDev()) : ''}`)).then(render).catch(() => {}); }
     if (d.calib !== undefined) { if (R.tracing) return toast('Save or cancel the roofline section first.', true); return calibDialog(F, render); }
@@ -6446,7 +6476,7 @@ function zonePainter(D, rerender) {
 const combinable = e => !!(e && Array.isArray(e.colors) && e.colors.length && !e.split && !e.saved && e.builtin === undefined);
 function zoneCombiner(D, rerender) {
   const md = mapData(), T = addressSpace();
-  if (!md.zones.length) return confirmBox('No zones yet', 'Open the <b>House</b> tab, select a range with the bulb finder and save it as a zone (for example “Garage roof”). Then come back here to give each zone a pattern.', 'OK');
+  if (!md.zones.length) return confirmBox('No zones yet', 'Open the <b>House</b> tab, select a range with the bulb finder and save it as a zone (for example “Garage roof”), or press <b>Make a zone for each port</b> there. Then come back here to give each zone a pattern.', 'OK');
   const pats = Object.entries(S.settings.effects || {}).filter(([, e]) => combinable(e));
   if (!pats.length) return confirmBox('No patterns to combine', 'Combine uses patterns of your own colors (made in Create). Built-in effects and patterns saved only on the controller can’t be laid along a zone.', 'OK');
   const pre = S.combinePrefill || {}; S.combinePrefill = null;          // 4.12: from the whole-house view

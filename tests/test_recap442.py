@@ -118,6 +118,10 @@ except ImportError:          # pragma: no cover
 class Player(ServerBase):
     def test_plays_and_saves_a_video(self):
         from eaveluxos.server import make_server
+        # 4.43: installed long ago. A store made this morning has no night to
+        # show before noon (last night came before it), so this test failed
+        # in the mornings from Dec 6 on.
+        self.app.store._set_meta("installed", "2025-01-01")
         srv = make_server(self.app, "127.0.0.1", 0)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)

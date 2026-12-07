@@ -234,6 +234,8 @@ class UpdateChecker:
                 "download": (latest.get("assets") or {}).get(name) if name else None, "download_name": name,
                 "published": latest.get("published"), "notes": latest.get("notes") if newer else "",
                 "error": st.get("error"), "from_source": not getattr(sys, "frozen", False),
+                # 4.43.2: a container updates by pulling the published image
+                "container": os.environ.get("EAVELUXOS_CONTAINER") == "1",
                 "checked_label": datetime.fromtimestamp(checked).strftime("%b %d, %I:%M %p").replace(" 0", " ") if checked else None}
 
     # ------------------------------------------------------------- background

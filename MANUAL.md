@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.34.0 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.43.4 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -47,6 +47,32 @@ and Trimlight Edge are trademarks of their owner and appear here only to say
 which hardware EaveLuxOS works with. EaveLuxOS was previously called
 "LumaOS", and before that "Trimlight Scheduler"; updating keeps all your
 settings.*
+
+> [!IMPORTANT]
+> **Tested mostly on one set of controllers (4.43.4).** EaveLuxOS is built
+> and tested by one person, mostly on his own Trimlight Edge controllers
+> (firmware 1.17.77). Trimlight's controllers run different firmware, and
+> newer firmware (for example 4.17.79, late 2026) works differently in
+> places: some features have been checked on it only through owners'
+> reports, and some not yet. So please try new features with an eye on your
+> lights, and say when something doesn't work as this manual describes. You
+> can see your controllers' firmware on **Setup › Lights & controller**.
+>
+> To help fix a problem, you may be asked for:
+> - the **EaveLuxOS version** (at the bottom of every screen) and your
+>   controller's **firmware**;
+> - the log, **eaveluxos.log**, from your data folder: on Windows
+>   `%LOCALAPPDATA%\EaveLuxOS`, on a Mac `~/Library/Application
+>   Support/EaveLuxOS` (in Finder: **Go › Go to Folder…**), on Linux or a Pi
+>   `~/.local/share/eaveluxos`, and in a container `docker compose logs
+>   eaveluxos`;
+> - any **lan-unread-….bin** files from the same folder (copies of controller
+>   answers EaveLuxOS couldn't read).
+>
+> These hold your controllers' names, home-network addresses and pattern
+> names, never your passwords or Trimlight credentials. Report problems on
+> the project's GitHub page under **Issues**
+> (https://github.com/ThinkTank4n6/eaveluxos/issues).
 
 ---
 
@@ -97,6 +123,26 @@ settings.*
 ---
 
 ## What's new
+
+**4.43: a zone for each port**
+- **4.43.3:** newer controllers with built-in effects in their Pattern
+  Library are read in full, so Lightning and Snowflake, pattern backups and
+  Local mode work on them (section 10).
+- **House › Zones › Make a zone for each port** makes Port 1, Port 2, ...
+  zones from your ports' bulb numbers. Then **Create › Combine patterns by
+  zone** gives each port its own pattern, or turns one off (section 12,
+  *Zones*).
+- A controller that sends a shortened pattern list now says so, and what to
+  do (section 10, *Lightning and Snowflake*).
+
+**4.35 to 4.42: AI for your house, the home-network check, Home Assistant, the camera check, street shows, welcome home, countdowns and the season recap**
+- **Describe it with AI** can design for your house: its zones, landmarks
+  and its photo (4.35).
+- While Trimlight's cloud can't be reached, the app asks each controller
+  over your home network whether it's on (4.36).
+- **Home Assistant** (4.37), the **camera check** (4.38), **street shows**
+  (4.39), **welcome home** (4.40), **countdowns** (4.41) and **Home › Your
+  season** (4.42, section 9).
 
 **4.34: your own pattern to the music**
 - **Fixes** (4.34.3): a shared calendar is read again after a failure, instead
@@ -1074,6 +1120,16 @@ over the home network.
   copies to the EaveLuxOS project. It holds only the controller's timers,
   effects and clock, no pattern names; the same line is in the log
   (section 23).
+- **"The controller's answer was shorter than its pattern count says (54
+  patterns said, room for 49)"**: before 4.43.3 this came from newer
+  controllers that have built-in effects saved in their Pattern Library
+  (they store those more compactly). **Update to 4.43.3 or later** and it
+  reads them in full. If it still shows after updating, the answer isn't
+  laid out like any seen so far: nothing is changed, deleting patterns
+  doesn't help, and Lightning or Snowflake can be set in the Trimlight Edge
+  app's Pattern Library. A copy of what the controller sent is kept in the
+  data folder (`lan-unread-….bin`): sending it to the EaveLuxOS project
+  helps make controllers like this one readable.
 - If the reason is **no clock at the end**, open the Trimlight Edge app once
   on your home Wi-Fi (it sets the controller's time), then **Read again**.
 - Controllers with newer firmware (4.17.79, November 2026) report their
@@ -1533,6 +1589,26 @@ name and tap **Save bulb N**. A pin on a photo also creates a landmark. Tap
 Zones are named sections, such as "Garage roof = bulbs 84–138". Tick
 **Select a range**, set the first and last bulb, type a name and tap
 **Save**. You can then paint zones in Create (section 11).
+
+**Make a zone for each port (4.43).** Tap **Make a zone for each port** to
+add a zone for each port, named **Port 1**, **Port 2** and so on, with the
+bulb numbers the ports have in **Setup › Lights & controller**. It lists the
+zones and asks first. With two or more controllers each gets its own
+zones; with one chosen above the bulb finder, only that one's ports. It
+never changes a zone that's already there, and it leaves out:
+
+- ports with no bulbs (Not connected);
+- ports that read bulbs 1–600, which usually means they were never set up
+  (mark them on **Setup › Lights & controller** first if they're real);
+- a port with the same bulbs as a zone you already have (a mirrored port,
+  or "Garage roof" saved by hand), and a name already used.
+
+Then open **Create › Combine patterns by zone** to give each port its own
+pattern (for example Independence Day on Port 1, warm white on Port 3) and
+set **Everything else** to off for a port that should stay dark. A
+controller moves all its bulbs with one motion, so **Still** looks best: a
+chase carries every port's colors along. With ports on two controllers,
+each controller gets its own motion.
 
 To fix a zone (for example if a bulb count was off), tap **Edit** next to it.
 Change the name or the first and last bulb; **Use the finder's range** copies
@@ -4236,14 +4312,19 @@ Nothing else is left on the computer.
 
 ### Run it in a container (Docker)
 
-On a home server or NAS with Docker, the app folder includes a `Dockerfile`
-and `compose.yaml`:
+On a home server or NAS with Docker. Since 4.43.2 every release is also
+published as a ready-made image, `ghcr.io/thinktank4n6/eaveluxos`, for
+regular PCs (amd64) and Raspberry Pi and ARM NAS boxes (arm64). You need
+`compose.yaml` and `env.example` from the project's GitHub page (or the app
+folder, which also has the `Dockerfile`):
 
 1. Optional: copy `env.example` to `.env`. Set `BIND_ADDRESS` to the server's
    home-network address (for example `192.168.1.10`) so phones can reach it;
    by default only the server itself can. `HOST_PORT` changes the port, and
    `EAVELUXOS_ALLOWED_HOSTS` lists host names you use instead of an address.
-2. Run `docker compose up -d --build`.
+   `EAVELUXOS_TAG` picks a version (`latest` by default).
+2. Run `docker compose up -d` (the published image), or
+   `docker compose up -d --build` to build it from the app folder.
 3. Run `docker compose logs eaveluxos` and note the **setup code**. Open
    `http://SERVER-ADDRESS:8787` and enter it, then finish the setup assistant
    and create your Administrator account.
@@ -4255,6 +4336,23 @@ it has no Linux capabilities and can't gain privileges. **Start
 automatically** and **App address** aren't used: Docker restarts the
 container, and the port is set in `.env`. Back up the volume, for example
 with `docker compose stop`, then copy it, then `docker compose start`.
+
+**Updates:** run `docker compose pull` and then `docker compose up -d`.
+Settings stay in the volume. **Setup › App › Updates** says when there's a
+new version and shows these commands; it can't install one itself.
+
+**Find controllers** searches the home network for controllers, which
+Docker's own network hides from the app. Type each controller's address on
+**Setup › Lights & controller** instead (the Trimlight Edge app shows it), or,
+on Linux, uncomment `network_mode: host` in `compose.yaml`. Then the app
+uses the server's network directly and listens on every one of its
+addresses, so keep the server off the internet.
+
+**For the project's owner:** the release workflow publishes the image when a
+version tag is pushed, after the downloads are built. GitHub makes a new
+package private, so after the first one open the repository's **Packages ›
+eaveluxos › Package settings** and set **Change visibility** to **Public**,
+once.
 
 ## 22. Test with your controller
 
@@ -4306,6 +4404,7 @@ Sharing it helps other Trimlight owners know what works on their firmware.
 | "Unknown host name" | You used a name the app doesn't know. Use the IP address, or run `python3 main.py allow-host NAME` on the app computer (section 14, *Webhooks and Home Assistant*). |
 | Weather isn't working | Weather rules are US only. Check **Weather: On** on the Alerts tab. Home shows the current reading or the error. |
 | On Linux, it doesn't start at power-on until someone logs in | Run `loginctl enable-linger` once in a terminal. That's the only command in this manual. |
+| "Trimlight's cloud can't reach this controller right now" (code 12003, "The device is offline"), with the lights on | A controller keeps playing without the internet, so it can be lit and offline at once. Try the Trimlight Edge app with your phone's Wi-Fi off: at home it can reach the controller directly, which hides a cloud problem. If it can't reach it either, follow the next row; check it's on 2.4 GHz Wi-Fi, especially after a new router or Wi-Fi password. If it works that way, tick only the controllers you use on **Setup › Lights & controller** (an old or unplugged one on your account shows this). Since 4.43.2 one offline controller doesn't stop the others being checked. |
 | The controller shows offline, or nothing responds | Use the controller steps in Trimlight's guide ("Basic Troubleshooting"). **1)** Unplug the controller for 30 seconds, then let it boot for a few minutes. **2)** If the **Network Connected** light isn't green, press the **STA/AP** button briefly until it is (blue-light mode can't be reached by this app). **3)** A factory reset is a last resort; see the question below. |
 | A rule never seems to run | Check for a **"Never runs"** note on the Schedule tab (section 13) and raise that rule's priority. |
 | Backup timer says "Not armed" | Read the reason shown. Most often the controller's library is full, or it was offline. Tap **Update now** to retry; the app also retries on its own every 30 minutes. |

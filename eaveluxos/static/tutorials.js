@@ -32,6 +32,12 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.43.4', items: [['The manual says what EaveLuxOS was tested on, and what to send when something doesn\u2019t work', null]] },
+    { v: '4.43.3', items: [['Newer controllers with built-in effects saved are read in full: Lightning, Snowflake and backups work on them', 3]] },
+    { v: '4.43.2', items: [['"The device is offline" says what it means and what to try', null],
+      ['Docker: a ready-made image with every release (ghcr.io/thinktank4n6/eaveluxos)', null]] },
+    { v: '4.43.1', items: [['A controller that sends fewer patterns than it says: the right advice', null]] },
+    { v: '4.43.0', items: [['House \u203a Zones: make a zone for each port, then give each port its own pattern', null]] },
     { v: '4.42.0', items: [['Home \u203a Your season: a recap of the season on your house, to save as a video', null]] },
     { v: '4.41.0', items: [['Countdowns: a New Year\u2019s Eve countdown that builds to midnight', null],
       ['Calendar: birthdays and anniversaries light up too', null]] },

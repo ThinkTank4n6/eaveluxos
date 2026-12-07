@@ -1988,6 +1988,12 @@ class App:
             try:
                 got = self.local_identify(a)
                 row.update(ports=got["ports"], patterns=got["patterns"], count=got["count"])
+                if got.get("cut_short"):
+                    c = got["cut_short"]
+                    row["warning"] = (f"It sends only {c['room']} of its {c['said']} saved patterns, so Lightning, "
+                                      f"Snowflake, pattern backups and saving patterns over the home network won't "
+                                      f"work on it. "
+                                      f"{localmode.CUT_SHORT.strip()}")
                 here = {i: (p["start"], p["end"]) for i, p in enumerate(got["ports"])}
                 fits = [dev for dev, c in cloud.items() if c and all(here.get(i) == se for i, se in c.items())]
                 if len(fits) == 1:
@@ -2013,7 +2019,13 @@ class App:
         try:
             st = loc.read()
         except localmode.LocalError as e:
-            raise ApiError(str(e), 502) from None
+            cut = e.cut
+            if cut is None:
+                raise ApiError(str(e), 502) from None
+            # 4.43 (Len, Dec 5): a list the controller cut short still starts
+            # with its ports and first names, enough to tell it apart
+            return {"address": addr, "ports": cut.ports, "patterns": cut.names[:6], "count": cut.said,
+                    "cut_short": {"said": cut.said, "room": cut.room}}
         return {"address": addr, "ports": st["ports"],
                 "patterns": [p["name"] for p in st["patterns"]][:6], "count": len(st["patterns"])}
 

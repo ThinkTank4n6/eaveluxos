@@ -109,7 +109,58 @@
     return { segs, brightness: top, stretched };
   }
 
-  const api = { combine, tile, dim, OFF };
+  /* 4.43: a zone for each port ("Port 1", "Port 2", ...) from the bulb
+     numbers each controller's ports already have (Setup › Lights &
+     controller), so Combine patterns by zone can give each port its own
+     pattern. devices: [{id, name, ports: [{id 0-3, start, end, unused,
+     set_here}]}]. owned: give each zone its controller (two or more
+     controllers); with one, zones are the house's, as saved by hand.
+     zones: the zones already saved. Returns {add, skipped}: add is new
+     zones, in port order; skipped says which ports weren't added and why
+     (kind: empty, unset, big, named or same).
+     Never replaces or renames a zone that is already there. */
+  function portZones({ devices, zones = [], owned = false, maxBulb = 10000 }) {
+    const add = [], skipped = [];
+    const all = () => [...zones, ...add];
+    const key = z => `${String(z.name).trim().toLowerCase()}\u0000${z.device || ''}`;
+    for (const d of devices || []) {
+      const ports = (d.ports || []).filter(p => Number.isInteger(p.id) && p.id >= 0 && p.id <= 3)
+        .slice().sort((a, b) => a.id - b.id);
+      const live = p => !p.unused && Number.isInteger(p.start) && Number.isInteger(p.end) && p.start > 0 && p.end >= p.start;
+      const who = owned ? ` on ${d.name || 'a controller'}` : '';
+      for (const p of ports) {
+        const label = `Port ${p.id + 1}`;
+        if (!live(p)) {
+          skipped.push({ device: d.id, port: p.id + 1, kind: 'empty', why: `${label}${who} ${p.unused ? 'is marked Not connected' : 'has no bulb numbers'}` });
+          continue;
+        }
+        // A port that was never set up reads 1-600 (as Setup › Lights & controller says)
+        if (p.start === 1 && p.end === 600 && !p.set_here && ports.some(q => q !== p && live(q) && q.end < 600)) {
+          skipped.push({ device: d.id, port: p.id + 1, kind: 'unset', why: `${label}${who} reads bulbs 1–600, which usually means it was never set up` });
+          continue;
+        }
+        if (p.end > maxBulb) { skipped.push({ device: d.id, port: p.id + 1, kind: 'big', why: `${label}${who} goes past bulb ${maxBulb}` }); continue; }
+        const z = { name: label, start: p.start, end: p.end, ...(owned ? { device: d.id } : {}) };
+        // Zones for every controller (no device) cover this controller too
+        const mine = x => !x.device || !z.device || x.device === z.device;
+        const named = all().find(x => key(x) === key(z));
+        if (named) {
+          skipped.push({ device: d.id, port: p.id + 1, kind: 'named', why: named.start === z.start && named.end === z.end
+            ? `${label}${who} already has a zone` : `there's already a zone named “${named.name}”${who} (bulbs ${named.start}–${named.end})` });
+          continue;
+        }
+        const same = all().find(x => mine(x) && x.start === z.start && x.end === z.end && (x.device || '') === (z.device || ''));
+        if (same) {
+          skipped.push({ device: d.id, port: p.id + 1, kind: 'same', why: `${label}${who} has the same bulbs as “${same.name}”` });
+          continue;
+        }
+        add.push(z);
+      }
+    }
+    return { add, skipped };
+  }
+
+  const api = { combine, tile, dim, portZones, OFF };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ZoneMix = api;
 })(typeof window !== 'undefined' ? window : globalThis);

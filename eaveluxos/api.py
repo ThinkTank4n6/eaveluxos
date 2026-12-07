@@ -41,6 +41,12 @@ class TrimlightError(Exception):
         return self.code == UNREADABLE
 
     @property
+    def offline(self) -> bool:
+        """4.43.2: Trimlight's cloud can't reach the controller (code 12003,
+        "The device is offline"), though its lights may well be on."""
+        return self.code == OFFLINE
+
+    @property
     def refused(self) -> bool:
         """Trimlight definitely didn't carry the command out (so sending a
         different version of it can't make a duplicate)."""
@@ -48,6 +54,14 @@ class TrimlightError(Exception):
 
 
 UNREADABLE = 12006
+OFFLINE = 12003
+# 4.43.2 (Dec 6: a new user saw "/v1/oauth/resources/device/get failed: code
+# 12003 (The device is offline)" with the lights on, and asked what to do)
+OFFLINE_HELP = ("Trimlight's cloud can't reach this controller right now. Its lights may still be on: a controller "
+                "keeps playing without the internet. Try the Trimlight Edge app with the phone's Wi-Fi off; if it "
+                "can't reach it either, unplug the controller for 30 seconds, and check that its Network Connected "
+                "light is green (press STA/AP briefly if not) and that it's on 2.4 GHz Wi-Fi. If the Trimlight app "
+                "works that way, check that only the controllers you use are ticked on Setup \u203a Lights & controller.")
 UNREADABLE_HELP = ("Trimlight's cloud can't read its copy of this controller right now, so nothing on it can be "
                    "shown or changed from here. The lights keep running. Tap Resync with Trimlight's cloud (Setup \u203a "
                    "Lights & controller) to ask the controller to send it a fresh copy; don't unplug the controller "
@@ -166,6 +180,8 @@ class TrimlightAPI:
             msg = f"{path} failed: code {code} ({obj.get('desc')})"
             if code == UNREADABLE:
                 msg = f"{UNREADABLE_HELP} (Details: {msg})"
+            elif code == OFFLINE:
+                msg = f"{OFFLINE_HELP} (Details: code {code}, {obj.get('desc')})"
             raise TrimlightError(msg, code=code if isinstance(code, int) else None)
         return obj.get("payload")
 

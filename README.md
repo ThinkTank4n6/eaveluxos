@@ -1,13 +1,17 @@
 # EaveLuxOS
 ### The Intelligent Lighting Control Platform
 
-By **Christopher A. Tankelewicz (ThinkTank4n6)** · MIT License · version 4.42.0
+By **Christopher A. Tankelewicz (ThinkTank4n6)** · MIT License · version 4.43.4
 
 EaveLuxOS currently works with **Trimlight Edge** permanent-lighting controllers.
 Its scheduling, mapping and design tools are built to grow to other brands.
 *(Formerly "LumaOS" and "Trimlight Scheduler". Updating keeps all your settings.)*
 
 **New here? Read [MANUAL.md](MANUAL.md)**, the full step-by-step guide.
+
+> **Tested mostly on one set of controllers** (firmware 1.17.77). Newer
+> Trimlight firmware works differently in places, so please report what
+> doesn't work on yours; you may be asked for your log (MANUAL.md, start).
 
 A free, point-and-click control app for **Trimlight Edge** permanent holiday
 lights. It runs on any always-on computer in your home, such as a mini PC, a
@@ -290,13 +294,23 @@ The scheduler checks these from highest to lowest:
 
 ## Run it in a container (Docker)
 
-For a home server or NAS that already runs Docker:
+For a home server or NAS that already runs Docker. Each release is published
+as an image for regular PCs (amd64) and Raspberry Pi and ARM NAS boxes (arm64)
+at `ghcr.io/thinktank4n6/eaveluxos`. Download `compose.yaml` and
+`env.example` from this repository, then:
 
 ```sh
 cp env.example .env        # optional: BIND_ADDRESS, HOST_PORT, EAVELUXOS_ALLOWED_HOSTS
-docker compose up -d --build
+docker compose up -d
 docker compose logs eaveluxos   # the 6-digit setup code for the first sign-in
 ```
+
+To update: `docker compose pull && docker compose up -d`. To build from this
+source folder instead: `docker compose up -d --build`.
+
+**Find controllers** searches the home network, which Docker's network hides:
+type the controller's address on **Setup › Lights & controller**, or on Linux
+uncomment `network_mode: host` in `compose.yaml`.
 
 The container runs as an unprivileged user (uid 10001), never as root, with
 a read-only file system except its data volume, all Linux capabilities

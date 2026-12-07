@@ -47,6 +47,7 @@ class H(BaseHTTPRequestHandler):
             return self._ok({"total": len(devs), "current": 1, "data": [{k: x[k] for k in LIST_KEYS} for x in devs]})
         if p == "/device/get":
             if d["deviceId"] in STATE.get("fail_get", ()): return self._err(10003, "device not responding")
+            if d["deviceId"] in STATE.get("offline_get", ()): return self._err(12003, "The device is offline")
             if STATE.get("fail_12006", 0) > 0:      # a passing out-of-step copy
                 STATE["fail_12006"] -= 1
                 return self._err(12006, "Device data could not be parsed. Please synchronize the device and retry.")

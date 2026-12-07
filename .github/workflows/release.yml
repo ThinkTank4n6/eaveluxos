@@ -4,6 +4,7 @@
 #   macOS         EaveLuxOS-macOS.dmg (Apple silicon), EaveLuxOS-macOS-Intel.dmg (Intel, 4.10.1)
 #   Linux PC      eaveluxos_<ver>_amd64.deb + EaveLuxOS-Linux-x86_64.tar.gz
 #   Raspberry Pi  eaveluxos_<ver>_arm64.deb + EaveLuxOS-Linux-aarch64.tar.gz (64-bit Pi OS)
+#   Docker        ghcr.io/<owner>/eaveluxos:<ver> and :latest, for amd64 and arm64 (4.43.2)
 # Linux builds run on Ubuntu 22.04 so they also work on older systems such as
 # Raspberry Pi OS (a program built on newer Linux needs newer system libraries).
 # The arm64 runner is free for public repositories.
@@ -81,3 +82,57 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+  # 4.43.2: the container image, published with every release (a user, Dec 6:
+  # "update both at the same time"). Each architecture is built on its own
+  # machine (no emulation), pushed with its own tag, then joined into one
+  # :<version> and :latest that Docker picks the right one from. Only
+  # GitHub's own token and the docker command line; no third-party actions.
+  # The first image is private on GitHub: make the package public once
+  # (MANUAL.md, section 21).
+  container:
+    # after the downloads are built, so the image never runs ahead of them
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build and push ${{ matrix.arch }}
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -eu
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/eaveluxos"
+          version="${GITHUB_REF_NAME#v}"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --pull --label "org.opencontainers.image.version=$version" -t "$image:$version-$ARCH" .
+          docker push "$image:$version-$ARCH"
+  container-tags:
+    needs: container
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: One tag for both architectures
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/eaveluxos"
+          version="${GITHUB_REF_NAME#v}"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$image:$version" -t "$image:latest" \
+            "$image:$version-amd64" "$image:$version-arm64"
+          docker buildx imagetools inspect "$image:$version"

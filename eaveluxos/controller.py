@@ -1273,9 +1273,23 @@ class Controller:
 
     def _read_devices(self) -> list[dict]:
         """Ask every controller for its state (this also sends it today's time)."""
-        out = []
+        out, gone = [], None
         for d in self.devices:
-            det = self.api.get_device(d["deviceId"], self.cfg.loc.now())
+            try:
+                det = self.api.get_device(d["deviceId"], self.cfg.loc.now())
+            except TrimlightError as e:
+                # 4.43.2 review #1: one controller the cloud calls offline
+                # (12003) stopped the check of every one, and was never
+                # marked offline, so no "Controller offline" alert came
+                # (tests/repro_min_one_offline_stops_check.py). It's offline
+                # now, and the others are still checked.
+                if not e.offline:
+                    raise
+                gone = gone or e
+                out.append({"name": d.get("name") or d["deviceId"], "id": d["deviceId"], "online": False,
+                            "switch_raw": None, "effect_raw": None, "cloud_switch_raw": None, "switch": "",
+                            "firmware": None, "unreachable": True})
+                continue
             if self.safety:
                 msg = self.safety.check_live(d["deviceId"], det)
                 if msg:
@@ -1289,6 +1303,8 @@ class Controller:
                         "effect_raw": det.get("currentEffect"), "cloud_switch_raw": det.get("switchState"),
                         "switch": {0: "off", 1: "on", 2: "timer"}.get(det.get("switchState"), "?"),
                         "firmware": det.get("fwVersionName")})
+        if gone is not None and all(x.get("unreachable") for x in out):
+            raise gone          # none answered: as before (the home-network check takes over)
         return out
 
     def _maintenance(self, t):

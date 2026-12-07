@@ -34,7 +34,10 @@ GAP = 1.0                     # seconds for the controller to store a change bef
 
 
 class LocalError(Exception):
-    pass
+    """cut (4.43): the lanlink.ShortList behind it, if that's what it was."""
+    def __init__(self, *a, cut=None):
+        super().__init__(*a)
+        self.cut = cut
 
 
 # 4.3.9: on Nov 16 a read right after Back up now got no answer while the
@@ -42,6 +45,20 @@ class LocalError(Exception):
 # one connection at a time.
 ONE_AT_A_TIME = (" If the Trimlight Edge app is open on a phone or tablet, close it fully (the controller seems to "
                  "answer one connection at a time), wait a few seconds and try again.")
+# 4.43 (Len, Dec 5): a list cut short by the controller itself. Closing the
+# Trimlight app doesn't help with that one, so it gets its own advice.
+# 4.43.1: and deleting patterns doesn't either (Len, Dec 6: always 5 short).
+# 4.43.3: Len's "5 short" was newer firmware's 32-byte built-in effects, now
+# read; this is for an answer that still can't be laid out.
+CUT_SHORT = (" The controller's answer isn't laid out like any seen so far, twice. Nothing was changed, and deleting "
+             "patterns doesn't help. Lightning and Snowflake can be set in the Trimlight Edge app's Pattern Library. "
+             "A copy of what the controller sent is kept in the data folder (lan-unread-\u2026.bin); sending it to "
+             "the EaveLuxOS project helps make controllers like this one readable.")
+
+
+def advice(e: Exception) -> str:
+    """What to try next for a failed read (4.43)."""
+    return CUT_SHORT if isinstance(e, L.ShortList) else ONE_AT_A_TIME
 
 
 def as_backup(st: dict) -> dict:
@@ -237,8 +254,11 @@ class Local:
             try:
                 return link.state(self.now())
             except L.LinkError as e:
+                # 4.43 review #1: a list cut short is asked for once more too;
+                # it may not come back the same every time (not known yet)
                 if attempt == 2:
-                    raise LocalError(f"Couldn't read the controller: {str(e).rstrip('.')}.{ONE_AT_A_TIME}") from None
+                    raise LocalError(f"Couldn't read the controller: {str(e).rstrip('.')}.{advice(e)}",
+                                     cut=e if isinstance(e, L.ShortList) else None) from None
             finally:
                 self._close(link)
             time.sleep(RECONNECT_WAIT)
@@ -251,7 +271,8 @@ class Local:
             try:
                 st = link.state(self.now())
             except L.LinkError as e:
-                raise LocalError(f"Couldn't read the controller first, so nothing was changed: {str(e).rstrip('.')}.{ONE_AT_A_TIME}") from None
+                raise LocalError(f"Couldn't read the controller first, so nothing was changed: {str(e).rstrip('.')}.{advice(e)}",
+                                 cut=e if isinstance(e, L.ShortList) else None) from None
         ids = [p["id"] for p in st["patterns"]]
         if len(ids) != len(set(ids)):
             raise LocalError("Two patterns on the controller share a number, so nothing was changed. "
@@ -310,7 +331,7 @@ class Local:
                     after = read()
                     _check(before, after, **expect)
             except L.LinkError as e:
-                raise LocalError(f"the connection failed: {str(e).rstrip('.')}.{ONE_AT_A_TIME}") from None
+                raise LocalError(f"the connection failed: {str(e).rstrip('.')}.{advice(e)}") from None
         time.sleep(0.05)              # give a waiting scheduled on/off a turn at the lock
         return after
 
@@ -601,7 +622,7 @@ class Commands:
         elif now - t[1] >= self.SAY_AGAIN:
             self.trouble[dev] = (t[0], now)
             log.warning("Over the home network (%s) still isn't working (since %s; %s); Trimlight's cloud is being "
-                        "used.%s", host, _clock(t[0]), e, ONE_AT_A_TIME)
+                        "used.%s", host, _clock(t[0]), e, advice(e))
 
     def _worked(self, dev):
         t = self.trouble.pop(dev, None)

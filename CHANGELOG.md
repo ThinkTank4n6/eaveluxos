@@ -1,5 +1,109 @@
 # Changelog
 
+## 4.43.4: tested on one set of controllers, said up front
+
+- **The manual and README say what EaveLuxOS was tested on**: mostly the
+  author's own controllers (firmware 1.17.77), with newer firmware (such as
+  4.17.79) checked in places only through owners' reports. They ask owners
+  to report what doesn't work, and say what may be asked for (the version,
+  the controller's firmware, eaveluxos.log and lan-unread files) and where
+  each is on Windows, a Mac, Linux and in a container.
+- The manual's title line said "Version 4.34.0" for nine releases; it says
+  the current version again, and a test keeps it so.
+
+## 4.43.3: newer controllers' built-in effects, read in full
+
+- **Len's "5 short" solved** from the copy his controller's answer left
+  (`lan-unread-….bin`, Dec 6). Newer firmware (offered 0F) keeps a pattern
+  that is a built-in effect in 32 bytes, with no color slots; patterns of
+  their own colors stay 182. EaveLuxOS read every record as 182 bytes, so
+  his 39 patterns (7 built-in effects, 7 x 150 bytes) ran out of answer
+  "5 short", however many he deleted. Now each record is read by its kind,
+  and his 39 patterns, Lightning (#34) and Snowflake (#23), and the daily
+  timers all read. Lightning and Snowflake, pattern backups, Local mode and
+  Find and match work on such controllers. Older firmware (03) is read
+  exactly as before.
+- Review: a newer controller with only one built-in effect had enough bytes
+  for the old layout, which then read garbled patterns after it (likely the
+  4.9.1 "54 of them, nameless or with garbled names"); saving a new pattern
+  over the home network chose a free number from that list. The new layout
+  is used only when every record is a pattern numbered 1-60, each once, and
+  the controller's clock ends the answer; otherwise it's read as before and
+  kept as unreadable. Repro: `tests/repro_min_compact_records.py`.
+- The 4.43.1 advice ("some controllers always send 5 fewer") is gone: that
+  was this. The message is now for an answer that still can't be laid out.
+
+## 4.43.2: "The device is offline" in plain words
+
+- **Code 12003** ("/v1/oauth/resources/device/get failed: code 12003 (The
+  device is offline)", a new user on Dec 6, with the lights on) now says
+  what it means: Trimlight's cloud can't reach the controller, though its
+  lights may still be on. It says what to try: the Trimlight Edge app with
+  the phone's Wi-Fi off, unplugging the controller for 30 seconds, the
+  Network Connected light and STA/AP, 2.4 GHz Wi-Fi, and ticking only the
+  controllers in use.
+- **A published Docker image.** Every release is now also an image at
+  `ghcr.io/thinktank4n6/eaveluxos` (`:<version>` and `:latest`), for amd64
+  and arm64, built on GitHub's own machines for each (no emulation) after
+  the downloads are built, so the two never differ (a user, Dec 6: "update
+  both at the same time"). `compose.yaml` runs it (`docker compose up -d`;
+  update with `docker compose pull`); `--build` still builds from source.
+  `EAVELUXOS_TAG` in `.env` picks a version. In a container, Setup › App ›
+  Updates shows the pull commands. The manual says how to find controllers
+  from a container (Docker's network hides them from the search). The first
+  package is private on GitHub: make it public once.
+- Review #1: **one controller the cloud calls offline stopped the check of
+  every controller.** The read-back that puts the lights back if they're
+  wrong stopped for the whole house, and the offline controller was never
+  marked offline, so the Controller offline alert never came; only a debug
+  line in the log said so. Now it's marked offline and the others are
+  checked as usual; with none answering, it's as before (the home-network
+  check takes over). Repro: `tests/repro_min_one_offline_stops_check.py`.
+
+## 4.43.1: the right advice for a short pattern list
+
+- **A controller that sends fewer patterns than it says** no longer gets the
+  advice to delete patterns. Len deleted patterns on Dec 6 and his House
+  controller stayed exactly 5 short every time (54 said and 49 sent, then
+  45 and 40, then 39 and 34; Jeff's said 45 too), so it isn't a size limit.
+  The message says that, that nothing was changed, to set Lightning and
+  Snowflake in the Trimlight Edge app for now, and where the copy of the
+  answer (`lan-unread-….bin`) is kept. The error is now `ShortList` in the
+  code, not `TooManyPatterns`.
+
+## 4.43.0: a zone for each port
+
+- **House › Zones › Make a zone for each port.** Port 1, Port 2, ... as
+  zones, from the bulb numbers each controller's ports already have
+  (Setup › Lights & controller), so **Create › Combine patterns by zone**
+  can give each port its own pattern or turn one off (Jon, Dec 6: "port 1
+  Independence Day, port 2 off, port 3 warm white"). With two or more
+  controllers, each gets its own; with one chosen above the finder, only
+  its ports. It asks first, listing the zones; it never replaces or renames
+  a zone, and leaves out ports with no bulbs, ports that read 1-600 because
+  they were never set up, and ports with the same bulbs as a zone already
+  there.
+- **A controller that sends a shortened pattern list** (Len, Dec 5: "54
+  patterns said, room for 49"; Jeff's, Nov 30) no longer says to close the
+  Trimlight app. It says the controller itself sent the list short, which
+  has happened on controllers with many saved patterns, and what to do:
+  delete saved patterns that aren't used, or set Lightning and Snowflake in
+  the Trimlight Edge app. Nothing is changed on such a controller, as before.
+- **Find and match my controllers** still tells such a controller apart: its
+  ports and first pattern names come at the start of the list, so it's
+  matched to its controller (and Save its address no longer warns that it
+  couldn't be read), with a note on what won't work on it.
+- Review: the first build gave up on a shortened list without asking again;
+  whether a controller always sends it short isn't known yet, so it's asked
+  for once more on a fresh connection, as any failed read is
+  (`tests/repro_min_cut_short_no_retry.py`). The zones are worked out from a
+  fresh read of the controllers' ports, and the message counts the zones
+  really saved. Ports with no bulbs are counted in one line instead of
+  listed one by one.
+- Tests: the season recap's browser test failed before noon (a store made
+  that morning has no night to show yet, correctly); it now starts from an
+  older install.
+
 ## 4.42.0: the season recap
 
 The last of the Dec 5 list.

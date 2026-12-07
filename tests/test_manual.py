@@ -95,5 +95,20 @@ class Docs(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
 
+class Disclaimer(unittest.TestCase):
+    """4.43.4: what it was tested on, and the manual's version, kept current."""
+    def test_tested_on_and_what_to_send(self):
+        text = (ROOT / "MANUAL.md").read_text(encoding="utf-8")
+        head = text[:text.index("## Contents")]
+        for want in ("firmware 1.17.77", "eaveluxos.log", "lan-unread", "Setup › Lights & controller",
+                     "%LOCALAPPDATA%\\EaveLuxOS", "Application", "~/.local/share/eaveluxos", "docker compose logs",
+                     "never your passwords", "/issues"):
+            self.assertIn(want, head)
+
+    def test_the_title_line_has_this_version(self):
+        line = (ROOT / "MANUAL.md").read_text(encoding="utf-8").splitlines()[3]
+        self.assertTrue(line.startswith(f"Version {VERSION} "), line)
+
+
 if __name__ == "__main__":
     unittest.main()
