@@ -36,7 +36,8 @@ class Layout(unittest.TestCase):
         bad = bytearray(TAIL_B)
         bad[-19] = 0x04                                                     # not 03 before the first list
         self.assertIsNone(L.read_effects(bytes(bad)))
-        self.assertIsNone(L.read_effects(TAIL_A[:-8] + b"\x01" + TAIL_A[-7:]), "something after the pairs")
+        # 4.45.1: 01 there is read (a real controller sent it); 02 still isn't
+        self.assertIsNone(L.read_effects(TAIL_A[:-8] + b"\x02" + TAIL_A[-7:]), "something after the pairs")
         self.assertIsNone(L.read_effects(TAIL_A[:-1] + b"\x09"))           # weekday 9
         self.assertIsNone(L.read_effects(bytes.fromhex("0302140203001401150216001a0b17151f2801")))   # kind 2
 

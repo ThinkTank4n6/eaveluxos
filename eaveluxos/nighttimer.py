@@ -21,6 +21,10 @@ module only:
   the schedule (TimerWatch). Then both run the lights, and in Timer mode
   the controller's would turn them on, or off, on its own: one way lights
   came back on late at night (4.29.1).
+
+4.45.1: a daily timer can run past midnight (a 4.45.0 owner's controller,
+Dec 8, read: 22:01 to 05:00 every day), so when writing comes, a plan
+needn't stop at 11:59 PM as safety.plan's calendar entries do.
 """
 import logging
 import threading

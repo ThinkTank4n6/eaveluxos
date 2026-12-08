@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.0 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.1 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -124,7 +124,9 @@ settings.*
 
 ## What's new
 
-**4.45: the controllers' own timers**
+**4.45: the controllers' own timers** (4.45.1: controllers that answer with a
+slightly different ending, like one with its own timers on, are read in full
+too)
 - **Setup › Lights & controller › Backup timer** reads each controller's
   two daily timers over your home network (nothing is changed) and shows
   what a safer backup timer, set that way, would hold tonight (section 16).
@@ -1139,7 +1141,8 @@ over the home network.
   patterns said, room for 49)"**: before 4.43.3 this came from newer
   controllers that have built-in effects saved in their Pattern Library
   (they store those more compactly). **Update to 4.43.3 or later** and it
-  reads them in full. If it still shows after updating, the answer isn't
+  reads them in full; 4.45.1 also reads controllers whose answer ends a
+  little differently (one with its own timers on, for example). If it still shows after updating, the answer isn't
   laid out like any seen so far: nothing is changed, deleting patterns
   doesn't help, and Lightning or Snowflake can be set in the Trimlight Edge
   app's Pattern Library. A copy of what the controller sent is kept in the

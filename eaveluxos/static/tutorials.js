@@ -32,6 +32,7 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.45.1', items: [['More newer controllers read in full: Lightning, Snowflake and Local mode work on them', 3]] },
     { v: '4.45.0', items: [['Backup timer: your controllers\u2019 own timers, read over the home network, and tonight\u2019s plan', null]] },
     { v: '4.44.0', items: [['Soccer on game day: MLS, the NWSL, the Premier League, the Champions League, the World Cup and more', null]] },
     { v: '4.43.4', items: [['The manual says what EaveLuxOS was tested on, and what to send when something doesn\u2019t work', null]] },

@@ -419,6 +419,12 @@ def read_record(r: bytes) -> dict:
     return out
 
 
+# 4.45.1: the byte just before the clock. 00 on every controller seen until
+# Dec 8, when a 4.45.0 owner's sent 01 (its patterns and effects otherwise
+# laid out as Len's). Its meaning isn't known; it's only read, never written
+# (set_effects sends just the pairs), so either is accepted, nothing else.
+BEFORE_CLOCK = (0, 1)
+
 COMPACT = 32                            # a built-in effect's record on newer firmware (4.43.3)
 
 
@@ -431,7 +437,7 @@ def _sane(recs) -> bool:
 
 
 def _clock_at_end(tail: bytes) -> bool:
-    if len(tail) < 13 or tail[-8] != 0:
+    if len(tail) < 13 or tail[-8] not in BEFORE_CLOCK:
         return False
     y, mo, dy, hh, mi, ss, wd = tail[-7:]
     return 1 <= mo <= 12 and 1 <= dy <= 31 and hh <= 23 and mi <= 59 and ss <= 59 and wd <= 7
@@ -532,7 +538,7 @@ def effects_problem(d: bytes) -> str:
     """In a few words, why read_effects_full found nothing (4.22.6)."""
     if len(d) < 13:
         return "the controller's answer ends early"
-    if d[-8] != 0:
+    if d[-8] not in BEFORE_CLOCK:
         return "something unknown follows the effects lists"
     y, mo, dy, hh, mi, ss, wd = d[-7:]
     if not (1 <= mo <= 12 and 1 <= dy <= 31 and hh <= 23 and mi <= 59 and ss <= 59 and wd <= 7):
@@ -563,12 +569,12 @@ def read_effects_full(d: bytes):
 
 def _effects_layout(d: bytes):
     """(lightning, pairs, offered) or None; see read_effects_full."""
-    if len(d) < 13 or d[-8] != 0:
+    if len(d) < 13 or d[-8] not in BEFORE_CLOCK:
         return None
     y, mo, dy, hh, mi, ss, wd = d[-7:]
     if not (1 <= mo <= 12 and 1 <= dy <= 31 and hh <= 23 and mi <= 59 and ss <= 59 and wd <= 7):
         return None
-    end = len(d) - 8                       # the 00 before the clock
+    end = len(d) - 8                       # the 00 (or 01, 4.45.1) before the clock
     found = []
     for m in range(0, 31):
         p = end - 2 * m - 1

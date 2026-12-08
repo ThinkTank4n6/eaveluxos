@@ -93,6 +93,24 @@ class Compact(unittest.TestCase):
             link._kept_if_short(answer(LENS, bytes(13)))
             saved.assert_called_once()
 
+    def test_4451_a_01_before_the_clock(self):
+        """A 4.45.0 owner's controller, Dec 8: laid out as Len's but 01 just
+        before the clock. Read, with its effects; anything else still isn't."""
+        end = tail(lightning=[5], pairs=[(1, 3), (0, 5)])
+        one = end[:-8] + bytes([1]) + end[-7:]
+        st = L.read_state(answer(LENS, one))
+        self.assertTrue(st["compact"])
+        self.assertEqual(len(st["patterns"]), 11)
+        self.assertEqual(st["effects"], [(1, 3), (0, 5)])
+        self.assertEqual(st["effects_lightning"], [5])
+        two = end[:-8] + bytes([2]) + end[-7:]
+        with self.assertRaises(L.ShortList):
+            L.read_state(answer(LENS, two))
+        self.assertEqual(L.effects_problem(two), "something unknown follows the effects lists")
+        r = subprocess.run([sys.executable, str(ROOT / "tests" / "repro_min_byte_before_clock.py"), "--fixed"],
+                           capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertIn("OK: read", r.stdout)
+
     def test_the_repro(self):
         r = subprocess.run([sys.executable, str(ROOT / "tests" / "repro_min_compact_records.py"), "--fixed"],
                            capture_output=True, text=True, encoding="utf-8", timeout=30)

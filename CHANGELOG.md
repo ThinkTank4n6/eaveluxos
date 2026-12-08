@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.45.1: one more controller read in full
+
+- **A 4.45.0 owner's controller** (Dec 8: "53 patterns said, room for 50 ...
+  isn't laid out like any seen so far") sent its `lan-unread` copy. Its 53
+  patterns (5 built-in effects, in the 32 bytes 4.43.3 reads) and its
+  effects (Lightning #7, #6, #30; Snowflake #9, #57, #13) are laid out as
+  Len's, but the byte just before the controller's clock is 01, where every
+  controller seen until then had 00, and the reader required 00. Either is
+  accepted now, nothing else; the byte is only read, never written (setting
+  Lightning and Snowflake sends just the pairs). Its meaning isn't known.
+  Repro: `tests/repro_min_byte_before_clock.py`.
+- Seen in the same copy: a daily timer can run past midnight (22:01 to
+  05:00, every day), noted for the backup timer over the home network.
+
 ## 4.45.0: the controllers' own timers, read over the home network
 
 The backup timer has been paused since 4.3.9: every "can't read the
