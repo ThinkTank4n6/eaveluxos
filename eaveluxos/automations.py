@@ -220,7 +220,7 @@ def watch_teams(gd, autos: list[dict]) -> dict:
     """Teams the scoreboard must watch for automations even when their score
     celebrations are off: key -> the team settings, flagged automation_only."""
     from .gameday import GameDayError, check_team, team_key
-    from .schedule import CELEBRATE_POINTS
+    from .schedule import celebrate_points
     wanted = {a["when"].get("team") for a in autos if a["enabled"] and a["when"]["type"] in GAME_EVENTS}
     if not wanted or not isinstance(gd, dict):
         return {}
@@ -234,7 +234,7 @@ def watch_teams(gd, autos: list[dict]) -> dict:
             continue
         key = team_key(c["league"], c["team"])
         if "any" in wanted or key in wanted:
-            mp = t.get("min_points", CELEBRATE_POINTS[c["league"]])
+            mp = t.get("min_points", celebrate_points(c["league"]))
             out[key] = {**c, "effect": None, "seconds": 0, "min_points": mp if isinstance(mp, int) and not isinstance(mp, bool) else 1,
                         "only_when_on": False, "sound": None, "automation_only": True}
     return out

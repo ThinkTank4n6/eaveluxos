@@ -39,7 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from zoneinfo import available_timezones
 
-from . import alerts, automations, autostart, calfeed, camcheck, clocksync, countdown, homeassistant, catalog, community, gameday, holidays, keepawake, lanlink, localmode, presence, remote, restore, scores, sharecode, sound, updates, winfirewall
+from . import alerts, automations, autostart, calfeed, camcheck, clocksync, countdown, homeassistant, catalog, community, gameday, holidays, keepawake, lanlink, localmode, nighttimer, presence, remote, restore, scores, sharecode, sound, updates, winfirewall
 from .api import TrimlightAPI, TrimlightError, port_base
 from .controller import Controller
 from . import safety
@@ -233,7 +233,8 @@ ADMIN_GETS = {"/api/remote", "/api/users", "/api/safety/backup", "/api/backups",
               "/api/audit", "/api/tokens",                       # 4.17
               "/api/invites",                                    # 4.29
               "/api/homeassistant",                              # 4.37
-              "/api/camera"}                                     # 4.38
+              "/api/camera",                                     # 4.38
+              "/api/safety/timers"}                              # 4.45
 # Household settings only an Administrator may change. "community" is the
 # address the app computer fetches the pattern library from: anyone who could
 # set it could make this computer request any address on the home network.
@@ -475,6 +476,7 @@ class App:
         self.calendar = calfeed.CalendarFeed(self.store.dir, on_change=self.rebuild)  # calendar-driven lights (4.31)
         # 4.39: this computer's clock against internet time, for street shows
         self.clock = clocksync.Clock()
+        self.timerwatch = nighttimer.TimerWatch(self._timer_check)            # 4.45
         from . import schedule as _schedule
         _schedule.street_offset = lambda: self.clock.offset
         # 4.41: countdowns, on internet time
@@ -615,6 +617,7 @@ class App:
             self.ha.start()                                                      # 4.37
             self.cam.start()                                                     # 4.38
             self.clock.start()                                                   # 4.39
+            self.timerwatch.start()                                              # 4.45
             self.countdowns.start()                                              # 4.41
             self.scores.start(lambda: {**self.cfg.watch, **self.cfg.celebrate} if self.cfg else {}, self.gameday.dates,
                               lambda: self.cfg.loc.now() if self.cfg else datetime.now())
@@ -1505,8 +1508,8 @@ class App:
     def gameday_teams(self, league: str) -> dict:
         """4.24: a league's teams from ESPN, with their colors, for the team
         picker. Kept for a day; ESPN is asked at most once a minute a league."""
-        if league not in gameday.LEAGUES:
-            raise ApiError("Choose a league.")
+        if gameday.league_info(league) is None:
+            raise ApiError("Choose a league, or type an ESPN soccer league code like eng.3.")
         cache = self.__dict__.setdefault("_gd_teams", {})
         got = cache.get(league)
         now = time.time()
@@ -1525,7 +1528,12 @@ class App:
         teams = self.gameday.summary(self.game_teams(), today)
         for t in teams:
             t["live"] = live.get(t["key"])
-        return {"presets": gameday.PRESETS, "leagues": {k: v[1] for k, v in gameday.LEAGUES.items()},
+        leagues = {k: v[1] for k, v in gameday.LEAGUES.items()}
+        for t in teams:                       # 4.44: another ESPN soccer league, by its code
+            info = gameday.league_info(t.get("league") or "")
+            if info and t["league"] not in leagues:
+                leagues[t["league"]] = info[1]
+        return {"presets": gameday.PRESETS, "leagues": leagues, "soccer": list(gameday.SOCCER),
                 "teams": teams, "points": dict(CELEBRATE_POINTS)}
 
     def mood(self, level, tab=None) -> dict:
@@ -2578,6 +2586,9 @@ class App:
         result = None
         if kind == "end" and us is not None and them:
             result = "win" if us > them[0] else "loss" if us < them[0] else "tie"
+            # 4.44: level on goals but decided on penalties: ESPN marks the winner
+            if result == "tie" and game.get("winner"):
+                result = "win" if game["winner"] == team["team"] else "loss"
         if result == "win" and team.get("win_effect"):
             self.celebrate_win(team)
         self._auto_event({"type": "game_start" if kind == "start" else "game_end", "team": team["key"],
@@ -2925,8 +2936,18 @@ class App:
                         "online": None if con is None else con == 1, "firmware": d.get("fwVersionName"),
                         "address": self._lan_address(dev) or None, **self.health.summary(dev),
                         # 4.36: the home-network check while the cloud couldn't be read
-                        "watch": (self.ctrl.lan_watch.get(dev) if self.ctrl else None)})
+                        "watch": (self.ctrl.lan_watch.get(dev) if self.ctrl else None),
+                        # 4.45 review #3: its own daily timers, when on (not for the hand-off)
+                        "own_timers": self._own_timer_lines(dev)})
         return {"devices": out, "now": time.time()}
+
+    def _own_timer_lines(self, dev: str):
+        x = (self.timerwatch.last or {}).get(dev) if getattr(self, "timerwatch", None) else None
+        if not x or self._handoff():
+            return None
+        on = nighttimer.own_timers_on(x.get("daily"))
+        return [f"timer {t['id'] + 1}, {t['start']}\u2013{t['end']}" + (f" ({t['pattern']})" if t.get("pattern") else "")
+                for t in on] or None
 
     def health_check(self, dev: str | None = None) -> dict:
         """List the controllers again (online, firmware), read each one's
@@ -3201,7 +3222,8 @@ class App:
     # --- 4.9: celebration sounds (sound.py) -------------------------------------
 
     def _sound_file(self, team: str) -> Path:
-        if not re.fullmatch(r"[a-z]{2,8}-[a-z0-9]{1,6}", team or ""):
+        # 4.44: soccer leagues (soc.eng.3) and college numbers of 7 digits
+        if not re.fullmatch(r"(?:[a-z]{2,8}|soc(?:\.[a-z0-9_]{1,20}){2,4})-[a-z0-9]{1,7}", team or "") or ".." in team:
             raise ApiError("That isn't a team.")
         return self.store.dir / "sounds" / f"{team}.sound"
 
@@ -3306,7 +3328,86 @@ class App:
             out["unreadable"] = ("12006" in (c.read_error or ""), "your controller")
         u = self.updates.summary()
         out["update"] = (bool(u["newer"]), u["latest"] or "")
+        on = self._own_timers_on()                                            # 4.45
+        out["own_timers"] = (bool(on), " ".join(on))
         return out
+
+    # --- 4.45: the controllers' own daily timers (nighttimer.py), read only ----
+
+    def _run_devices(self) -> list:
+        """The controllers this app runs, with an address on the home network."""
+        try:
+            acct = self._account()
+        except Exception:
+            return []
+        return [d["id"] for d in acct if self._lan_address(d["id"])]
+
+    def _timer_check(self) -> dict:
+        """TimerWatch's reads: each controller's two daily timers, over the home
+        network (the read every Local mode panel does; nothing is written)."""
+        if self.lanshow.running():
+            raise RuntimeError("a music show from this computer is using the connection")
+        out = {}
+        for dev in self._run_devices():
+            try:
+                st = self.local_state(fresh=True, dev=dev)
+                out[dev] = {"name": self._name_of(dev), "daily": st.get("daily"), "patterns": st["patterns"],
+                            "at": time.time(), "error": None}
+            except ApiError as e:
+                out[dev] = {"name": self._name_of(dev), "daily": None, "patterns": [], "at": time.time(), "error": str(e)}
+        on = [x["name"] for x in out.values() if nighttimer.own_timers_on(x["daily"])]
+        if on and self._handoff():
+            log.info("The controller's own daily timers are on (%s), for the hand-off when EaveLuxOS is quit.",
+                     ", ".join(on))
+        elif on:
+            log.warning("The controller's own daily timers are on (%s): they can turn the lights on or off by "
+                        "themselves while this app runs the schedule. Turn them off in the Trimlight Edge app.",
+                        ", ".join(on))
+        return out
+
+    def _handoff(self) -> bool:
+        """4.45 review #1: "When EaveLuxOS is quit, hand the lights to the
+        controller's own timers" (4.29.1) needs them on, as its help says;
+        then they're on on purpose (tests/repro_min_own_timers_handoff.py)."""
+        return bool((self.store.settings.get("lan") or {}).get("timer_on_quit"))
+
+    def _own_timers_on(self) -> list:
+        """Sentences for an alert, one per controller whose timers are on."""
+        if not self.cfg or not getattr(self, "timerwatch", None) or self._handoff():
+            return []
+        out = []
+        for x in (self.timerwatch.last or {}).values():
+            on = nighttimer.own_timers_on(x.get("daily"))
+            if on:
+                what = "; ".join(f"timer {t['id'] + 1}, {t['start']}\u2013{t['end']}"
+                                 + (f" ({t['pattern']})" if t.get("pattern") else "") for t in on)
+                out.append(f"{x.get('name') or 'A controller'}: {what}.")
+        return out
+
+    def timers_view(self, dev: str | None = None, fresh: bool = False) -> dict:
+        """Backup timer panel (4.45): for each controller this app runs over the
+        home network, its two daily timers as read, what they would hold
+        tonight, and what writing that would change. Nothing is written."""
+        if fresh:
+            self.timerwatch.run_once()
+        out = []
+        now = self.cfg.loc.now() if self.cfg else datetime.now().astimezone()
+        for d, x in sorted((self.timerwatch.last or {}).items(), key=lambda kv: str(kv[1].get("name"))):
+            if dev and d != dev:
+                continue
+            item = {"device": d, "name": x.get("name"), "daily": x.get("daily"), "error": x.get("error"),
+                    "at": x.get("at"), "on": nighttimer.own_timers_on(x.get("daily"))}
+            if self.cfg and x.get("daily") is not None:
+                entries, slots = self.safety.plan(self.cfg, now, self.clock_offset(), d)
+                p = nighttimer.plan_daily(entries, slots, x.get("patterns"), now.date())
+                item.update(plan=p["timers"], skipped=p["skipped"], left_out=p["left_out"],
+                            changes=nighttimer.changes(x.get("daily"), p["timers"]))
+            out.append(item)
+        return {"controllers": out, "checked_at": self.timerwatch.at, "error": self.timerwatch.error,
+                "handoff": self._handoff(), "can_write": False, "every_hours": nighttimer.EVERY // 3600,
+                "why_not": "The message that sets a daily timer over the home network hasn't been captured byte "
+                           "for byte yet, and nothing is sent to the controller from a guess. Until then this shows "
+                           "what it would set."}
 
     def restore_patterns(self, name, ids) -> dict:
         """Put patterns from a controller backup back on that controller,
@@ -3820,8 +3921,8 @@ class App:
                 continue
             k = gameday.team_key(c["league"], c["team"])
             for d in sorted(dates.get(k, ())):
-                out.setdefault(d, []).append({"team": c["name"], "league": gameday.LEAGUES[c["league"]][1],
-                                              "sport": gameday.LEAGUES[c["league"]][0].split("/")[0],
+                out.setdefault(d, []).append({"team": c["name"], "league": gameday.league_info(c["league"])[1],
+                                              "sport": gameday.league_info(c["league"])[0].split("/")[0],
                                               "start": starts.get(k, {}).get(d), "lights": lights, "celebrate": cel})
         for v in out.values():
             v.sort(key=lambda g: g["start"] or "99")
@@ -4427,6 +4528,8 @@ def make_server(app: App, host: str, port: int):
                 return app.calendar_view(self._is_admin() and not self._user().get("token"))
             if path == "/api/safety":
                 return app.safety_status()
+            if path == "/api/safety/timers":          # 4.45: the controllers' own daily timers (read only)
+                return app.timers_view(q.get("device") or None, fresh=q.get("fresh") == "1")
             if path == "/api/history":
                 return app.store.history(max(1, min(100, int(q.get("limit", 30)))))
             if path == "/api/photos":

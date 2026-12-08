@@ -44,6 +44,50 @@ LEAGUES = {"nfl": ("football/nfl", "NFL"), "mlb": ("baseball/mlb", "MLB"),
            "mchk": ("hockey/mens-college-hockey", "NCAA men's hockey"),
            "wchk": ("hockey/womens-college-hockey", "NCAA women's hockey")}
 COLLEGE = ("cfb", "mcbb", "wcbb", "mchk", "wchk")
+# 4.44: soccer (a request on Dec 7: "add MLS ... soccer/usa.1 in the ESPN
+# feed", and the other leagues ESPN lists). Each code checked against ESPN on
+# Dec 7, 2026. Soccer is different from the others in three ways, all seen
+# in ESPN's answers that day: teams are found by ESPN's team number only (the
+# Union's schedule by "phi" lists no games, by 10739 all 37); a schedule asked
+# for season type 2 or 3 lists none (soccer numbers its seasons otherwise), so
+# it's asked for without one, which lists the regular season and playoffs;
+# and a game decided on penalties ends level (1-1, the shootout kept apart),
+# with ESPN marking the winner.
+SOCCER = {"mls": ("usa.1", "MLS"), "nwsl": ("usa.nwsl", "NWSL"), "usl": ("usa.usl.1", "USL Championship"),
+          "usoc": ("usa.open", "U.S. Open Cup"), "lcup": ("concacaf.leagues.cup", "Leagues Cup"),
+          "ccc": ("concacaf.champions", "Concacaf Champions Cup"), "gold": ("concacaf.gold", "Concacaf Gold Cup"),
+          "ligamx": ("mex.1", "Liga MX"), "epl": ("eng.1", "Premier League"),
+          "efl": ("eng.2", "EFL Championship"), "facup": ("eng.fa", "FA Cup"), "carabao": ("eng.league_cup", "Carabao Cup"),
+          "laliga": ("esp.1", "LALIGA"), "bund": ("ger.1", "Bundesliga"), "seriea": ("ita.1", "Serie A"),
+          "ligue1": ("fra.1", "Ligue 1"), "ered": ("ned.1", "Eredivisie"), "primeira": ("por.1", "Primeira Liga"),
+          "spfl": ("sco.1", "Scottish Premiership"), "ucl": ("uefa.champions", "UEFA Champions League"),
+          "uel": ("uefa.europa", "UEFA Europa League"), "uecl": ("uefa.europa.conf", "UEFA Conference League"),
+          "euro": ("uefa.euro", "UEFA EURO"), "wc": ("fifa.world", "FIFA World Cup"),
+          "wwc": ("fifa.wwc", "FIFA Women's World Cup"), "cwc": ("fifa.cwc", "FIFA Club World Cup"),
+          "brasil": ("bra.1", "Brazil S\u00e9rie A"), "argpd": ("arg.1", "Argentina Liga Profesional"),
+          "libert": ("conmebol.libertadores", "CONMEBOL Libertadores")}
+LEAGUES.update({k: (f"soccer/{code}", name) for k, (code, name) in SOCCER.items()})
+# Any other soccer league ESPN lists, by its code: "soc." + the code, such as
+# soc.eng.3 for League One. Letters, digits and _ between dots, no "..", so
+# it's safe in an address and a file name.
+OTHER_SOCCER = re.compile(r"soc\.([a-z]{2,12}(?:\.[a-z0-9_]{1,20}){1,3})")
+
+
+def league_info(league: str):
+    """(ESPN's path, a name) for a league key, or None (4.44)."""
+    if league in LEAGUES:
+        return LEAGUES[league]
+    m = OTHER_SOCCER.fullmatch(league or "")
+    return (f"soccer/{m.group(1)}", f"ESPN soccer {m.group(1)}") if m else None
+
+
+def is_soccer(league: str) -> bool:
+    return (league_info(league) or ("",))[0].startswith("soccer/")
+
+
+def by_number(league: str) -> bool:
+    """Teams saved by ESPN's team number: colleges (4.24) and soccer (4.44)."""
+    return league in COLLEGE or is_soccer(league)
 # College scoreboards list only ranked or featured games unless asked for a
 # division (ESPN's groups: 80 FBS, 81 FCS, 50 Division I basketball); each is
 # tried in turn until the team is found. Hockey's boards are short anyway.
@@ -66,6 +110,11 @@ PRIORITY = 250
 # the lights end even if the end of the game wasn't heard (minutes).
 GAME_MAX_MINUTES = {"nfl": 240, "cfb": 255, "mlb": 240, "nba": 180, "wnba": 165, "mcbb": 165, "wcbb": 165,
                     "nhl": 195, "mchk": 195, "wchk": 195}
+SOCCER_MAX_MINUTES = 180        # 4.44: extra time and a shootout (as asked on Dec 7)
+
+
+def game_max_minutes(league: str) -> int:
+    return SOCCER_MAX_MINUTES if is_soccer(league) else GAME_MAX_MINUTES[league]
 # (team key, the evening's date "YYYY-MM-DD") -> when the game ended (epoch
 # seconds), from the live scoreboard (scores.py, server.on_game); game-time
 # rules end that many minutes after it.
@@ -91,6 +140,8 @@ PRESETS = [
     {"id": "mlb-phi", "name": "Phillies", "league": "mlb", "team": "phi", "colors": ["#E81828", "#FFFFFF", "#002D72"]},
     {"id": "nba-phi", "name": "76ers", "league": "nba", "team": "phi", "colors": ["#006BB6", "#FFFFFF", "#ED174C"]},
     {"id": "nhl-phi", "name": "Flyers", "league": "nhl", "team": "phi", "colors": ["#F74902", "#FFFFFF", "#F74902"]},
+    # 4.44: ESPN's number and colors for the Union (navy, gold) and their light blue
+    {"id": "mls-10739", "name": "Union", "league": "mls", "team": "10739", "colors": ["#051F31", "#E0D0A6", "#2592C6"]},
 ]
 
 
@@ -107,16 +158,21 @@ def check_team(t) -> dict:
     if not isinstance(t, dict):
         raise GameDayError("Each game-day team must be an object.")
     league, team = str(t.get("league", "")).lower(), str(t.get("team", "")).lower()
-    if league not in LEAGUES:
-        raise GameDayError("Game-day league must be one of: " + ", ".join(LEAGUES) + ".")
+    if league_info(league) is None:
+        raise GameDayError("Game-day league must be one of: " + ", ".join(LEAGUES) +
+                           ", or soc. and an ESPN soccer league code, like soc.eng.3.")
     if not TEAM_RE.fullmatch(team):
         raise GameDayError("Game-day team must be ESPN's short team code, like phi, or its team number.")
+    if is_soccer(league) and not team.isdigit():
+        # 4.44: ESPN lists no games for a soccer team by its letters
+        raise GameDayError("A soccer team must be ESPN's team number, like 10739 for the Philadelphia Union: "
+                           "pick it from the list.")
     name = str(t.get("name") or team.upper()).strip()[:30]
     return {"league": league, "team": team, "name": name}
 
 
 def schedule_url(league: str, team: str, seasontype: int | None = None) -> str:
-    url = f"{HOST}{LEAGUES[league][0]}/teams/{team}/schedule"
+    url = f"{HOST}{league_info(league)[0]}/teams/{team}/schedule"
     return url + (f"?seasontype={seasontype}" if seasontype else "")
 
 
@@ -172,7 +228,7 @@ def parse_starts(raw: bytes, tz) -> dict:
 
 
 def teams_url(league: str) -> str:
-    return f"{HOST}{LEAGUES[league][0]}/teams?limit=1000"
+    return f"{HOST}{league_info(league)[0]}/teams?limit=1000"
 
 
 def _hex(c) -> str | None:
@@ -199,7 +255,7 @@ def parse_teams(raw: bytes, league: str) -> list[dict]:
             continue
         tid, abbr = str(t.get("id") or "").strip(), str(t.get("abbreviation") or "").strip()
         name = str(t.get("displayName") or t.get("name") or abbr).strip()[:40]
-        code = tid if league in COLLEGE or not TEAM_RE.fullmatch(abbr.lower()) else abbr.lower()
+        code = tid if by_number(league) or not TEAM_RE.fullmatch(abbr.lower()) else abbr.lower()
         if not TEAM_RE.fullmatch(code) or not name:
             continue
         cols = [c for c in (_hex(t.get("color")), _hex(t.get("alternateColor"))) if c]
@@ -296,6 +352,20 @@ class GameDays:
         with self.busy:
             return self._refresh(teams, tz)
 
+    def _starts(self, t, tz) -> dict:
+        """A team's game dates and start times. Raises GameDayError."""
+        if is_soccer(t["league"]):
+            # 4.44: no season type: it lists the regular season and playoffs
+            return parse_starts(self.fetch(schedule_url(t["league"], t["team"])), tz)
+        starts = parse_starts(self.fetch(schedule_url(t["league"], t["team"], SEASONS[0])), tz)
+        try:                         # playoffs too, when there are any
+            for d, hm in parse_starts(self.fetch(schedule_url(t["league"], t["team"], SEASONS[1])), tz).items():
+                if starts.get(d) is None or (hm is not None and hm < starts[d]):
+                    starts[d] = hm
+        except GameDayError:
+            pass
+        return starts
+
     def _refresh(self, teams, tz) -> bool:
         changed = False
         self.tz_used = str(tz)
@@ -303,13 +373,7 @@ class GameDays:
             k = team_key(t["league"], t["team"])
             dates, err, starts = None, None, {}
             try:
-                starts = parse_starts(self.fetch(schedule_url(t["league"], t["team"], SEASONS[0])), tz)
-                try:                         # playoffs too, when there are any
-                    for d, hm in parse_starts(self.fetch(schedule_url(t["league"], t["team"], SEASONS[1])), tz).items():
-                        if starts.get(d) is None or (hm is not None and hm < starts[d]):
-                            starts[d] = hm
-                except GameDayError:
-                    pass
+                starts = self._starts(t, tz)
                 dates = set(starts)
                 if not dates:
                     # 4.3.2: an answer listing no games at all (a rollover at

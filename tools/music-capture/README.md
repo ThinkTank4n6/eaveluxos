@@ -86,6 +86,24 @@ Leave about 20 seconds between steps and write each one down:
 The report's "music pattern" number for step 2 is the last one (counting
 from 0).
 
+### Daily timers (4.45, for the backup timer over the home network)
+
+EaveLuxOS can read the controller's two daily timers, but it sends nothing
+it hasn't seen the Trimlight app send. This capture shows how the app sets
+one. Leave about 20 seconds between steps and write each one down:
+
+1. Open the Trimlight Edge app and your controller, then the **timer
+   (clock) tab**.
+2. Turn **daily timer 1** on: start **6:00 PM**, end **11:00 PM**, any
+   saved pattern, **every day**. Save.
+3. Change its end to **11:30 PM**. Save.
+4. Turn daily timer 1 **off** again. Save.
+5. Leave the timer tab.
+
+Put timer 1 back the way you had it afterward (EaveLuxOS shows what it was
+under Setup › Lights & controller › Backup timer). The report lists each one
+as "set daily timer 1" with what it held, and the bytes after it.
+
 Read the report before sharing it. It can include the controller's ID or
 name. Share `report.md` (and the capture, if you're comfortable) to work out
 the messages.

@@ -949,6 +949,12 @@ CELEBRATE_POINTS = {"nfl": 3, "mlb": 1, "nhl": 1, "nba": 3,
                     "wnba": 3, "cfb": 3, "mcbb": 3, "wcbb": 3, "mchk": 1, "wchk": 1}
 
 
+def celebrate_points(league: str) -> int:
+    """The score that counts as a celebration (4.44: every goal in soccer;
+    a shootout isn't in the score, so its kicks are never celebrated)."""
+    return CELEBRATE_POINTS.get(league, 1)
+
+
 def _celebrations(gd, effects: dict) -> dict:
     """Score celebrations (3.16): team key -> {"name", "league", "team",
     "effect", "seconds", "min_points"} for teams with celebrations on."""
@@ -993,7 +999,7 @@ def _celebrations(gd, effects: dict) -> dict:
             # Review #5 (4.3.6): with game-day lights off, _game_rules doesn't
             # look, so a team whose pattern is gone would silently never celebrate.
             raise ConfigError(f"Game day '{c['name']}': choose a pattern for its celebrations.")
-        mp = t.get("min_points", CELEBRATE_POINTS[c["league"]])
+        mp = t.get("min_points", celebrate_points(c["league"]))
         if not isinstance(mp, int) or isinstance(mp, bool) or not 1 <= mp <= 10:
             raise ConfigError(f"{c['name']}: celebrate scores of 1 to 10 points or more.")
         snd = t.get("sound")
@@ -1060,7 +1066,7 @@ def _game_rules(gd, effects: dict, order0: int, gamedates: dict, taken_names=(),
     game dates, above seasonal rules. 4.25: game-time lights instead run from
     a little before the game starts until a little after it ends (one rule per
     start time), ending early when the scoreboard says the game is over."""
-    from .gameday import GAME_MAX_MINUTES, LEAGUES, PRIORITY, GameDayError, check_team, team_key
+    from .gameday import PRIORITY, GameDayError, check_team, game_max_minutes, league_info, team_key
     if gd is None:
         return []
     if not isinstance(gd, dict) or not isinstance(gd.get("teams", []), list):
@@ -1090,7 +1096,7 @@ def _game_rules(gd, effects: dict, order0: int, gamedates: dict, taken_names=(),
         # rule of your own named the same), 3.15.1.
         name = f"{c['name']} game day"
         if name in used:
-            name = f"{c['name']} ({LEAGUES[c['league']][1]}) game day"
+            name = f"{c['name']} ({league_info(c['league'])[1]}) game day"
         key = team_key(c["league"], c["team"])
         dates = set(gamedates.get(key, ()))
         gt = game_time_settings(t, c["name"])
@@ -1108,7 +1114,7 @@ def _game_rules(gd, effects: dict, order0: int, gamedates: dict, taken_names=(),
                 continue                                   # time not known yet: no lights rather than a guess
             h, m = (int(x) for x in hm.split(":"))
             on_min = h * 60 + m - gt["before"]
-            off_min = h * 60 + m + GAME_MAX_MINUTES[c["league"]] + gt["after"]
+            off_min = h * 60 + m + game_max_minutes(c["league"]) + gt["after"]
             on = f"{(on_min // 60) % 24:02d}:{on_min % 60:02d}"
             if not gt["daytime"] and loc is not None:
                 # a day game lights up only once it's dark: from sunset, if it's still on

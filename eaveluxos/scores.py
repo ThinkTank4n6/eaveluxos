@@ -23,7 +23,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from .gameday import BOARD_QUERIES, HOST, LEAGUES, GameDayError, _fetch
+from .gameday import BOARD_QUERIES, HOST, GameDayError, _fetch, league_info
 
 log = logging.getLogger("eaveluxos.scores")
 LIVE_EVERY = 20          # seconds between checks while a game is on
@@ -41,7 +41,7 @@ def scoreboard_url(league: str, day: date | None = None, query: str = "") -> str
     """Today's board, or a given day's (ESPN's dates=YYYYMMDD); query: a
     college division (BOARD_QUERIES, 4.24)."""
     q = "&".join(x for x in (f"dates={day:%Y%m%d}" if day else "", query) if x)
-    return f"{HOST}{LEAGUES[league][0]}/scoreboard" + (f"?{q}" if q else "")
+    return f"{HOST}{league_info(league)[0]}/scoreboard" + (f"?{q}" if q else "")
 
 
 def _as_code(g: dict, team: str):
@@ -53,7 +53,8 @@ def _as_code(g: dict, team: str):
     if abbr is None or abbr not in g["teams"]:
         return None
     return {**g, "teams": {(team if a == abbr else a): s for a, s in g["teams"].items()},
-            "home": team if g.get("home") == abbr else g.get("home")}
+            "home": team if g.get("home") == abbr else g.get("home"),
+            "winner": team if g.get("winner") == abbr else g.get("winner")}
 
 
 def pick_game(games: list, team: str):
@@ -84,7 +85,7 @@ def parse_games(raw: bytes) -> list[dict]:
         state = str((typ or {}).get("state") or "").lower()
         if state not in ("pre", "in", "post"):
             continue
-        teams, home, ids = {}, None, {}
+        teams, home, ids, winner = {}, None, {}, None
         for c in comp.get("competitors") or []:
             if not isinstance(c, dict):
                 continue
@@ -100,6 +101,8 @@ def parse_games(raw: bytes) -> list[dict]:
                     ids[tid] = abbr                 # 4.24: colleges are saved by team number
                 if c.get("homeAway") == "home":
                     home = abbr                 # 4.11: for automations' home and away
+                if c.get("winner") is True:
+                    winner = abbr               # 4.44: a shootout ends level on goals
         start = None
         s = ev.get("date")
         if isinstance(s, str):
@@ -111,9 +114,11 @@ def parse_games(raw: bytes) -> list[dict]:
                 start = None
         out.append({"id": str(ev.get("id") or ""), "state": state, "start": start,
                     "detail": str((typ or {}).get("shortDetail") or "")[:40], "teams": teams, "home": home,
-                    "ids": ids})
+                    "ids": ids, "winner": winner})
     return out
 
+
+TAKEN_BACK = 300            # 4.44: seconds a lower score must last to count as taken back for good
 
 class ScoreWatch:
     def __init__(self, on_score, fetch=None, now=time.time, on_game=None):
@@ -129,6 +134,7 @@ class ScoreWatch:
         self.lock = threading.Lock()
         self.last: dict = {}            # (game id, team key) -> score
         self.high: dict = {}            # (game id, team key) -> highest score seen (no second party after a review)
+        self.low_since: dict = {}       # 4.44: (game id, team key) -> when the score fell below its highest
         self.live_game: dict = {}       # team key -> {"day": date, "seen": t} for a game being played
         self.last_party: dict = {}      # team key -> time of the last celebration
         self.next_at: dict = {}         # league -> time of the next check
@@ -238,6 +244,14 @@ class ScoreWatch:
                                    "vs": others[0][0].upper() if others else "", "them": others[0][1] if others else None}
             k = (g["id"], t["key"])
             before = self.last.get(k)
+            # 4.44 review #1: a score taken back and not restored within 5
+            # minutes (VAR, a review that stood) is the score now, so the next
+            # real score is celebrated; restored sooner, it isn't celebrated
+            # twice, as before (tests/repro_min_var_goal.py).
+            low = self.low_since.get(k)
+            if low is not None and before is not None and now - low >= TAKEN_BACK:
+                self.high[k] = before
+                self.low_since.pop(k, None)
             base = max(before, self.high.get(k, before)) if before is not None else None
             if (g["state"] == "in" and base is not None and score - base >= t["min_points"]
                     and now - self.last_party.get(t["key"], 0) < COOLDOWN):
@@ -247,7 +261,11 @@ class ScoreWatch:
                 return LIVE_EVERY
             self.last[k] = score
             self.high[k] = max(score, self.high.get(k, score))
-            for d in (self.last, self.high):
+            if score < self.high[k]:
+                self.low_since.setdefault(k, now)
+            else:
+                self.low_since.pop(k, None)
+            for d in (self.last, self.high, self.low_since):
                 while len(d) > KEEP_GAMES:
                     del d[next(iter(d))]
         if g["state"] == "in" and base is not None and score - base >= t["min_points"]:

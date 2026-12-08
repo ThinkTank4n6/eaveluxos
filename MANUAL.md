@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.43.4 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.0 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,21 @@ settings.*
 ---
 
 ## What's new
+
+**4.45: the controllers' own timers**
+- **Setup › Lights & controller › Backup timer** reads each controller's
+  two daily timers over your home network (nothing is changed) and shows
+  what a safer backup timer, set that way, would hold tonight (section 16).
+- When a controller's own timers are on beside this app's schedule, the
+  panel, Controller health and a phone alert say so.
+
+**4.44: soccer on game day**
+- **MLS and 28 more soccer leagues and cups** for game-time lights and
+  score celebrations, from the NWSL and Liga MX to the Premier League, the
+  Champions League and the World Cup, plus any other soccer league on ESPN
+  by its code (section 13, *Game-time lights*). The **Union** are ready-made.
+- A win on penalties gets the win lights, and a goal ruled out by VAR no
+  longer stops the next one from being celebrated.
 
 **4.43: a zone for each port**
 - **4.43.3:** newer controllers with built-in effects in their Pattern
@@ -1020,7 +1035,7 @@ read from your controller.
   it, for example *Christmas (Front)*.
 
 **Teams** (4.32) has two ready-made patterns for every team in the leagues
-game day follows (NFL, NBA, MLB, NHL, WNBA and college), in the team's own
+game day follows (NFL, NBA, MLB, NHL, WNBA, college and soccer), in the team's own
 colors as ESPN lists them: **colors** stands still and **chase** moves along
 the roofline. Choose the **League** and type part of a **Team** name.
 - **Try** shows one on the lights for 15 minutes.
@@ -2154,14 +2169,14 @@ choice for each team.
 > one, about a minute each.
 
 1. Under **Game-time lights**, choose a team in **Add a team…** and tap
-   **Add**. The Eagles, Phillies, 76ers and Flyers come with a team-color
-   pattern made for you. For any other team, choose **Another team…**, pick
+   **Add**. The Eagles, Phillies, 76ers, Flyers and Union (4.44) come with a
+   team-color pattern made for you. For any other team, choose **Another team…**, pick
    the league, start typing the team's name and choose it from the list
    (4.24). It gets a pattern in its own colors, from ESPN. If the list can't
    be loaded, type ESPN's short team code instead (the letters in the team's
-   address on espn.com, for example `nyg` for the Giants) or, for a college,
-   its team number (the number in its espn.com address, for example `213`
-   for Penn State).
+   address on espn.com, for example `nyg` for the Giants) or, for a college
+   or a soccer team, its team number (the number in its espn.com address,
+   for example `213` for Penn State or `10739` for the Philadelphia Union).
 2. Choose when, with **Lights on**:
    - **During the game** (every team unless you choose otherwise, 4.28):
      from a little before the start
@@ -2180,7 +2195,7 @@ choice for each team.
 
 **Under Coming up (4.28).** Schedule › Coming up shows each game of a team
 you follow, with game-time lights or score celebrations on: the Month view
-marks the day with the sport (🏈, 🏒, 🏀, ⚾) and the start time; tap the
+marks the day with the sport (🏈, 🏒, 🏀, ⚾, ⚽) and the start time; tap the
 day, or use List, for "8:15 PM Eagles game · game-time lights · celebrate
 scores". With game-time lights on, the lights' own times show as well, as
 "Eagles game time (8:00 PM)", in a color of their own.
@@ -2191,13 +2206,27 @@ scores". With game-time lights on, the lights' own times show as well, as
 | College football (4.24) | NCAA football (FBS and FCS) |
 | College basketball (4.24) | NCAA men's basketball, NCAA women's basketball |
 | College ice hockey (4.24) | NCAA men's hockey, NCAA women's hockey |
+| Soccer in the US and Mexico (4.44) | MLS, NWSL, USL Championship, U.S. Open Cup, Leagues Cup, Concacaf Champions Cup, Concacaf Gold Cup, Liga MX |
+| Soccer in Europe (4.44) | Premier League, EFL Championship, FA Cup, Carabao Cup, LALIGA, Bundesliga, Serie A, Ligue 1, Eredivisie, Primeira Liga, Scottish Premiership, UEFA Champions League, Europa League, Conference League, UEFA EURO |
+| World soccer (4.44) | FIFA World Cup, Women's World Cup, Club World Cup, Brazil Série A, Argentina Liga Profesional, CONMEBOL Libertadores |
+| Any other soccer league on ESPN (4.44) | **Another ESPN soccer league…**, then its code: the part of the league's espn.com address after `/soccer/`, for example `eng.3` for League One |
+
+**Soccer (4.44).** A team is followed in one competition at a time: to
+follow the Union in MLS and the Leagues Cup too, add it once for each
+(each counts toward the 6 teams). Soccer teams are found by ESPN's team
+number, so choose them from the list. Every goal is celebrated; a game
+decided on penalties ends level on goals, and ESPN says who won the
+shootout, so the win lights still come for the winner (the shootout's kicks
+aren't celebrated as goals). European matches often start in the morning
+here: they light up only once it's dark, unless you tick **Day games too**.
 
 **How it knows when the game is on (4.25).** The start time comes from
 ESPN's schedule. The end comes from ESPN's live scoreboard, followed during
 the game whether or not score celebrations are on: the lights end the
 chosen minutes after the final score. If the score can't be followed (ESPN
 can't be reached), they end when the longest game of that sport usually
-would (4 hours for the NFL and MLB, 4¼ for college football, 3 for the NBA,
+would (4 hours for the NFL and MLB, 4¼ for college football, 3 for the NBA
+and soccer (extra time and penalties, 4.44),
 2¾ for the WNBA and college basketball, 3¼ for hockey). A game whose start
 time ESPN hasn't set yet gets no lights until it has one. In an MLB
 doubleheader, the lights start with the first game and end with the first
@@ -2247,11 +2276,13 @@ when one switch ran both, keep working as they were.
   says so: check the team code. For an MLB doubleheader, the game being played
   is followed. A game that runs past midnight is followed until it ends (until
   4 AM at the latest), and a score ESPN takes back after a review and then
-  restores isn't celebrated twice.
+  restores isn't celebrated twice. A score taken back for good (a goal
+  ruled out by VAR, a touchdown overturned) stops counting after 5 minutes,
+  so the team's next real score is celebrated (4.44).
 - What counts as a score: NFL and college football field goals and
   touchdowns (not the extra point), every MLB run and every NHL or college
-  hockey goal, and NBA, WNBA and college basketball 3-pointers (ordinary
-  baskets are too frequent).
+  hockey goal, every soccer goal (4.44), and NBA, WNBA and college basketball
+  3-pointers (ordinary baskets are too frequent).
 - College scoreboards on ESPN show only ranked games unless asked for a
   division, so EaveLuxOS asks for Division I (football: FBS, then FCS if the
   team isn't there). Smaller divisions may not be listed live.
@@ -2715,6 +2746,10 @@ them:
 - the lights can't be reached to turn on or off (after 10 minutes);
 - a controller is offline (after 10 minutes), and again when it's back;
 - Trimlight can't read a controller (code 12006);
+- **a controller's own timers are on** (4.45): its daily timers, set in the
+  Trimlight Edge app, are on while EaveLuxOS runs it, so it can turn the
+  lights on or off by itself (not sent while **When EaveLuxOS is quit, hand
+  the lights to the controller's own timers** is on, which uses them);
 - **EaveLuxOS was off** (4.27): the computer lost power, was shut down or
   restarted without **Quit**, for 5 minutes or more. While the computer is
   off nothing can be sent, so this one comes when it runs again, with the
@@ -3268,6 +3303,40 @@ the meters and Sound delay work the same; set Sound delay by ear.
 > Backup timer shows **Paused**. Your lights keep running from EaveLuxOS as
 > usual; without this computer or the internet they stay as they were last
 > set. What follows describes how it works when it's back.
+
+### The controllers' own timers (4.45)
+
+Each Trimlight Edge controller has two **daily timers** of its own (the
+clock icon in the Trimlight Edge app). A safer backup timer will use them,
+set over your home network instead of through Trimlight's cloud, repeating
+every day: if this computer stops, the controller keeps turning the lights
+on and off each night with the last plan it was given.
+
+**For now it only reads them.** The message the Trimlight app sends to set
+a daily timer hasn't been captured byte for byte, and EaveLuxOS never sends
+a controller anything from a guess. Every 12 hours, and when you tap **Read
+them now**, it reads each controller's timers over your home network (the
+same read Local mode does; nothing is changed). **Setup › Lights &
+controller › Backup timer** shows, for each controller:
+
+- its two daily timers as they are (on or off, times, pattern, repeat);
+- **tonight's plan**: what a backup timer over the home network would set,
+  from your schedule, and what that would change. A timer can only show a
+  pattern saved on the controller (**Patterns › In the Trimlight app**), so
+  a night whose pattern is only in this app is named and left out; with
+  more than two stretches the two longest are kept, and a plan stops at
+  11:59 PM.
+
+**When the controller's own timers are on** while EaveLuxOS runs it, the
+controller can turn the lights on or off by itself whenever it's left in
+Timer mode. The panel, **Controller health** and (if you chose it) a phone
+alert say so. Turn them off in the Trimlight Edge app, unless you use **When
+EaveLuxOS is quit, hand the lights to the controller's own timers** (Setup ›
+Local mode): that option needs them on, so then nothing warns about them.
+
+To help it come sooner, a short capture of the Trimlight app setting a
+daily timer is all that's missing: see `tools/music-capture/README.md`,
+*Daily timers*.
 
 ### After a restart or a power cut (4.15)
 

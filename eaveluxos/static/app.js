@@ -544,6 +544,7 @@ async function usagePanel(box) {
    unreadable, or a new version is out. Administrators only. */
 const ALERT_EVENTS = [['failed', 'The lights can\u2019t be reached to turn on or off (after 10 minutes)'],
   ['offline', 'A controller is offline (after 10 minutes), and again when it\u2019s back'], ['unreadable', 'Trimlight can\u2019t read a controller (code 12006)'],
+  ['own_timers', 'A controller\u2019s own timers are on (set in the Trimlight Edge app), so it can turn the lights on or off by itself'],
   ['down', 'EaveLuxOS was off (a power cut, or the computer shut down or restarted): sent when it runs again'],
   ['update', 'A new EaveLuxOS version is out']];
 // 4.27: what was sent lately, so "I never get alerts" can be checked against the phone
@@ -1279,7 +1280,7 @@ VIEWS.patterns = async (tab) => {
     try { gd = await api('gameday'); } catch (e) { body.innerHTML = `<p class="callout warn">${esc(e.message)}</p>`; return; }
     const lg = gd.leagues[S.tlg] ? S.tlg : 'nfl', ro = role() === 'viewer';
     body.innerHTML = `<div class="panel stack"><div class="row">
-        <label class="field" style="max-width:300px">League<select id="tlg">${Object.entries(gd.leagues).map(([k, n]) => `<option value="${esc(k)}" ${k === lg ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+        <label class="field" style="max-width:300px">League<select id="tlg">${leagueOpts(gd, lg)}</select></label>
         <label class="field grow" style="max-width:340px">Team<input type="search" id="tmq" placeholder="e.g. Eagles" value="${esc(S.tmq || '')}"></label></div>
       <div class="cards" id="tmlist"><p class="muted small">Loading the teams…</p></div>
       <p class="note">Each team’s own colors (as ESPN lists them; black is left out, since it’s a dark gap on the lights): <b>colors</b> stands still, <b>chase</b> moves along the roofline. Adding one puts it in your patterns, in the Teams folder, to change like any other. Game-time lights use the same <i>colors</i> pattern.</p></div>`;
@@ -2148,6 +2149,22 @@ function soundRow(t, i, ro) {
       ${ro ? '' : `<button class="small ghost" data-gdsndpc="${i}">Play on the app computer</button><button class="small ghost danger" data-gdsnddel="${i}">Remove sound</button>`}</div>
     <p class="small muted" style="margin:0">Plays with the celebration, through the speakers of the computer EaveLuxOS runs on; turn its volume up.</p></div>`;
 }
+function gdLeague() {
+  const v = $('#gdleague')?.value || '';
+  if (v !== 'soc?') return v;
+  const code = ($('#gdsoc')?.value || '').trim().toLowerCase().replace(/^soccer\//, '');
+  return SOC_CODE.test(code) ? 'soc.' + code : '';
+}
+/* 4.44: leagues in two groups, US sports and soccer (ESPN's soccer leagues,
+   and another one typed in by its code when other is set). */
+const SOC_CODE = /^[a-z]{2,12}(\.[a-z0-9_]{1,20}){1,3}$/;
+function leagueOpts(g, sel = '', other = false) {
+  const soc = new Set(g.soccer || []), isSoc = k => soc.has(k) || k.startsWith('soc.');
+  const opt = ([k, l]) => `<option value="${esc(k)}" ${k === sel ? 'selected' : ''}>${esc(l)}</option>`;
+  const all = Object.entries(g.leagues || {});
+  return `<optgroup label="US sports">${all.filter(([k]) => !isSoc(k)).map(opt).join('')}</optgroup>
+    <optgroup label="Soccer">${all.filter(([k]) => isSoc(k)).map(opt).join('')}${other ? '<option value="soc?">Another ESPN soccer league\u2026</option>' : ''}</optgroup>`;
+}
 async function gamePanel(box) {
   if (!box) return;
   let g; try { g = await api('gameday'); } catch (e) { box.innerHTML = `<h2>Game-day lights</h2><p class="muted small">${esc(e.message)}</p>`; return; }
@@ -2172,7 +2189,7 @@ async function gamePanel(box) {
       : `<div class="row"><label class="field" style="flex:1;min-width:110px">On<input type="text" data-gdon="${i}" value="${esc(t.on || 'sunset')}" ${ro ? 'disabled' : ''}></label>
         <label class="field" style="flex:1;min-width:110px">Off<input type="text" data-gdoff="${i}" value="${esc(t.off || '23:00')}" ${ro ? 'disabled' : ''}></label></div>
       <p class="small muted" style="margin:0">The team\u2019s colors all evening on game days. ${gd.enabled ? '' : '<b>Game-time lights are off.</b>'}</p>`}
-      <label class="check small"><input type="checkbox" data-gdcel="${i}" ${t.celebrate ? 'checked' : ''} ${ro ? 'disabled' : ''}> Celebrate this team\u2019s scores${party ? '' : ' <span class="muted">(Celebrate scores is off above)</span>'}${['nfl', 'cfb'].includes(t.league) ? ' (field goals and touchdowns)' : ['nba', 'wnba', 'mcbb', 'wcbb'].includes(t.league) ? ' (3-pointers; baskets are too frequent)' : ''}</label>
+      <label class="check small"><input type="checkbox" data-gdcel="${i}" ${t.celebrate ? 'checked' : ''} ${ro ? 'disabled' : ''}> Celebrate this team\u2019s scores${party ? '' : ' <span class="muted">(Celebrate scores is off above)</span>'}${['nfl', 'cfb'].includes(t.league) ? ' (field goals and touchdowns)' : ['nba', 'wnba', 'mcbb', 'wcbb'].includes(t.league) ? ' (3-pointers; baskets are too frequent)' : ((g.soccer || []).includes(t.league) || t.league.startsWith('soc.')) ? ' (every goal; a penalty shootout\u2019s kicks don\u2019t count)' : ''}</label>
       ${t.celebrate ? soundRow(t, i, ro) : ''}
       ${t.celebrate ? `<label class="row small" style="gap:6px">Its own celebration length<select data-gdsec1="${i}" style="width:auto" ${ro ? 'disabled' : ''}><option value="">as for every team</option>${[10, 15, 20, 30, 45, 60, 90, 120].map(s => `<option value="${s}" ${t.seconds === s ? 'selected' : ''}>${s} seconds</option>`).join('')}</select></label>` : ''}
       <div class="row small" style="gap:6px;flex-wrap:wrap"><label class="row" style="gap:6px">When they win, show<select data-gdwin="${i}" style="width:auto;max-width:100%" ${ro ? 'disabled' : ''}><option value="">nothing</option>${effs.map(([k, e]) => `<option value="${esc(k)}" ${t.win_effect === k ? 'selected' : ''}>${esc(e.label || k)}</option>`).join('')}</select></label>
@@ -2184,7 +2201,8 @@ async function gamePanel(box) {
       <label class="check small"><input type="checkbox" id="gdonly" ${gd.celebrate_only_when_on !== false ? 'checked' : ''} ${ro ? 'disabled' : ''}> Only while the lights are on</label></div>
       <p class="note">Live scores come from ESPN’s free scoreboard, checked every 20 seconds during the game. It runs a little behind live TV, so the lights celebrate shortly after you see the score.</p>` : ''}
     ${ro ? '' : `<div class="row"><select id="gdpick"><option value="">Add a team\u2026</option>${g.presets.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(g.leagues[p.league])})</option>`).join('')}<option value="other">Another team\u2026</option></select>
-      <span id="gdother" hidden><select id="gdleague"><option value="">League\u2026</option>${Object.entries(g.leagues).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>
+      <span id="gdother" hidden><select id="gdleague"><option value="">League\u2026</option>${leagueOpts(g, '', true)}</select>
+        <input type="text" id="gdsoc" hidden placeholder="ESPN code, like eng.3" maxlength="60" style="width:11em" aria-label="ESPN soccer league code" spellcheck="false" autocapitalize="off">
         <input type="text" id="gdteam" list="gdteams" placeholder="Choose a league first" maxlength="60" style="width:16em" aria-label="Team" disabled><datalist id="gdteams"></datalist></span>
       <button class="small" data-gdadd>Add</button>
       ${(gd.teams || []).length && isAdmin() ? '<button class="small ghost" data-gdrefresh>Check schedules now</button>' : ''}</div>`}
@@ -2220,13 +2238,17 @@ async function gamePanel(box) {
     }
     if (t.id === 'gdparty') { n.gameday.celebrate_enabled = t.checked; return busy(null, () => save(n, t.checked ? 'Score celebrations on' : 'Score celebrations off')).catch(() => { t.checked = !t.checked; }); }
     if (t.id === 'gdpick') { $('#gdother').hidden = t.value !== 'other'; return; }
-    if (t.id === 'gdleague') {                     // 4.24: load that league's teams for the picker
-      const inp = $('#gdteam'), dl = $('#gdteams'), lg = t.value;
+    if (t.id === 'gdleague' || t.id === 'gdsoc') { // 4.24: load that league's teams for the picker
+      const inp = $('#gdteam'), dl = $('#gdteams'), socIn = $('#gdsoc');
+      socIn.hidden = $('#gdleague').value !== 'soc?';
+      if (!socIn.hidden && t.id === 'gdleague') { socIn.focus(); }
+      const lg = gdLeague();                       // 4.44: soc. and the code typed in
       inp.value = ''; dl.innerHTML = ''; inp.disabled = !lg;
+      if (!lg && !socIn.hidden && socIn.value.trim()) { inp.placeholder = 'Type ESPN\u2019s code, like eng.3'; return toast('That isn\u2019t an ESPN soccer league code. It looks like eng.3 or usa.nwsl (from the league\u2019s address on ESPN).', true); }
       if (!lg) { inp.placeholder = 'Choose a league first'; return; }
       inp.placeholder = 'Loading teams\u2026';
       return api('gameday/teams?league=' + encodeURIComponent(lg)).then(r => {
-        if ($('#gdleague').value !== lg) return;
+        if (gdLeague() !== lg) return;
         S.gdTeams = { ...(S.gdTeams || {}), [lg]: r.teams };
         dl.innerHTML = r.teams.map(x => `<option value="${esc(`${x.name} (${x.abbr})`)}"></option>`).join('');
         inp.placeholder = r.teams.length ? `Type a team name (${r.teams.length} teams)` : 'ESPN team code or number';
@@ -2301,12 +2323,14 @@ async function gamePanel(box) {
     let team;
     if (pick === 'other') {
       // 4.24: a team from the league's list (with its colors), or ESPN's code or team number typed in
-      const lg = $('#gdleague').value; if (!lg) return toast('Choose a league.', true);
+      const lg = gdLeague(); if (!lg) return toast($('#gdleague').value === 'soc?' ? 'Type the ESPN soccer league code, like eng.3.' : 'Choose a league.', true);
       const typed = $('#gdteam').value.trim(), list = S.gdTeams?.[lg] || [];
       const hit = list.find(x => `${x.name} (${x.abbr})` === typed || x.name.toLowerCase() === typed.toLowerCase());
       const code = hit ? hit.team : typed.toLowerCase();
       if (!/^([a-z]{2,6}|\d{1,7})$/.test(code)) return toast('Choose a team from the list, or type ESPN\u2019s team code (like nyg) or team number.', true);
-      team = { league: lg, team: code, name: hit ? hit.name : `${code.toUpperCase()} (${g.leagues[lg]})` };
+      const soccer = (g.soccer || []).includes(lg) || lg.startsWith('soc.');
+      if (soccer && !/^\d+$/.test(code)) return toast('Choose a soccer team from the list: ESPN finds soccer teams by number only.', true);
+      team = { league: lg, team: code, name: hit ? hit.name : `${code.toUpperCase()} (${g.leagues[lg] || lg.slice(4)})` };
       if (hit) {
         const key = `team_${lg}_${code}`.replace(/[^a-z0-9_]/g, '_');
         if (!n.effects[key]) n.effects[key] = { label: `${hit.name} colors`, colors: hit.colors, counts: hit.colors.map(() => 4), custom_mode: 0, brightness: 220 };
@@ -2547,7 +2571,7 @@ function ruleColor(name) {
   let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return pool[h % pool.length];
 }
-const SPORT_ICON = { football: '\u{1F3C8}', hockey: '\u{1F3D2}', basketball: '\u{1F3C0}', baseball: '\u26BE' };
+const SPORT_ICON = { football: '\u{1F3C8}', hockey: '\u{1F3D2}', basketball: '\u{1F3C0}', baseball: '\u26BE', soccer: '\u26BD' };   // 4.44: soccer
 function upcomingPanel(box) {
   if (!box) return;
   const view = S.upcView || 'month';          // 4.6.1: the month first
@@ -4505,7 +4529,8 @@ VIEWS.health = async (fresh) => {
       <p class="small">Home network: ${d.address ? `<code>${esc(d.address)}</code>${d.lan ? (d.lan.ms !== null ? `, answered in ${d.lan.ms} ms (${ago(d.lan.at)})` : `, <span class="warn">didn\u2019t answer (${ago(d.lan.at)}): ${esc(d.lan.error || '')}</span>`) : ', not checked yet'}`
         : 'no address saved (Setup \u203a Local mode, or Find controllers there).'}</p>
       ${d.watch ? `<p class="small">While Trimlight\u2019s cloud couldn\u2019t be reached, this app asked the controller itself ${ago(d.watch.at)}: ${d.watch.switch === null ? '<span class="warn">it didn\u2019t answer</span>'
-        : `${['off', 'on', 'in Timer mode'][d.watch.switch]}${d.watch.switch === d.watch.want ? ', as it should be' : `, <span class="warn">should be ${['off', 'on', 'in Timer mode'][d.watch.want]}</span> (set again after two such answers)`}`}.</p>` : ''}</div>`;
+        : `${['off', 'on', 'in Timer mode'][d.watch.switch]}${d.watch.switch === d.watch.want ? ', as it should be' : `, <span class="warn">should be ${['off', 'on', 'in Timer mode'][d.watch.want]}</span> (set again after two such answers)`}`}.</p>` : ''}
+      ${d.own_timers ? `<p class="small"><span class="warn">Its own daily timers are on</span> (${d.own_timers.map(esc).join('; ')}): it can turn the lights on or off by itself. Turn them off in the Trimlight Edge app (the clock icon); Setup \u203a Lights &amp; controller \u203a Backup timer shows them.</p>` : ''}</div>`;
   };
   m.innerHTML = `<div class="view"><div class="panel-head"><h2>Controller health</h2>${ro ? '' : '<button class="small" data-hcheck>Check now</button>'}</div>
     <p class="note">How each controller has been answering this app: every request to Trimlight\u2019s cloud is counted. <b>Check now</b> asks the cloud again (online, firmware), reads each controller and greets it on your home network.</p>
@@ -6591,6 +6616,38 @@ async function splitDialog(key) {
   }, { ok: 'Save' });
 }
 
+/* 4.45: the controllers' own two daily timers, read over the home network
+   (read only), and what a backup timer over the home network would set
+   tonight. Nothing is written yet (nighttimer.py). */
+function hm12s(t) { return t ? hm12(t) : ''; }
+async function ownTimers(box, fresh = false) {
+  let v;
+  try { v = await api('safety/timers' + (fresh ? '?fresh=1' : '')); } catch (e) { box.innerHTML = `<p class="muted small">${esc(e.message)}</p>`; return; }
+  const when = v.checked_at ? new Date(v.checked_at * 1000).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+  const row = t => t && t.enable
+    ? `<b>On</b> \u00b7 ${esc(hm12s(t.start))}\u2013${esc(hm12s(t.end))} \u00b7 ${esc(t.pattern || ('pattern #' + t.effectId))} \u00b7 ${esc(t.repeat || (t.repetition === 1 ? 'every day' : ''))}`
+    : '<span class="muted">Off</span>';
+  const ctl = c => {
+    if (c.error) return `<div class="panel stack"><b>${esc(c.name)}</b><p class="muted small">${esc(c.error)}</p></div>`;
+    const plan = c.plan || [];
+    return `<div class="panel stack"><div class="panel-head"><b>${esc(c.name)}</b>${c.on.length ? `<span class="pill ${v.handoff ? '' : 'warn'}">Timers on</span>` : '<span class="pill">Timers off</span>'}</div>
+      ${(c.daily || []).map((t, i) => `<div class="small">Timer ${i + 1}: ${row(t)}</div>`).join('') || '<p class="muted small">Its timers couldn\u2019t be read.</p>'}
+      ${c.on.length && v.handoff ? `<p class="note small">On for <b>When EaveLuxOS is quit, hand the lights to the controller\u2019s own timers</b> (Setup \u203a Local mode), which uses them.</p>` : ''}
+      ${c.on.length && !v.handoff ? `<p class="callout warn small">${c.on.length === 1 ? 'This timer is' : 'These timers are'} on, so the controller can turn the lights on or off by itself whenever it\u2019s left in Timer mode, beside this app\u2019s schedule. Turn ${c.on.length === 1 ? 'it' : 'them'} off in the Trimlight Edge app (the clock icon) unless you want them as your own safety net.</p>` : ''}
+      ${plan.length ? `<p class="small"><b>Tonight, a backup timer over the home network would set:</b></p>
+        ${plan.map((t, i) => `<div class="small">Timer ${i + 1}: ${t.enable ? `${esc(t.pattern)} \u00b7 ${esc(hm12s(t.start))}\u2013${esc(hm12s(t.end))} \u00b7 every day` : '<span class="muted">off</span>'}</div>`).join('')}
+        <p class="small muted">${(c.changes || []).length ? `That would change: ${c.changes.map(x => esc(x).replace(/\b(\d\d:\d\d)\b/g, m => hm12(m))).join('; ')}.` : 'The controller already holds that.'}</p>
+        ${plan.some(t => t.end === '23:59') ? '<p class="small muted">A plan stops at 11:59 PM: lights your schedule keeps on past midnight would go off then.</p>' : ''}` : ''}
+      ${(c.skipped || []).length ? `<p class="small muted">Not saved on this controller, so not possible as a timer: ${c.skipped.map(esc).join(', ')}. A timer can only show a pattern saved on the controller (Patterns \u203a In the Trimlight app).</p>` : ''}
+      ${(c.left_out || []).length ? `<p class="small muted">Only two timers: left out ${c.left_out.map(esc).join(', ')}.</p>` : ''}</div>`;
+  };
+  box.innerHTML = `<h3>The controllers\u2019 own timers (4.45)</h3>
+    <p class="note">Read over your home network every ${v.every_hours} hours, without changing anything${when ? `; last ${esc(when)}` : ''}. ${esc(v.why_not)}</p>
+    ${v.error ? `<p class="muted small">The last check didn\u2019t finish: ${esc(v.error)}</p>` : ''}
+    ${(v.controllers || []).length ? v.controllers.map(ctl).join('') : `<p class="muted small">${v.checked_at ? 'No controller has an address on your home network yet (Setup \u203a Local mode).' : 'Not checked yet: the first check runs a couple of minutes after the app starts.'}</p>`}
+    <div class="row"><button class="small ghost" data-ownread>Read them now</button></div>`;
+  $('[data-ownread]', box).onclick = e => busy(e.target, () => ownTimers(box, true)).catch(() => {});
+}
 /* Backup timer panel (the safety net; Setup › Lights & controller since 4.0). */
 async function safetyPanel(box) {
   let st;
@@ -6600,8 +6657,10 @@ async function safetyPanel(box) {
   if (st.paused) {
     // 4.3.9: paused for everyone; see safety.py PAUSED.
     box.innerHTML = `<div class="panel-head"><h2>Backup timer</h2><span class="pill">Paused</span></div>
-      <p class="callout warn small"><b>Paused in this version.</b> Every time Trimlight\u2019s cloud stopped being able to read a controller (code 12006) so far, it came within minutes of the backup timer writing its calendar timers through the cloud. Until that is understood, it writes nothing to your controller.</p>
-      <p class="note">Your lights keep running from this app as usual. Without this computer or the internet they stay as they were last set.${st.enabled ? ' Your choice to use it is kept for when it returns.' : ''}</p>`;
+      <p class="callout warn small"><b>Paused in this version.</b> Every time Trimlight\u2019s cloud stopped being able to read a controller (code 12006) so far, it came within minutes of the backup timer writing its calendar timers through the cloud. Until that is understood, it writes nothing to your controller. A safer one, using the controller\u2019s own two daily timers over your home network, is on its way: below is what it would set.</p>
+      <p class="note">Your lights keep running from this app as usual. Without this computer or the internet they stay as they were last set.${st.enabled ? ' Your choice to use it is kept for when it returns.' : ''}</p>
+      <div id="owntimers" class="stack"><p class="muted small">Reading the controllers\u2019 own timers\u2026</p></div>`;
+    ownTimers($('#owntimers', box));
     return;
   }
   box.innerHTML = `<div class="panel-head"><h2>Backup timer</h2><label class="check"><input type="checkbox" id="sfon" ${st.enabled ? 'checked' : ''}> On</label></div>
@@ -6620,7 +6679,9 @@ async function safetyPanel(box) {
       ${st.plan.length ? `<details><summary>What the controller will do on its own</summary><div class="list">${st.plan.map(p => `<div class="item"><div class="grow"><b>${esc(p.date.replace(/^(\d\d)-(\d\d)$/, (_, mo, dy) => MONTHS[+mo - 1] + ' ' + (+dy)))}</b> <span class="sub">${esc(p.rule)}</span></div>
         <span class="num small">${esc(hm12(p.on))} \u2013 ${esc(hm12(p.off))}</span><span class="small">${esc(p.pattern)}</span></div>`).join('')}</div></details>` : ''}
       <div><button class="small" data-sfsync>Update now</button></div>
-      <p class="note">On a normal night the controller now runs the lights itself from its copy, so they also go off on time if this computer stops. After a manual change, weather or the security flash, the app keeps control for the rest of that night; if it stops then, the lights stay on until it returns. Weather, minute-by-minute rotation, sliders and anything after midnight need the app.</p>` : ''}`;
+      <p class="note">On a normal night the controller now runs the lights itself from its copy, so they also go off on time if this computer stops. After a manual change, weather or the security flash, the app keeps control for the rest of that night; if it stops then, the lights stay on until it returns. Weather, minute-by-minute rotation, sliders and anything after midnight need the app.</p>` : ''}
+    <div id="owntimers" class="stack"><p class="muted small">Reading the controllers\u2019 own timers\u2026</p></div>`;
+  ownTimers($('#owntimers', box));                  // 4.45: paused or not
   box.onchange = async e => {
     if (e.target.id === 'sfon' && e.target.checked) {
       e.target.checked = false;                       // until confirmed (4.2.1)

@@ -378,6 +378,20 @@ def describe(kind, cmd, body, from_controller: bool):
             name = d[1:26].split(b"\0")[0].decode("ascii", "replace")
             return (("new" if sub == 0x0F else "save") + f" pattern #{d[0]} \u201c{name}\u201d",
                     f"mode {d[27]}, speed {d[28]}, brightness {d[29]}")
+        if sub == 0x13 and not from_controller and len(d) >= 8:
+            # 4.45: "set daily timer N", for the backup timer over the home
+            # network. Timer number, then the seven bytes the clock answer
+            # holds for each timer (on, pattern, repeat, start, end); what
+            # follows is shown as bytes, and as a date when it reads like the
+            # clock message, so a capture can confirm it.
+            rep = {0: "today only", 1: "every day", 2: "weekdays", 3: "weekends"}.get(d[3], f"repeat {d[3]}")
+            rest = d[8:]
+            when = ""
+            if len(rest) == 7 and 1 <= rest[1] <= 12 and 1 <= rest[2] <= 31 and 1 <= rest[3] <= 7:
+                when = f"; then 20{rest[0]:02d}-{rest[1]:02d}-{rest[2]:02d} {rest[4]:02d}:{rest[5]:02d}:{rest[6]:02d} (day {rest[3]})?"
+            return (f"set daily timer {d[0] + 1}",
+                    f"{'on' if d[1] == 1 else 'off' if d[1] == 0 else f'switch {d[1]}'}, pattern #{d[2]}, {rep}, "
+                    f"{d[4]:02d}:{d[5]:02d}\u2013{d[6]:02d}:{d[7]:02d}; {len(rest)} more bytes: {rest.hex(' ')}{when}")
         if sub == 0x0D and len(d) >= 3:
             return ("pattern preview", f"mode {d[0]}, speed {d[1]}, brightness {d[2]}")
         if sub == 0x0C and len(d) >= 7:

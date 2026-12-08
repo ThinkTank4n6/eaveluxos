@@ -32,7 +32,8 @@ class Leagues(unittest.TestCase):
                         ("mcbb", "basketball/mens-college-basketball"), ("wcbb", "basketball/womens-college-basketball"),
                         ("mchk", "hockey/mens-college-hockey"), ("wchk", "hockey/womens-college-hockey")):
             self.assertEqual(gameday.LEAGUES[k][0], path)
-        self.assertEqual(set(CELEBRATE_POINTS), set(gameday.LEAGUES), "every league has a default")
+        self.assertEqual(set(CELEBRATE_POINTS), set(gameday.LEAGUES) - set(gameday.SOCCER),
+                         "every league has a default (4.44: soccer's is every goal, in celebrate_points)")
 
     def test_codes_and_numbers(self):
         self.assertEqual(gameday.check_team({"league": "cfb", "team": "213"})["team"], "213")

@@ -1,5 +1,73 @@
 # Changelog
 
+## 4.45.0: the controllers' own timers, read over the home network
+
+The backup timer has been paused since 4.3.9: every "can't read the
+controller" (12006) came within minutes of it writing calendar timers
+through Trimlight's cloud. A safer one would use the controller's two
+**daily** timers, set over the home network and repeating every day. The
+message that sets one (0x13) is known only as "number, the same seven
+bytes, then the date", never captured byte for byte, so 4.45 writes nothing:
+
+- **`nighttimer.py`**: what the two daily timers would hold tonight, from
+  the nights the backup timer already plans, using only patterns saved on
+  the controller (the two longest stretches; a pattern only in this app is
+  named and left out), and what writing that would change.
+- **The controllers' own timers, read twice a day** over the home network
+  (the read Local mode does; nothing is changed). Setup › Lights &
+  controller › Backup timer shows them, tonight's plan and the changes,
+  paused or not, with **Read them now**.
+- **When a controller's own timers are on** beside this app's schedule, the
+  controller can turn the lights on or off by itself in Timer mode (one way
+  lights came back on late at night, 4.29.1). The panel, Controller health,
+  the log and a new phone alert say so.
+- **The capture kit** has steps for a daily timer and decodes message 0x13
+  ("set daily timer 1: on, pattern #5, every day, 18:00–23:00", then the
+  bytes after it, and a date when they read like the clock message), so one
+  short capture settles it.
+- Review #1: the alert fired for owners who set the timers on purpose for
+  **When EaveLuxOS is quit, hand the lights to the controller's own timers**
+  (4.29.1), whose own help says to, every 6 hours. Not then; the panel says
+  why. Repro: `tests/repro_min_own_timers_handoff.py`.
+- Review #2: **Read them now** and the twice-daily check could read the
+  controller at the same time; one at a time now.
+- Review #3: the warning shows on Controller health too, not only in the
+  Backup timer panel; times read 12-hour throughout; a plan cut at midnight
+  says so; the paused notice points to the new section.
+
+## 4.44.0: soccer on game day
+
+- **MLS and every other soccer league on ESPN** (a request on Dec 7:
+  "Please add MLS ... soccer/usa.1 in the ESPN feed", and "all the leagues
+  listed on ESPN"). 29 leagues and cups in the list, each code checked
+  against ESPN that day: MLS, NWSL, USL Championship, U.S. Open Cup, Leagues
+  Cup, Concacaf Champions Cup and Gold Cup, Liga MX, the Premier League,
+  EFL Championship, FA Cup, Carabao Cup, LALIGA, Bundesliga, Serie A, Ligue
+  1, Eredivisie, Primeira Liga, Scottish Premiership, the Champions, Europa
+  and Conference Leagues, the EURO, the World Cup, Women's World Cup and
+  Club World Cup, Brazil Série A, Argentina's Liga Profesional and
+  Libertadores. **Another ESPN soccer league…** takes any other by its code
+  (eng.3), checked on both ends (letters, digits and _ between dots).
+  The leagues are grouped *US sports* and *Soccer*. The Union are a
+  ready-made team; soccer games show ⚽ under Coming up.
+- What ESPN does differently for soccer, all seen in its answers on Dec 7:
+  teams are found by number only (the Union's schedule by "phi" lists no
+  games, by 10739 all 37), so soccer teams are saved by number; a schedule
+  asked for season type 2 or 3 lists none, so it's asked for without one
+  (regular season and playoffs); and a game decided on penalties ends level
+  on goals with the winner marked, so the win lights and automations' "won"
+  follow ESPN's winner. A game can run 180 minutes (as asked: extra time
+  and penalties). Every goal is celebrated; a shootout's kicks aren't goals.
+- Review #1: **a goal ruled out by VAR kept the highest score**, so the
+  team's next real goal wasn't celebrated (EaveLuxOS doesn't celebrate a
+  score twice when a review restores it). A score taken back and not
+  restored within 5 minutes now stops counting; restored sooner, it's still
+  not celebrated twice. For every sport (an overturned touchdown too).
+  Repro: `tests/repro_min_var_goal.py`.
+- Celebration sounds accepted only team numbers of up to 6 digits, so a
+  college team with a 7-digit number couldn't have one; up to 7 now, and
+  the soccer leagues' names.
+
 ## 4.43.4: tested on one set of controllers, said up front
 
 - **The manual and README say what EaveLuxOS was tested on**: mostly the

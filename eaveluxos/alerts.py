@@ -51,6 +51,10 @@ KINDS = {
     "unreadable": (900, "Controller can't be read", "Trimlight's cloud can't read its copy of {detail}. The lights "
                    "keep running, but nothing can be changed from EaveLuxOS. See the manual, Troubleshooting.",
                    "Trimlight can read {detail} again."),
+    # 4.45: the controller's own daily timers are on while EaveLuxOS runs it
+    "own_timers": (0, "Controller's own timers are on", "{detail} The lights can turn on or off by themselves. Turn "
+                   "them off in the Trimlight Edge app (the clock icon). Setup \u203a Lights & controller \u203a "
+                   "Backup timer shows them.", "The controller's own timers are off again."),
     "update": (0, "New version", "EaveLuxOS {detail} is available. Open the app to see what's new.", None),
     "down": (0, "the app was off", "{detail}", None),
 }
