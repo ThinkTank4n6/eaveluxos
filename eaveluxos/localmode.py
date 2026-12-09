@@ -56,6 +56,22 @@ CUT_SHORT = (" The controller's answer isn't laid out like any seen so far, twic
              "the EaveLuxOS project helps make controllers like this one readable.")
 
 
+# 4.45.3 (issue #3): a controller whose pattern count is one more than the
+# patterns it holds. Read in full, but nothing is changed on it: how its own
+# firmware adds or deletes a pattern with its count off isn't known.
+COUNT_OFF = ("This controller says it holds {said} patterns but holds {held}, so no patterns, effects or ports are changed "
+             "on it over the home network (on and off, reading it and backing it up still work). Trimlight's cloud refuses it for the same reason "
+             "(code 12006, \"declared {said} and candidate {held}\"), so this is one for Trimlight support: send "
+             "them that message.")
+
+
+def count_off_message(st: dict) -> str | None:
+    """COUNT_OFF filled in, or None when the count is right (4.45.3)."""
+    if not st.get("count_off"):
+        return None
+    return COUNT_OFF.format(said=st["declared"], held=st["declared"] - st["count_off"])
+
+
 def advice(e: Exception) -> str:
     """What to try next for a failed read (4.43)."""
     return CUT_SHORT if isinstance(e, L.ShortList) else ONE_AT_A_TIME
@@ -273,6 +289,9 @@ class Local:
             except L.LinkError as e:
                 raise LocalError(f"Couldn't read the controller first, so nothing was changed: {str(e).rstrip('.')}.{advice(e)}",
                                  cut=e if isinstance(e, L.ShortList) else None) from None
+        off = count_off_message(st)
+        if off:
+            raise LocalError(off)
         ids = [p["id"] for p in st["patterns"]]
         if len(ids) != len(set(ids)):
             raise LocalError("Two patterns on the controller share a number, so nothing was changed. "

@@ -3905,6 +3905,7 @@ async function localPanel(box, fresh = false) {
       const st = await api('local' + ((fresh || q) ? '?' + [fresh ? 'fresh=1' : '', q].filter(Boolean).join('&') : ''));
       $('#lcbody', box).innerHTML = `<p class="small">Ports: ${st.ports.map(p => `${p.port}: ${p.start}–${p.end}`).join(' · ')}</p>
         <div class="row" style="margin:8px 0 4px;align-items:center;justify-content:space-between"><h3 style="margin:0">On ${many ? esc((devs.find(d => d.id === S.lcDev) || {}).name || 'the controller') : 'the controller'} now (${st.patterns.length})</h3>${st.patterns.length ? `<button class="small ghost" data-lcedit aria-pressed="${!!S.lcEdit}">${S.lcEdit ? 'Done' : 'Edit list'}</button>` : ''}</div>
+        ${st.count_off ? `<div class="callout warn">${esc(st.count_off)}</div>` : ''}
         ${st.unreadable ? `<p class="note small">The controller also sent ${st.unreadable} slot${st.unreadable === 1 ? '' : 's'} that ${st.unreadable === 1 ? 'isn\u2019t a pattern' : 'aren\u2019t patterns'} (numbered 0 or past 60, usually without a name). They\u2019re left out here and never changed by this app.</p>` : ''}
         <div class="list${S.lcEdit ? '' : ' lclocked'}" id="lclist">${st.patterns.map(p => `<div class="item"><div class="grow"><b>${esc(p.name)}</b> <span class="small muted">#${p.id}</span>
           <div>${swatches(p.colors.map(c => c[1]), 10)}</div></div>

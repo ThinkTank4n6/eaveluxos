@@ -1,5 +1,39 @@
 # Changelog
 
+## 4.45.3: a controller that counts one pattern too many
+
+- **Issue #3** (BencazTrimlight, Dec 7, on 4.43.4): "28 patterns said, room
+  for 27 ... isn't laid out like any seen so far, twice". Its `lan-unread`
+  copies (five, all alike) hold 27 patterns, one of them a built-in effect
+  in the 32 bytes 4.43.3 reads, then the usual ending (daily timers,
+  Lightning #21, #7, #26 and Snowflake #10, 01, the clock). The count says
+  28. Trimlight's cloud refuses the same controller with code 12006,
+  "invalid recovered effect boundary, declared 28 and candidate 27", so the
+  controller's count is off, not the reader; 4.45.1 didn't change this.
+- Such a controller is now read in full, but only when everything after
+  the patterns is exactly the usual ending (daily timers, effects, the byte
+  before the clock, the clock), and only for one too many. Reading, backups
+  and on/off work; saving, deleting, Lightning and Snowflake, and ports
+  over the home network are refused with a message that says why and to
+  send Trimlight support the 12006 message, since how its firmware would
+  add or delete a pattern with its count off isn't known. Setup › Local
+  mode and Find controllers show the same message. Repro:
+  `tests/repro_min_count_one_over.py`.
+
+## 4.45.2: Start automatically on a Raspberry Pi
+
+- **The first Raspberry Pi owner** (Raspberry Pi OS, Dec 8): checking
+  *Start automatically* said "Couldn't register with systemd: systemctl:
+  /tmp/_MEI.../libcrypto.so.3: version `OPENSSL_3.4.0' not found". The Linux
+  download carries its own copies of some system libraries and points
+  `LD_LIBRARY_PATH` at them so it can start; every program it started
+  (systemctl, the sound players, tailscale) inherited that and loaded the
+  download's older OpenSSL instead of the computer's own. The download now
+  puts back the computer's own library path as it starts (PyInstaller keeps
+  it in `LD_LIBRARY_PATH_ORIG`), dropping any older copy's folder an update
+  left in it. The app itself is unaffected: a program reads that path only
+  when it starts. Repro: `tests/repro_min_frozen_library_path.py`.
+
 ## 4.45.1: one more controller read in full
 
 - **A 4.45.0 owner's controller** (Dec 8: "53 patterns said, room for 50 ...

@@ -224,6 +224,9 @@ def main(argv):
     cmd = argv[1] if len(argv) > 1 else "run"
     if FROZEN and len(argv) == 1:
         argv = [argv[0], "run", "--open"]   # double-clicked: start and open the browser
+    if FROZEN:
+        from eaveluxos import autostart
+        autostart.system_libraries()        # 4.45.2: systemctl on a Raspberry Pi
     if cmd in ("-h", "--help", "help"):
         print(__doc__)
         return 0

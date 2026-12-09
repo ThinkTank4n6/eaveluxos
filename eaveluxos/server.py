@@ -1708,6 +1708,7 @@ class App:
                  for t in st.get("daily") or []] or None          # 4.6: read only
         return {"address": loc.host, "device": dev, "ports": st["ports"], "daily": daily,
                 "unreadable": st.get("unreadable", 0),        # 4.9.1: slots that aren't patterns, left out
+                "count_off": localmode.count_off_message(st),   # 4.45.3: says one more than it holds
                 "patterns": [{"id": p["id"], "name": p["name"], "mode": p["mode"], "speed": p["speed"],
                               "brightness": p["brightness"],
                               "colors": [[c, col] for c, col, on in p["slots"] if c and on],
@@ -2002,6 +2003,8 @@ class App:
                                       f"Snowflake, pattern backups and saving patterns over the home network won't "
                                       f"work on it. "
                                       f"{localmode.CUT_SHORT.strip()}")
+                elif got.get("count_off"):
+                    row["warning"] = got["count_off"]            # 4.45.3
                 here = {i: (p["start"], p["end"]) for i, p in enumerate(got["ports"])}
                 fits = [dev for dev, c in cloud.items() if c and all(here.get(i) == se for i, se in c.items())]
                 if len(fits) == 1:
@@ -2035,7 +2038,8 @@ class App:
             return {"address": addr, "ports": cut.ports, "patterns": cut.names[:6], "count": cut.said,
                     "cut_short": {"said": cut.said, "room": cut.room}}
         return {"address": addr, "ports": st["ports"],
-                "patterns": [p["name"] for p in st["patterns"]][:6], "count": len(st["patterns"])}
+                "patterns": [p["name"] for p in st["patterns"]][:6], "count": len(st["patterns"]),
+                "count_off": localmode.count_off_message(st)}
 
     def musiclink_address(self, addr) -> dict:
         """Administrators: the controller's address on the home network."""

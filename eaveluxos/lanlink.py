@@ -456,13 +456,38 @@ def record_spans(d: bytes):
     with garbled names, after its 2 real ones"). Older firmware (Chris's,
     03) uses 182 for both kinds. The fixed layout is kept whenever it reads
     as sane patterns, as before; the compact one is used only when it reads
-    as sane patterns AND ends with the controller's clock."""
+    as sane patterns AND ends with the controller's clock.
+
+    4.45.3 (issue #3, BencazTrimlight, Dec 7): a controller that says 28 and
+    holds 27, everything after them laid out as usual. Trimlight's cloud
+    refuses the same controller with "invalid recovered effect boundary,
+    declared 28 and candidate 27" (12006), so the count itself is off, not
+    this reader. Read only when what follows is exactly the usual ending."""
     n = d[22]
     fixed = None
     if len(d) >= HEAD + RECORD * n:
         fixed = [d[HEAD + RECORD * k:HEAD + RECORD * (k + 1)] for k in range(n)]
         if _sane(fixed):
             return fixed, HEAD + RECORD * n, False
+    recs, pos = _walk(d, n)
+    if len(recs) == n and _sane(recs) and _clock_at_end(d[pos:]) and any(r[26] == 1 for r in recs):
+        return recs, pos, True
+    if fixed is not None:
+        return fixed, HEAD + RECORD * n, False                             # as before 4.43.3
+    # 4.45.3: one fewer than it says, read only when everything after the
+    # last one is laid out exactly as the part after the patterns always is
+    # (its daily timers, its effects and its clock); see count_off in read_state
+    if n >= 2:
+        recs, pos = _walk(d, n - 1)
+        rest = d[pos:]
+        if len(recs) == n - 1 and _sane(recs) and _clock_at_end(rest) and read_daily(rest) is not None \
+                and _effects_layout(rest) is not None:
+            return recs, pos, any(len(r) == COMPACT for r in recs)
+    return None
+
+
+def _walk(d: bytes, n: int):
+    """Up to n records from HEAD, a built-in effect's in 32 bytes (4.43.3)."""
     pos, recs = HEAD, []
     for _ in range(n):
         if pos + 27 > len(d):
@@ -472,9 +497,7 @@ def record_spans(d: bytes):
             break
         recs.append(d[pos:pos + size])
         pos += size
-    if len(recs) == n and _sane(recs) and _clock_at_end(d[pos:]) and any(r[26] == 1 for r in recs):
-        return recs, pos, True
-    return None if fixed is None else (fixed, HEAD + RECORD * n, False)    # as before 4.43.3
+    return recs, pos
 
 
 def read_state(body: bytes) -> dict:
@@ -495,6 +518,9 @@ def read_state(body: bytes) -> dict:
         raise ShortList(n, room, ports, [p["name"] for p in came if 1 <= p["id"] <= MAX_PATTERN_ID])
     recs, rest, compact = spans
     every = [read_record(r) for r in recs]
+    # 4.45.3: how many fewer it holds than it says (0 normally); nothing is
+    # changed on such a controller (localmode refuses), only read
+    off = n - len(recs)
     # 4.9.1: a slot numbered 0, or past the library's 60, isn't a pattern (a
     # controller showed 54 of them, nameless or with garbled names, after its
     # 2 real ones). They're left out of everything, so nothing can delete,
@@ -505,6 +531,7 @@ def read_state(body: bytes) -> dict:
     # switch: the first byte, 1 with the lights on and 0 off (seen Nov 15-16, 2026).
     return {"head": d[:3].hex(" "), "switch": d[0], "ports": ports, "patterns": pats, "raw": body.hex(),
             "unreadable": len(every) - len(pats), "daily": read_daily(d[rest:]), "compact": compact,
+            "declared": n, "count_off": off,
             **_effects_fields(d[rest:])}
 
 
@@ -835,7 +862,11 @@ class Link:
         if body[:1] == bytes([SUB_TIME]) and len(body) >= 3 + HEAD:
             d = body[3:3 + int.from_bytes(body[1:3], "big")]
             # 4.43.3: only an answer that can't be laid out either way
-            if len(d) >= HEAD and record_spans(d) is None:
+            spans = record_spans(d) if len(d) >= HEAD else None
+            if spans is not None and len(spans[0]) != d[22]:
+                log.warning("The controller at %s says it holds %d patterns but holds %d; read, and nothing will be "
+                            "changed on it over the home network.", self.host, d[22], len(spans[0]))
+            if len(d) >= HEAD and spans is None:
                 log.warning("The controller at %s says it holds %d patterns, but its answer has room for %d "
                             "(%d bytes, %d declared, %d needed).", self.host, d[22], max(0, (len(d) - HEAD) // RECORD),
                             len(body), int.from_bytes(body[1:3], "big"), HEAD + RECORD * d[22])

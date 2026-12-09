@@ -34,6 +34,36 @@ def child_env(environ=None) -> dict:
     return env
 
 
+def system_libraries(environ=None, meipass=None) -> bool:
+    """4.45.2: put back the computer's own library path for the programs this
+    app starts (systemctl, the sound players, tailscale ...). True if it did.
+
+    The Linux download unpacks its own copies of system libraries (OpenSSL
+    among them) and points LD_LIBRARY_PATH at them so it can start. Every
+    program it started inherited that, so they loaded the app's older
+    libraries instead of their own: on a Raspberry Pi (Dec 8), "Couldn't
+    register with systemd: systemctl: /tmp/_MEI.../libcrypto.so.3: version
+    `OPENSSL_3.4.0' not found". This process has already loaded what it needs
+    (the path is read only when a program starts), so changing it here only
+    changes what the programs it starts see. The app's own copy, started for
+    an update, sets the path again for itself. PyInstaller keeps the path from
+    before it started in LD_LIBRARY_PATH_ORIG."""
+    environ = os.environ if environ is None else environ
+    meipass = getattr(sys, "_MEIPASS", None) if meipass is None else meipass
+    path = environ.get("LD_LIBRARY_PATH")
+    if not meipass or path is None or meipass not in path.split(os.pathsep):
+        return False
+    # what was there before, without an older copy's folder (an update is
+    # started from inside the copy it replaces, so its "before" holds that)
+    orig = environ.pop("LD_LIBRARY_PATH_ORIG", None) or ""
+    keep = [p for p in orig.split(os.pathsep) if p and not Path(p).name.startswith("_MEI")]
+    if keep:
+        environ["LD_LIBRARY_PATH"] = os.pathsep.join(keep)
+    else:
+        environ.pop("LD_LIBRARY_PATH", None)
+    return True
+
+
 RELAUNCHED = "EAVELUXOS_RELAUNCHED"
 HANDOVER_WAIT = 150.0      # longer than an older copy's update check (90 + 20 s)
 

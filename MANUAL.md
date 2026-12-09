@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.1 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.3 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -126,7 +126,10 @@ settings.*
 
 **4.45: the controllers' own timers** (4.45.1: controllers that answer with a
 slightly different ending, like one with its own timers on, are read in full
-too)
+too; 4.45.2: **Start automatically** works on a Raspberry Pi and other Linux
+computers with newer system libraries; 4.45.3: a controller that counts one
+more pattern than it holds is read, and left unchanged, see
+Troubleshooting)
 - **Setup › Lights & controller › Backup timer** reads each controller's
   two daily timers over your home network (nothing is changed) and shows
   what a safer backup timer, set that way, would hold tonight (section 16).
@@ -1148,6 +1151,16 @@ over the home network.
   app's Pattern Library. A copy of what the controller sent is kept in the
   data folder (`lan-unread-….bin`): sending it to the EaveLuxOS project
   helps make controllers like this one readable.
+- **"This controller says it holds 28 patterns but holds 27"** (4.45.3):
+  the controller's own count of its patterns is one too many. EaveLuxOS
+  reads it in full and can back it up, and on and off still work, but it
+  changes no patterns, effects or ports on it, because how the controller
+  would add or delete a pattern with its count off isn't known. Trimlight's
+  cloud trips over the same thing: Setup › Lights & controller shows code
+  12006 with "invalid recovered effect boundary, declared 28 and candidate
+  27", and **Resync with Trimlight's cloud** doesn't fix it. Back the
+  controller up (Setup › Local mode › Back up now), then send Trimlight
+  support that 12006 message.
 - If the reason is **no clock at the end**, open the Trimlight Edge app once
   on your home Wi-Fi (it sets the controller's time), then **Read again**.
 - Controllers with newer firmware (4.17.79, November 2026) report their
