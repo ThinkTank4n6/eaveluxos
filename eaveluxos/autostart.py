@@ -51,14 +51,16 @@ def system_libraries(environ=None, meipass=None) -> bool:
     environ = os.environ if environ is None else environ
     meipass = getattr(sys, "_MEIPASS", None) if meipass is None else meipass
     path = environ.get("LD_LIBRARY_PATH")
-    if not meipass or path is None or meipass not in path.split(os.pathsep):
+    # always ":" (a Linux setting); os.pathsep is ";" on Windows, where the
+    # tests run too (4.45.3: the Windows test run failed on os.pathsep)
+    if not meipass or path is None or meipass not in path.split(":"):
         return False
     # what was there before, without an older copy's folder (an update is
     # started from inside the copy it replaces, so its "before" holds that)
     orig = environ.pop("LD_LIBRARY_PATH_ORIG", None) or ""
-    keep = [p for p in orig.split(os.pathsep) if p and not Path(p).name.startswith("_MEI")]
+    keep = [p for p in orig.split(":") if p and not p.rstrip("/").rsplit("/", 1)[-1].startswith("_MEI")]
     if keep:
-        environ["LD_LIBRARY_PATH"] = os.pathsep.join(keep)
+        environ["LD_LIBRARY_PATH"] = ":".join(keep)
     else:
         environ.pop("LD_LIBRARY_PATH", None)
     return True

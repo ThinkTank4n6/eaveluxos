@@ -19,6 +19,12 @@
   add or delete a pattern with its count off isn't known. Setup › Local
   mode and Find controllers show the same message. Repro:
   `tests/repro_min_count_one_over.py`.
+- The Windows test run (Dec 8) failed twice: the 4.45.2 library-path fix
+  split `LD_LIBRARY_PATH` with `os.pathsep`, which is `;` on Windows; it's
+  a Linux setting, always `:`, and is split that way now (the downloads
+  themselves weren't affected: only Linux sets it). And a photo-upload test
+  read the refusal of an upload too large while Windows was cutting the
+  connection; it accepts that now, as it already did for a refused upload.
 
 ## 4.45.2: Start automatically on a Raspberry Pi
 

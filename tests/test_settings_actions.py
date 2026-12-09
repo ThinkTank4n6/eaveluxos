@@ -135,7 +135,10 @@ class AppShrinksPhotoTests(ApiCase):
             with urllib.request.urlopen(r, timeout=30) as x:
                 return x.status, json.loads(x.read())
         except urllib.error.HTTPError as e:
-            return e.code, json.loads(e.read() or b"{}")
+            try:
+                return e.code, json.loads(e.read() or b"{}")
+            except ConnectionError:     # Windows: the refusal's body cut off (the upload wasn't read), Dec 8
+                return e.code, {}
         except (ConnectionError, urllib.error.URLError) as e:   # refused before the body was read
             return 0, {"error": str(e)}
 
