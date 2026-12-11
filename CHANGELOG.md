@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.45.5: Snowflake back on Jeff's front controller
+
+- 4.45.4 refused Snowflake on a controller whose byte before the effects
+  lists is 01, guessing from that byte that its firmware offered only
+  Lightning. Wrong: Jeff's front controller offers both in its Trimlight
+  app (Jeff, Dec 10). The refusal is gone, and a Snowflake pair is read on
+  such a controller (4.45.4 would have refused to read the effects again
+  the moment one was set). Seen so far: 03 (Chris, both set), 01 (Jeff,
+  Lightning only), 0F and 11 (newer firmware, both set); what it means
+  isn't known.
+- Lightning's bit is still required: tried without it, the count of the
+  first list passed for this byte and a tail with two Lightning patterns
+  read three ways (the fake controller's, now a test).
+
 ## 4.45.4: controllers that offer only Lightning
 
 - **Jeff's front controller** (Dec 10, on 4.45.3): "effects: the effects

@@ -591,9 +591,14 @@ def read_effects_full(d: bytes):
     meaning isn't known. Only bits 0 and 1 are required; a pair may use any
     kind whose bit is set, and kinds this app doesn't know are kept as they are.
     4.45.4: 01 on Jeff's front controller (Dec 10; four Lightning patterns, no
-    Snowflake), so only bit 0 (Lightning) is required. Snowflake isn't set on
-    a controller whose bit 1 is clear (localmode.set_effect): whether it
-    would take one isn't known."""
+    Snowflake). 4.45.5: its Trimlight app offers Snowflake too (Jeff, Dec 10),
+    so the byte doesn't say what's offered; perhaps what's in use (03 on
+    Chris's with both set, 01 on Jeff's with Lightning only), not yet known.
+    So: Lightning's bit must still be set (Lightning or Snowflake's alone
+    would let the count of the first list pass for this byte: a tail with two
+    Lightning patterns reads three ways, tested), Lightning and Snowflake
+    pairs are read whatever the bits say, and only kinds this app doesn't
+    know need their own bit."""
     lay = _effects_layout(d)
     return None if lay is None else lay[:2]
 
@@ -619,7 +624,7 @@ def _effects_layout(d: bytes):
             if q < 1 or d[q] != n:
                 continue
             offered = d[q - 1]
-            if not offered & 0x01 or any(not offered >> k & 1 for k, _ in pairs):
+            if not offered & 0x01 or any(k > 1 and not offered >> k & 1 for k, _ in pairs):
                 continue
             if all(1 <= x <= MAX_PATTERN_ID for x in d[q + 1:p]):
                 found.append((list(d[q + 1:p]), pairs, offered))

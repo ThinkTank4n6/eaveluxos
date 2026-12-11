@@ -35,11 +35,15 @@ class Offered(unittest.TestCase):
         with2 = bytes.fromhex("3c0f00010203001a0b1807191602")            # (kind 2, #3) on a 0F controller
         self.assertEqual(L.read_effects(with2), [(2, 3)])
         self.assertIsNone(L.read_effects(bytes.fromhex("3c0300010203001a0b1807191602")), "kind 2 not offered by 03")
-        # 4.45.4: a controller without Snowflake is read (Jeff's front one, 01) ...
+        # 4.45.4/4.45.5: 01 (Jeff's front controller) is read, with Snowflake
+        # pairs too (its Trimlight app offers Snowflake)
         self.assertEqual(L.read_effects(bytes.fromhex("003c050000001a0b1807191602")), [])
-        # ... but not one that holds a Snowflake pair it doesn't offer
-        self.assertIsNone(L.read_effects(bytes.fromhex("3c0100010101001a0b1807191602")), "Snowflake not offered")
-        self.assertIsNone(L.read_effects(bytes.fromhex("003c020000001a0b1807191602")), "Lightning not offered")
+        self.assertEqual(L.read_effects(bytes.fromhex("3c0100010101001a0b1807191602")), [(1, 1)])
+        # Lightning's bit still required: without it the first list's count
+        # (02 here) passes for this byte and the tail reads three ways
+        self.assertIsNone(L.read_effects(bytes.fromhex("003c020000001a0b1807191602")), "02")
+        from tests.fake_lan import effects_tail
+        self.assertEqual(L.read_effects(b"\x3c" + effects_tail([(0, 1), (0, 7)], offered=1)), [(0, 1), (0, 7)])
         self.assertEqual(L.effect_name(2), "effect 2")
 
     def test_1_the_standalone_repro(self):
@@ -59,16 +63,16 @@ class Kept(WithController):
 
 
 class LightningOnly(WithController):
-    """4.45.4 (Jeff's front controller, Dec 10): 01 before the effects lists."""
-    def test_read_and_lightning_set_snowflake_refused(self):
+    """4.45.4 (Jeff's front controller, Dec 10): 01 before the effects lists.
+    4.45.5: its Trimlight app offers Snowflake, so Snowflake is set too."""
+    def test_read_and_both_effects_set(self):
         self.ctl.holds["offered"] = 0x01
         self.ctl.holds["effects"] = [(0, 1), (0, 7)]
         self.assertEqual(self.loc.read()["effects"], [(0, 1), (0, 7)])
         self.assertEqual(self.loc.set_effect(9, "lightning"), [(0, 1), (0, 7), (0, 9)])
-        with self.assertRaises(localmode.LocalError) as c:
-            self.loc.set_effect(9, "snowflake")
-        self.assertIn("doesn't list Snowflake", str(c.exception))
-        self.assertEqual(self.ctl.holds["effects"], [(0, 1), (0, 7), (0, 9)], "nothing changed")
+        self.assertEqual(self.loc.set_effect(9, "snowflake"), [(0, 1), (0, 7), (1, 9)])
+        self.assertEqual(self.ctl.holds["effects"], [(0, 1), (0, 7), (1, 9)])
+        self.assertEqual(self.loc.read()["effects"], [(0, 1), (0, 7), (1, 9)], "read back with the byte still 01")
         self.assertEqual(self.loc.set_effect(9, None), [(0, 1), (0, 7)], "taking one off still works")
 
     def test_jeffs_tail_and_repro(self):

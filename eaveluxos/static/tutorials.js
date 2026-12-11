@@ -32,6 +32,7 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.45.5', items: [['Snowflake can be set on controllers 4.45.4 wrongly kept it from', null]] },
     { v: '4.45.4', items: [['Lightning read on controllers that offer only Lightning', null]] },
     { v: '4.45.3', items: [['A controller that counts one more pattern than it holds is read (and left unchanged)', null]] },
     { v: '4.45.2', items: [['Start automatically works on a Raspberry Pi', null]] },
