@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.3 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.4 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -129,7 +129,8 @@ slightly different ending, like one with its own timers on, are read in full
 too; 4.45.2: **Start automatically** works on a Raspberry Pi and other Linux
 computers with newer system libraries; 4.45.3: a controller that counts one
 more pattern than it holds is read, and left unchanged, see
-Troubleshooting)
+Troubleshooting; 4.45.4: controllers that offer only Lightning have their
+effects read too, and Snowflake isn't set on them)
 - **Setup › Lights & controller › Backup timer** reads each controller's
   two daily timers over your home network (nothing is changed) and shows
   what a safer backup timer, set that way, would hold tonight (section 16).

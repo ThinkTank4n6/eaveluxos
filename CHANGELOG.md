@@ -1,5 +1,21 @@
 # Changelog
 
+## 4.45.4: controllers that offer only Lightning
+
+- **Jeff's front controller** (Dec 10, on 4.45.3): "effects: the effects
+  lists aren't laid out as seen on other controllers". The ending of its
+  answer is laid out as everyone's: four patterns with Lightning (#1, #11,
+  #7, #18), no Snowflake, 00, the clock. But the byte before the lists, read
+  since 4.23.1 as the effects offered, is 01 where every controller seen had
+  03 or 0F, and 03 was required. Now only Lightning's bit is required; a
+  pair still needs its own kind's bit. Repro:
+  `tests/repro_min_lightning_only.py`.
+- On such a controller Snowflake isn't set from here ("This controller
+  doesn't list Snowflake among its effects"): whether it would take one
+  isn't known. Lightning, and taking an effect off, work as before.
+- Two older tests of that byte passed without testing it (their samples
+  were too short to be read at all); they hold enough now.
+
 ## 4.45.3: a controller that counts one pattern too many
 
 - **Issue #3** (BencazTrimlight, Dec 7, on 4.43.4): "28 patterns said, room

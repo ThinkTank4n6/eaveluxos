@@ -494,6 +494,11 @@ class Local:
                 if cur is None:
                     raise LocalError("This controller's effects list isn't laid out as this app knows it, so nothing "
                                      "was changed. Set the effect in the Trimlight Edge app.")
+                offered = st.get("effects_offered")
+                if kind and offered is not None and not offered >> L.EFFECT_CODES[kind] & 1:
+                    # 4.45.4: Jeff's front controller lists only Lightning (01)
+                    raise LocalError(f"This controller doesn't list {kind.capitalize()} among its effects, so "
+                                     "nothing was changed. If its Trimlight Edge app offers it, set it there.")
                 have = {p["id"] for p in st["patterns"]}
                 # entries for numbers with no pattern (left by a delete before 4.22) go too
                 new = sorted([x for x in cur if x[1] != pid and x[1] in have]
