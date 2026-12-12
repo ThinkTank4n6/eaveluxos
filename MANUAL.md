@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.5 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.7 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -130,7 +130,8 @@ too; 4.45.2: **Start automatically** works on a Raspberry Pi and other Linux
 computers with newer system libraries; 4.45.3: a controller that counts one
 more pattern than it holds is read, and left unchanged, see
 Troubleshooting; 4.45.4 and 4.45.5: Lightning and Snowflake are read and
-set on controllers that mark their effects differently)
+set on controllers that mark their effects differently; 4.45.6: score
+celebrations show your team's pattern exactly as saved)
 - **Setup › Lights & controller › Backup timer** reads each controller's
   two daily timers over your home network (nothing is changed) and shows
   what a safer backup timer, set that way, would hold tonight (section 16).
@@ -2274,12 +2275,15 @@ Score celebrations have their **own switch** (since 4.3.5), separate from
 1. Tick **Celebrate scores** at the top of the panel.
 2. Under each team you want, tick **Celebrate this team's scores**.
 
-When that team scores during a game, the lights flash its team colors
-(moving fast) for a few seconds, then go back to whatever was on: the game
+When that team scores during a game, the lights show its pattern, exactly
+as you saved it, for a few seconds, then go back to whatever was on: the
 game's colors, or your normal schedule when game-time lights are off. The
 team still needs to be on the list (for its colors and its schedule); its On
 and Off times only matter for game-time lights. Settings from before 4.3.5,
-when one switch ran both, keep working as they were.
+when one switch ran both, keep working as they were. Tip: to make a goal
+stand out from game-time lights in the same colors, give the team's pattern
+some motion (a chase, say) in Patterns; before 4.45.6 a celebration forced a
+fast chase itself, which one controller showed as nothing at all.
 
 - **Celebrate for** sets the length (10 to 60 seconds; 15 to start).
 - **Only while the lights are on** (on to start) skips daytime games, so the

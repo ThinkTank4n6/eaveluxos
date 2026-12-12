@@ -280,6 +280,8 @@ class CameraCheck:
             try:
                 self.step()
             except Exception:
+                if self.stop.is_set():      # 4.45.7: stopped mid-check (settings closed): not an error
+                    return
                 log.exception("The camera check failed")
 
     def grab(self) -> bytes:

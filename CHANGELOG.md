@@ -1,5 +1,50 @@
 # Changelog
 
+## 4.45.7: a contributor's Windows test run
+
+A programmer running the tests on Windows (Dec 12) reported two errors and
+a lot of tracebacks beside passing tests.
+
+- **A client that goes away, on Windows.** There it is
+  `ConnectionAbortedError` (WinError 10053); only broken pipe and reset
+  were expected when sending an answer, so each one was logged as "GET ...
+  failed" with a traceback, and failed again sending the 500. This is in
+  the app, not only the tests: a phone closing the page did it too. Any
+  `ConnectionError` now just ends that connection. Repro:
+  `tests/repro_min_client_gone_windows.py`.
+- **"Cannot operate on a closed database."** The camera check and the Home
+  Assistant link read settings from their own threads, and tests close the
+  settings database while those run. Closing it now tells them to stop
+  first, and one caught mid-read ends quietly. A real failure is still
+  logged (tested). The running app was never affected: it doesn't close
+  the database until it quits.
+- **The two .dmg tests** made a real symlink, which Windows allows only to
+  an Administrator or with Developer Mode on (GitHub's runner is one, so it
+  passed there). They no longer need one.
+- Expected on Windows, unchanged: `test_leftover_temp_file_doesnt_loosen_the_key`
+  (POSIX permissions) and `test_on_a_real_mac` are skipped.
+
+## 4.45.6: score celebrations you can see
+
+- **Chris's Flyers goals** (Dec 11): four "Flyers scored!" celebrations
+  logged, sent over the home network, answered by the controller, and not
+  one seen. A doorbell camera at 9:13 PM showed the Christmas pattern run
+  on through all 20 seconds. A celebration was forced to Chase forward,
+  speed 230 and brightness 255; the same Flyers pattern as saved (speed
+  100, brightness 220), flashed the same way (`/api/action` flash, no
+  "lights on" first) at 9:49 PM, showed. A celebration now shows the
+  team's pattern exactly as saved. Which of the three the controller
+  (firmware 1.17.77) refused isn't known. Repro:
+  `tests/repro_min_celebration_as_saved.py`.
+- Not the cause, checked: the firmware (1.17.77 in both apps), the 4.44
+  soccer changes (the celebration path is unchanged since 4.43.1; the
+  Eagles' on Dec 6 were sent identically), a missing "lights on" (the
+  9:49 PM flash had none), or a stale copy after an update (each update
+  starts a new copy; the goals were detected).
+- The manual's "the game game's colors" typo is fixed, and it suggests
+  giving a team pattern some motion if goals should stand out from
+  game-time lights in the same colors.
+
 ## 4.45.5: Snowflake back on Jeff's front controller
 
 - 4.45.4 refused Snowflake on a controller whose byte before the effects

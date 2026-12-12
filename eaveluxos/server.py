@@ -500,6 +500,9 @@ class App:
             "password": lambda: self.store.secrets.get("mqtt_password"),
             "effects": self._ha_effects, "devices": self._ha_devices, "state": self._ha_state,
             "command": self._ha_command})
+        # 4.45.7: these two read settings from their own threads; told to
+        # stop before the settings database closes (tests close it often)
+        self.store.on_close += [self.cam.stop.set, self.ha.stop_evt.set, self.ha.wake.set]
         self.country = holidays.CountryHolidays(self.store.dir, on_change=self.rebuild)  # public holidays (3.19)
         self._country_checked = {}                                               # code -> last "Check now" (3.19.1)
         self.scores = scores.ScoreWatch(self.on_score, on_game=self.on_game)     # score celebrations (3.16), automations (4.11)
@@ -3202,8 +3205,14 @@ class App:
                  "text": h["text"]} for h in list(self.autos.history)]
 
     def celebrate(self, team: dict, points: int, game: dict) -> bool:
-        """A watched team scored (scores.py): flash its colors, moving fast,
-        for a few seconds; then everything returns to what was on."""
+        """A watched team scored (scores.py): show its pattern for a few
+        seconds; then everything returns to what was on.
+
+        4.45.6: shown exactly as saved. It used to be forced to Chase forward,
+        speed 230, brightness 255; Chris's controller (firmware 1.17.77)
+        took that and showed nothing (doorbell video, Dec 11, 9:13 PM: the
+        Christmas pattern ran on through all 20 seconds), while the same
+        pattern as saved, sent the same way, showed (9:49 PM)."""
         c = self.ctrl
         cfg = c.cfg if c else None     # the scheduler's own settings, never a mix of old and new
         if not (c and cfg) or team["key"] not in cfg.celebrate:
@@ -3211,9 +3220,6 @@ class App:
         eff = cfg.effects.get(team["effect"])
         if eff is None:
             return False
-        if eff.kind == "custom":
-            eff = Effect(eff.key, eff.label, "custom", payload={**eff.payload, "mode": 1, "speed": 230, "brightness": 255},
-                         colors=list(eff.colors))
         started = c.start_flash(seconds=team["seconds"], effect=eff, label=f"{team['name']} scored!", kind="score",
                                 only_if_on=team.get("only_when_on", True))
         if started and (team.get("sound") or {}).get("on"):
@@ -4158,15 +4164,19 @@ def make_server(app: App, host: str, port: int):
             self.send_header("Permissions-Policy", "geolocation=(self), camera=(), microphone=(self), payment=(), usb=()")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
+            # 4.45.7: ConnectionError, not just broken pipe and reset. On
+            # Windows a client that went away is ConnectionAbortedError
+            # (WinError 10053), which got past this, was logged as "GET ...
+            # failed" with a traceback, and then failed again sending the 500.
             try:
                 self.end_headers()
-            except (BrokenPipeError, ConnectionResetError):
+            except ConnectionError:
                 self.close_connection = True
                 return
             if self.command != "HEAD":
                 try:
                     self.wfile.write(body)
-                except (BrokenPipeError, ConnectionResetError):
+                except ConnectionError:
                     self.close_connection = True  # client went away; nothing to do
 
         def _json(self, code, obj, extra=None):

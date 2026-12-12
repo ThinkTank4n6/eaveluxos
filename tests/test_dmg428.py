@@ -27,6 +27,12 @@ class Dmg(unittest.TestCase):
         self.b.DIST = self.tmp / "dist"
         self.b.ROOT = ROOT
         self.calls = []
+        # 4.45.7: no real symlink. Windows allows one only to an
+        # Administrator or with Developer Mode on (a contributor's run,
+        # Dec 12: both tests errored; GitHub's runner is an Administrator)
+        p = mock.patch.object(Path, "symlink_to")
+        self.link = p.start()
+        self.addCleanup(p.stop)
 
     def fake(self, fails):
         def run(cmd, **kw):
@@ -43,6 +49,7 @@ class Dmg(unittest.TestCase):
         self.assertEqual([c for c in self.calls if c[1] == "create"], [["hdiutil", "create"]] * 3)
         self.assertEqual([c for c in self.calls if c[1] == "detach"], [["hdiutil", "detach"]] * 2)
         self.assertEqual([a.args[0] for a in sl.call_args_list], [10, 20])
+        self.link.assert_called_once_with("/Applications")
 
     def test_gives_up_after_6(self):
         with mock.patch.object(self.b.subprocess, "run", self.fake([1] * 10)), mock.patch.object(self.b.time, "sleep"):
