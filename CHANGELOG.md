@@ -1,5 +1,23 @@
 # Changelog
 
+## 4.45.8: landmarks at a bulb you type
+
+- **GitHub issue #4** (batterbob): "I have the top right identified (bulb
+  1) and I want to add top left (bulb 92) but the button only says 'bulb
+  1' and I can't figure out how to drop a pin." A landmark was saved at
+  whichever bulb the bulb finder was on, and nothing said so. House ›
+  Landmarks now has a **Bulb** box beside the name and a **Save landmark**
+  button; the box follows the finder until a number is typed in it, and a
+  number outside 1 to the total is refused. A note under it says so, and
+  that a section with a start and an end (the garage) is a zone. Repro:
+  `tests/repro_min_landmark_bulb.py`.
+- The manual's Landmarks and Zones steps say where each control is.
+- The Windows test run of 4.45.7 failed on one test: its new repro's
+  stand-in error, `OSError(10053, ...)`, is turned into
+  `ConnectionAbortedError` by Python on Windows, so the "before" half
+  printed OK. The stand-in has no error number now. The fixes themselves
+  held there: no "closed database" and no 10053 messages in that run.
+
 ## 4.45.7: a contributor's Windows test run
 
 A programmer running the tests on Windows (Dec 12) reported two errors and

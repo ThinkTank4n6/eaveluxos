@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.7 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.8 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -1613,15 +1613,21 @@ included in exported pattern files.
 
 ### Landmarks
 
-Landmarks are named bulbs, such as corners and peaks. Find the bulb, type a
-name and tap **Save bulb N**. A pin on a photo also creates a landmark. Tap
-**Show** to light a landmark.
+Landmarks are named bulbs, such as corners and peaks. Type a name, set
+**Bulb** to its number, and tap **Save landmark**. The **Bulb** box follows
+the bulb finder, so you can step to a corner on the house and save it; or
+type a number you already know (4.45.8: before, the number could only come
+from the finder). A pin on a photo also creates a landmark. Tap **Show** to
+light a landmark.
+
+For a section with a start and an end, such as the garage, use a zone (next),
+not two landmarks.
 
 ### Zones
 
-Zones are named sections, such as "Garage roof = bulbs 84–138". Tick
-**Select a range**, set the first and last bulb, type a name and tap
-**Save**. You can then paint zones in Create (section 11).
+Zones are named sections, such as "Garage roof = bulbs 84–138". In the bulb
+finder tick **Select a range** and set the first and last bulb; then, under
+**Zones**, type a name and tap **Save**. You can then paint zones in Create (section 11).
 
 **Make a zone for each port (4.43).** Tap **Make a zone for each port** to
 add a zone for each port, named **Port 1**, **Port 2** and so on, with the

@@ -18,7 +18,9 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 seen = []
 h = logging.Handler(); h.emit = lambda r: seen.append(r.getMessage()) if r.levelno >= logging.ERROR else None
 logging.getLogger().addHandler(h)
-gone = OSError(10053, "aborted") if "--fixed" not in sys.argv else ConnectionAbortedError(10053, "aborted")   # as 4.45.6 saw it
+# as 4.45.6 saw it: an error it didn't expect. (Not OSError(10053, ...): on Windows Python
+# makes that a ConnectionAbortedError by itself, and this printed OK there: 4.45.8.)
+gone = OSError("aborted") if "--fixed" not in sys.argv else ConnectionAbortedError(10053, "aborted")
 with mock.patch.object(BaseHTTPRequestHandler, "end_headers", side_effect=gone):
     try:
         urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/api/status", timeout=10).read()
