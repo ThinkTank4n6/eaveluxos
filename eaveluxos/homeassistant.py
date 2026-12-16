@@ -345,7 +345,12 @@ class Bridge:
 
     def _run(self):
         while not self.stop_evt.is_set():
-            cfg = self.h["settings"]() or {}
+            try:
+                cfg = self.h["settings"]() or {}
+            except Exception:
+                if self.stop_evt.is_set():  # 4.45.7: stopped as the settings closed: not an error
+                    return
+                raise
             if not cfg.get("enabled") or not cfg.get("host"):
                 self.st.update(connected=False)
                 self.wake.wait(30)

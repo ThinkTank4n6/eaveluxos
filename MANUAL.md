@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.5 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.8 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -130,7 +130,8 @@ too; 4.45.2: **Start automatically** works on a Raspberry Pi and other Linux
 computers with newer system libraries; 4.45.3: a controller that counts one
 more pattern than it holds is read, and left unchanged, see
 Troubleshooting; 4.45.4 and 4.45.5: Lightning and Snowflake are read and
-set on controllers that mark their effects differently)
+set on controllers that mark their effects differently; 4.45.6: score
+celebrations show your team's pattern exactly as saved)
 - **Setup › Lights & controller › Backup timer** reads each controller's
   two daily timers over your home network (nothing is changed) and shows
   what a safer backup timer, set that way, would hold tonight (section 16).
@@ -1612,15 +1613,21 @@ included in exported pattern files.
 
 ### Landmarks
 
-Landmarks are named bulbs, such as corners and peaks. Find the bulb, type a
-name and tap **Save bulb N**. A pin on a photo also creates a landmark. Tap
-**Show** to light a landmark.
+Landmarks are named bulbs, such as corners and peaks. Type a name, set
+**Bulb** to its number, and tap **Save landmark**. The **Bulb** box follows
+the bulb finder, so you can step to a corner on the house and save it; or
+type a number you already know (4.45.8: before, the number could only come
+from the finder). A pin on a photo also creates a landmark. Tap **Show** to
+light a landmark.
+
+For a section with a start and an end, such as the garage, use a zone (next),
+not two landmarks.
 
 ### Zones
 
-Zones are named sections, such as "Garage roof = bulbs 84–138". Tick
-**Select a range**, set the first and last bulb, type a name and tap
-**Save**. You can then paint zones in Create (section 11).
+Zones are named sections, such as "Garage roof = bulbs 84–138". In the bulb
+finder tick **Select a range** and set the first and last bulb; then, under
+**Zones**, type a name and tap **Save**. You can then paint zones in Create (section 11).
 
 **Make a zone for each port (4.43).** Tap **Make a zone for each port** to
 add a zone for each port, named **Port 1**, **Port 2** and so on, with the
@@ -2274,12 +2281,15 @@ Score celebrations have their **own switch** (since 4.3.5), separate from
 1. Tick **Celebrate scores** at the top of the panel.
 2. Under each team you want, tick **Celebrate this team's scores**.
 
-When that team scores during a game, the lights flash its team colors
-(moving fast) for a few seconds, then go back to whatever was on: the game
+When that team scores during a game, the lights show its pattern, exactly
+as you saved it, for a few seconds, then go back to whatever was on: the
 game's colors, or your normal schedule when game-time lights are off. The
 team still needs to be on the list (for its colors and its schedule); its On
 and Off times only matter for game-time lights. Settings from before 4.3.5,
-when one switch ran both, keep working as they were.
+when one switch ran both, keep working as they were. Tip: to make a goal
+stand out from game-time lights in the same colors, give the team's pattern
+some motion (a chase, say) in Patterns; before 4.45.6 a celebration forced a
+fast chase itself, which one controller showed as nothing at all.
 
 - **Celebrate for** sets the length (10 to 60 seconds; 15 to start).
 - **Only while the lights are on** (on to start) skips daytime games, so the

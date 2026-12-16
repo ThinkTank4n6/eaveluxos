@@ -5199,7 +5199,10 @@ VIEWS.map = async () => {
           <div class="panel stack" id="hvbox"></div>
           <div class="stack">
             ${fold('landmarks', 'Landmarks', `<div class="panel stack"><h2>Landmarks</h2>
-              <div class="row"><input type="text" id="lmname" maxlength="60" placeholder="e.g. Front gable peak" class="grow" style="flex:1"><button class="small" data-savelm>Save bulb ${F.bulb}</button></div>
+              <div class="row"><input type="text" id="lmname" maxlength="60" placeholder="e.g. Front gable peak" aria-label="Landmark name" class="grow" style="flex:1">
+                <label class="row small">Bulb <input type="number" id="lmbulb" min="1" max="${T}" value="${F.bulb}" style="width:6em"></label>
+                <button class="small" data-savelm>Save landmark</button></div>
+              <p class="note">The bulb number follows the bulb finder; you can also type one (top left of the roof = bulb 92, say). For a section with a start and an end, such as the garage, make a zone: tick <b>Select a range</b> in the bulb finder, then save it under <b>Zones</b>.</p>
               <div class="list">${md.landmarks.length ? md.landmarks.map((l, i) => ({ ...l, i })).sort((a, b) => a.bulb - b.bulb).map(l => `<div class="item"><div class="grow"><div class="name">${esc(l.name)}</div>
                 <div class="sub">Bulb ${l.bulb}${many && l.device ? ' on ' + esc(devName(l.device)) : ''}${l.side ? ' · ' + esc(Elev.label(md, l.side)) : ''}${l.x != null ? ' · pinned' : ''}</div></div>
                 <button class="small" data-golm="${l.i}">Show</button><button class="small ghost danger" data-dellm="${l.i}" aria-label="Delete ${esc(l.name)}">✕</button></div>`).join('')
@@ -5254,7 +5257,8 @@ VIEWS.map = async () => {
   const soft = () => {  // update numbers without rebuilding the inputs being typed in
     $('#fbulb').textContent = F.range ? `${F.bulb}–${F.end}` : F.bulb;
     const sz = $('[data-savezone]'); if (sz) sz.textContent = F.range ? `Save ${F.bulb}–${F.end}` : 'Save range';
-    const sl = $('[data-savelm]'); if (sl) sl.textContent = `Save bulb ${F.bulb}`;
+    // 4.45.8: the landmark's bulb follows the finder, unless one was typed there
+    const lb = $('#lmbulb'); if (lb && !lb.dataset.own) lb.value = F.bulb;
     const pl = $('[data-place]'); if (pl && !F.placing) pl.textContent = `Pin bulb ${F.bulb} on this photo`;
     const md = mapData();
     $$('.pin', m).forEach(el => { const l = md.landmarks[+el.dataset.pin]; el.classList.toggle('on', F.range ? l.bulb >= F.bulb && l.bulb <= F.end : l.bulb === F.bulb); });
@@ -5298,7 +5302,10 @@ VIEWS.map = async () => {
     if (d.golm) { const l = md.landmarks[+d.golm]; F.range = false; F.bulb = F.end = l.bulb; if (l.side) F.side = l.side; if (l.device) S.houseDev = l.device; render(); return busy(b, show).catch(() => {}); }
     if (d.dellm) return busy(b, () => saveMap(mp => mp.landmarks.splice(+d.dellm, 1), 'Landmark deleted')).then(render).catch(() => {});
     if (d.savelm !== undefined) { const nm = $('#lmname').value.trim(); if (!nm) return toast('Type a name first.', true);
-      return busy(b, () => saveMap(mp => mp.landmarks.push({ name: nm, bulb: F.bulb, side: F.side, ...(houseDev() ? { device: houseDev() } : {}) }), `Saved \u201c${nm}\u201d as bulb ${F.bulb}`)).then(render).catch(() => {}); }
+      // 4.45.8 (issue #4): the bulb typed beside the name, not only the finder's
+      const T = houseSpace(), n = Number($('#lmbulb').value);
+      if (!Number.isInteger(n) || n < 1 || n > T) return toast(`The bulb is a number from 1 to ${T}.`, true);
+      return busy(b, () => saveMap(mp => mp.landmarks.push({ name: nm, bulb: n, side: F.side, ...(houseDev() ? { device: houseDev() } : {}) }), `Saved \u201c${nm}\u201d as bulb ${n}`)).then(render).catch(() => {}); }
     if (d.gozone) { const z = md.zones[+d.gozone]; if (z.device) S.houseDev = z.device; F.range = true; F.bulb = z.start; F.end = z.end; render(); return busy(b, show).catch(() => {}); }
     if (d.delzone) return busy(b, () => saveMap(mp => mp.zones.splice(+d.delzone, 1), 'Zone deleted')).then(render).catch(() => {});
     if (d.editzone) return zoneDialog(+d.editzone, F, render);
@@ -5319,6 +5326,7 @@ VIEWS.map = async () => {
   };
   m.onchange = async e => {
     const t = e.target, T = houseSpace();
+    if (t.id === 'lmbulb') { t.dataset.own = '1'; return; }      // 4.45.8: typed: no longer follows the finder
     if (t.id === 'hdev') { S.houseDev = t.value; return render(); }
     if (t.id === 'sidedev') {
       const v = t.value, side = Elev.of(mapData(), F.side).id;      // 4.12: the elevation's, for all its versions

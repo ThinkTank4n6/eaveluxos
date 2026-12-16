@@ -420,6 +420,7 @@ class Store:
         self._cache, self._cache_rev = None, None
         self._sec_cache, self._sec_rev = None, None
         self._sec_unreadable: set[str] = set()
+        self.on_close = []          # 4.45.7: called first by close()
         self.con = self._open()
         self.box = self._open_secretbox()
         if self._get_meta("schema") is None:
@@ -1187,6 +1188,13 @@ class Store:
             self.con.execute("DELETE FROM sessions")
 
     def close(self):
+        # 4.45.7: tell the threads that read settings to stop first; they
+        # used to fail with "Cannot operate on a closed database"
+        for stop in self.on_close:
+            try:
+                stop()
+            except Exception:
+                pass
         with self.lock:
             try:
                 self.con.close()

@@ -129,7 +129,7 @@ class TriggerServerTests(unittest.TestCase):
         self.app.rebuild()
         self.assertIsNone(self.app.ctrl.wx_alerts)
 
-    def test_score_celebration_flashes_team_colors_moving(self):
+    def test_score_celebration_shows_the_pattern_as_saved(self):
         s = copy.deepcopy(self.app.store.settings)
         s["effects"]["team_nfl_phi"] = {"label": "Eagles colors", "colors": ["#004C54", "#FFFFFF"], "counts": [4, 4], "custom_mode": 0}
         s["gameday"] = {"enabled": True, "celebrate_seconds": 15, "celebrate_only_when_on": False,
@@ -140,9 +140,15 @@ class TriggerServerTests(unittest.TestCase):
         self.assertTrue(self.app.celebrate(team, 7, {}))
         t = self.app.ctrl._target(commit=False)
         self.assertEqual((t.reason, t.source), ("flash", "Eagles scored!"))
-        self.assertEqual(t.effect.payload["mode"], 1)                       # chase, not static
-        self.assertEqual(self.app.cfg.effects["team_nfl_phi"].payload["mode"], 0)   # the pattern itself is untouched
+        # 4.45.6: exactly as saved (forced to Chase forward, speed 230 and
+        # brightness 255 before, a controller showed nothing at all)
+        self.assertEqual(t.effect.payload, self.app.cfg.effects["team_nfl_phi"].payload)
         self.assertFalse(self.app.celebrate({**team, "key": "mlb-phi"}, 1, {}))  # not a celebrating team
+        import subprocess, sys
+        repro = Path(__file__).with_name("repro_min_celebration_as_saved.py")
+        self.assertTrue(subprocess.run([sys.executable, str(repro)], capture_output=True, text=True).stdout.startswith("BUG"))
+        self.assertTrue(subprocess.run([sys.executable, str(repro), "--fixed"], capture_output=True,
+                                       text=True).stdout.startswith("OK"))
 
     def test_alarm_webhook_is_urgent_and_a_package_waits(self):
         """3.16.1 review #1: a package alert can't end an alarm; the reply says so."""
