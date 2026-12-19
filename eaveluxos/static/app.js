@@ -545,6 +545,7 @@ async function usagePanel(box) {
 const ALERT_EVENTS = [['failed', 'The lights can\u2019t be reached to turn on or off (after 10 minutes)'],
   ['offline', 'A controller is offline (after 10 minutes), and again when it\u2019s back'], ['unreadable', 'Trimlight can\u2019t read a controller (code 12006)'],
   ['own_timers', 'A controller\u2019s own timers are on (set in the Trimlight Edge app), so it can turn the lights on or off by itself'],
+  ['game_ask', 'A team that asks first plays within the hour and nobody has answered on Home (once for each game)'],
   ['down', 'EaveLuxOS was off (a power cut, or the computer shut down or restarted): sent when it runs again'],
   ['update', 'A new EaveLuxOS version is out']];
 // 4.27: what was sent lately, so "I never get alerts" can be checked against the phone
@@ -870,6 +871,7 @@ VIEWS.home = async () => {
         <div class="stack">
           <div class="hero">${(st.setup?.warnings || []).map(w => `<div class="callout warn" style="margin-bottom:12px">${esc(w)} <button class="small" data-dismisswarn>Got it</button></div>`).join('')}
             ${st.setup?.problem ? `<p class="callout warn" style="margin-bottom:12px">${esc(st.setup.problem)}</p>` : ''}
+            ${gameAsks(st.game_asks || [], role() === 'viewer')}
             <h1>${esc(head)}</h1><p>${esc(sub)}</p>
             <p style="margin-top:8px"><a class="btn small ghost" href="#quick">Quick buttons</a></p>
             <p class="small" id="homewho" hidden></p>
@@ -931,6 +933,7 @@ VIEWS.home = async () => {
     else if (b.dataset.tabjump) go(b.dataset.tabjump);
     else if (b.dataset.recap !== undefined) busy(b, () => Recap.open());                  // 4.42
     else if (b.dataset.syncnow !== undefined) busy(b, () => api('sync', { body: {} })).then(r => toast(`Started ${r.started} of ${r.of} controllers together`)).catch(() => {});
+    else if (b.dataset.gameask !== undefined) busy(b, () => answerGame(b)).then(async () => render(await refreshStatus())).catch(() => {});   // 4.45.10
     else if (b.dataset.dismisswarn !== undefined) busy(b, () => api('warnings/dismiss', { body: {} })).then(async () => render(await refreshStatus())).catch(() => {});
   };
   m.oninput = e => { if (e.target.dataset.level) e.target.nextElementSibling.textContent = Math.round(e.target.value / 2.55) + '%'; };
@@ -2165,6 +2168,20 @@ function leagueOpts(g, sel = '', other = false) {
   return `<optgroup label="US sports">${all.filter(([k]) => !isSoc(k)).map(opt).join('')}</optgroup>
     <optgroup label="Soccer">${all.filter(([k]) => isSoc(k)).map(opt).join('')}${other ? '<option value="soc?">Another ESPN soccer league\u2026</option>' : ''}</optgroup>`;
 }
+/* 4.45.10 "Ask me first": tonight's questions. On Home only the ones nobody
+   has answered; in the team's panel the answer too, with a way to change it. */
+function gameAsks(asks, ro, answered = false) {
+  const hm = a => a.start ? ' at ' + new Date(`2000-01-01T${a.start}`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  const btn = (a, show, label, cls = '') => `<button class="small ${cls}" data-gameask="${esc(a.key)}" data-askdate="${esc(a.date)}" data-askshow="${show ? 1 : 0}">${label}</button>`;
+  return asks.filter(a => answered || a.answer == null).map(a => a.answer == null
+    ? `<div class="callout" data-askcard style="margin-bottom:12px"><b>${esc(a.team)} game${hm(a)}.</b> Show the team\u2019s colors from ${esc(a.from)} to ${esc(a.until)}${a.with_game ? ' (or the final score)' : ''}? Without an answer the usual schedule runs.
+        ${ro ? '' : `<span class="row" style="gap:8px;margin-top:8px">${btn(a, true, 'Yes, show them')}${btn(a, false, 'Not tonight', 'ghost')}</span>`}</div>`
+    : `<p class="small" data-askcard style="margin:0"><b>${a.answer ? 'Tonight: showing the team\u2019s colors' : 'Tonight: not showing them'}</b> (${esc(a.from)} to ${esc(a.until)}), as answered. ${ro ? '' : btn(a, !a.answer, a.answer ? 'Not tonight after all' : 'Show them after all', 'ghost')}</p>`).join('');
+}
+function answerGame(b) {
+  return api('gameday/answer', { body: { key: b.dataset.gameask, date: b.dataset.askdate, show: b.dataset.askshow === '1' } })
+    .then(() => toast(b.dataset.askshow === '1' ? 'Team colors for this game' : 'Not tonight: the usual schedule runs'));
+}
 async function gamePanel(box) {
   if (!box) return;
   let g; try { g = await api('gameday'); } catch (e) { box.innerHTML = `<h2>Game-day lights</h2><p class="muted small">${esc(e.message)}</p>`; return; }
@@ -2189,6 +2206,8 @@ async function gamePanel(box) {
       : `<div class="row"><label class="field" style="flex:1;min-width:110px">On<input type="text" data-gdon="${i}" value="${esc(t.on || 'sunset')}" ${ro ? 'disabled' : ''}></label>
         <label class="field" style="flex:1;min-width:110px">Off<input type="text" data-gdoff="${i}" value="${esc(t.off || '23:00')}" ${ro ? 'disabled' : ''}></label></div>
       <p class="small muted" style="margin:0">The team\u2019s colors all evening on game days. ${gd.enabled ? '' : '<b>Game-time lights are off.</b>'}</p>`}
+      <label class="check small"><input type="checkbox" data-gdask="${i}" ${t.ask ? 'checked' : ''} ${ro ? 'disabled' : ''}> <span>Ask me first <span class="muted">(Home asks on game day; the colors show only if someone answers yes)</span></span></label>
+      ${t.ask ? gameAsks((g.asks || []).filter(a => a.key === `${t.league}-${t.team}`), ro, true) : ''}
       <label class="check small"><input type="checkbox" data-gdcel="${i}" ${t.celebrate ? 'checked' : ''} ${ro ? 'disabled' : ''}> Celebrate this team\u2019s scores${party ? '' : ' <span class="muted">(Celebrate scores is off above)</span>'}${['nfl', 'cfb'].includes(t.league) ? ' (field goals and touchdowns)' : ['nba', 'wnba', 'mcbb', 'wcbb'].includes(t.league) ? ' (3-pointers; baskets are too frequent)' : ((g.soccer || []).includes(t.league) || t.league.startsWith('soc.')) ? ' (every goal; a penalty shootout\u2019s kicks don\u2019t count)' : ''}</label>
       ${t.celebrate ? soundRow(t, i, ro) : ''}
       ${t.celebrate ? `<label class="row small" style="gap:6px">Its own celebration length<select data-gdsec1="${i}" style="width:auto" ${ro ? 'disabled' : ''}><option value="">as for every team</option>${[10, 15, 20, 30, 45, 60, 90, 120].map(s => `<option value="${s}" ${t.seconds === s ? 'selected' : ''}>${s} seconds</option>`).join('')}</select></label>` : ''}
@@ -2267,7 +2286,7 @@ async function gamePanel(box) {
       if (ds.gdwinmin !== undefined) tm.win_minutes = +t.value;
       return busy(null, () => save(n, ds.gdwin !== undefined ? (t.value ? `${tm.name || 'The team'}: lights for a win` : 'No lights for a win') : 'Saved')).catch(() => {});
     }
-    const i = ds.gdeff ?? ds.gdon ?? ds.gdoff ?? ds.gdduring ?? ds.gdbefore ?? ds.gdafter ?? ds.gdday; if (i === undefined) return;
+    const i = ds.gdeff ?? ds.gdon ?? ds.gdoff ?? ds.gdduring ?? ds.gdbefore ?? ds.gdafter ?? ds.gdday ?? ds.gdask; if (i === undefined) return;
     const team = n.gameday.teams[+i];
     if (ds.gdeff !== undefined) team.effect = t.value;
     // 4.25: game time or all evening
@@ -2275,6 +2294,7 @@ async function gamePanel(box) {
     if (ds.gdbefore !== undefined) team.before = +t.value;
     if (ds.gdafter !== undefined) team.after = +t.value;
     if (ds.gdday !== undefined) team.daytime = t.checked;
+    if (ds.gdask !== undefined) { if (t.checked) team.ask = true; else delete team.ask; }   // 4.45.10
     if (ds.gdon !== undefined) team.on = t.value.trim() || 'sunset';
     if (ds.gdoff !== undefined) team.off = t.value.trim() || '23:00';
     busy(null, () => save(n)).catch(() => {});
@@ -2282,6 +2302,7 @@ async function gamePanel(box) {
   box.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     e.stopPropagation();
+    if (b.dataset.gameask !== undefined) return busy(b, () => answerGame(b)).then(() => gamePanel(box)).catch(() => {});   // 4.45.10
     const n = clone(S.settings);
     n.gameday = n.gameday || { enabled: false, teams: [] };
     if (b.dataset.gdauto !== undefined) {
@@ -2586,7 +2607,7 @@ function upcomingPanel(box) {
     <div id="upc" style="margin-top:8px"><p class="muted">Loading…</p></div>`;
   const day = d => new Date(d.date + 'T12:00');
   // 4.28: games of teams with game-time lights or score celebrations on
-  const games = d => (d.games || []).map(g => `<div class="win game"><span class="gico" aria-hidden="true">${SPORT_ICON[g.sport] || '\u{1F3C6}'}</span><span class="num">${g.start ? esc(hm12(g.start)) : 'Time TBD'}</span> <span class="sub">${esc(g.team)} game${[g.lights ? 'game-time lights' : '', g.celebrate ? 'celebrate scores' : ''].filter(Boolean).map(x => ' · ' + x).join('')}</span></div>`).join('');
+  const games = d => (d.games || []).map(g => `<div class="win game"><span class="gico" aria-hidden="true">${SPORT_ICON[g.sport] || '\u{1F3C6}'}</span><span class="num">${g.start ? esc(hm12(g.start)) : 'Time TBD'}</span> <span class="sub">${esc(g.team)} game${[g.lights ? (g.ask ? 'game-time lights, if you say yes' : 'game-time lights') : '', g.celebrate ? 'celebrate scores' : ''].filter(Boolean).map(x => ' · ' + x).join('')}</span></div>`).join('');
   const times = d => ((d.windows || []).length ? d.windows.map(w => `<div class="win"><span class="dot" style="background:${ruleColor(w.rule)}"></span><span class="num">${esc(hm12(w.on_label))} – ${esc(hm12(w.off_label))}</span> <span class="sub">${esc(w.rule)}${w.effect && w.effect !== w.rule ? ' · ' + esc(w.effect) : ''}${w.controllers ? ' · ' + esc(w.controllers.join(', ')) : ''}</span></div>`).join('') : '<div class="win"><span class="sub">Lights off</span></div>') + games(d);
   const q = (view === 'month' ? `upcoming?month=${ym}` : 'upcoming?days=21') + (cdev ? `&device=${encodeURIComponent(cdev)}` : '');
   const sel = $('#upcdev', box);

@@ -32,6 +32,8 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.45.10', items: [['Game-time lights can ask first: answer on Home', null], ['Game-time lights end with the final score again', null]] },
+    { v: '4.45.9', items: [['Auto-detect roofline traces the roof, not a porch, lawn or wire', null]] },
     { v: '4.45.8', items: [['Landmarks: type the bulb number beside the name', null]] },
     { v: '4.45.7', items: [['A quieter log on Windows when a phone or browser closes the page', null]] },
     { v: '4.45.6', items: [['Score celebrations show your team pattern as you saved it, so every controller shows them', null]] },

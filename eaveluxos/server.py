@@ -223,7 +223,8 @@ EDITOR_POSTS = {"/api/community/share", "/api/action", "/api/settings", "/api/ph
                 "/api/musiczones",   # 4.13: zones that follow the music
                 "/api/health/check", # 4.15: check the controllers now
                 "/api/calendar/refresh",   # 4.31: read the calendar now
-                "/api/countdown/try"}      # 4.41: try a countdown
+                "/api/countdown/try",      # 4.41: try a countdown
+                "/api/gameday/answer"}     # 4.45.10: "Ask me first": yes or not tonight
 # Viewers may make a share code: it only reads patterns (3.19.1).
 VIEWER_POSTS = {"/api/share"}
 MOOD_LEVELS = ("calm", "lively", "party")
@@ -265,6 +266,7 @@ AUDIT_NAMES = {"/api/settings": "Changed settings", "/api/import": "Imported set
                "/api/backup/encrypted": "Downloaded an encrypted backup", "/api/backup/restore": "Restored an encrypted backup",
                "/api/local/delete": "Deleted patterns on a controller", "/api/local/effect": "Set a pattern's effect on a controller", "/api/backups/restore": "Put patterns back on a controller",
                "/api/local/ports": "Changed a controller's ports", "/api/sessions/end_all": "Signed out everywhere",
+               "/api/gameday/answer": "Answered a game-night question",
                "/api/presence": "Marked someone home or away", "/api/weather/looks": "Added the weather looks",
                "/api/studio/play": "Played a Studio show", "/api/studio/save": "Saved a Studio show",
                "/api/sync": "Started the controllers together", "/api/share/install": "Added from a share code",
@@ -460,6 +462,12 @@ def _lan_addresses() -> list[str]:
     return (private or found)[:4]
 
 
+def _hm12(hm: str) -> str:
+    """ "19:05" -> "7:05 PM" """
+    h, m = (int(x) for x in hm.split(":"))
+    return f"{h % 12 or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
+
+
 class App:
     def __init__(self, base: Path, start: bool = True):
         self.base = base
@@ -473,6 +481,9 @@ class App:
         self.alerts = alerts.Alerts(self.store.dir, probe=self.alert_probe,    # phone alerts (ntfy)
                                     clock=self._alert_clock, note=self._alert_note)
         self.gameday = gameday.GameDays(self.store.dir, on_change=self.rebuild)  # game-day lights
+        self.answers_path = self.store.dir / "game-answers.json"              # 4.45.10: "Ask me first"
+        gameday.load_answers(self.answers_path, date.today())
+        self._answer_lock = threading.Lock()
         self.calendar = calfeed.CalendarFeed(self.store.dir, on_change=self.rebuild)  # calendar-driven lights (4.31)
         # 4.39: this computer's clock against internet time, for street shows
         self.clock = clocksync.Clock()
@@ -1425,6 +1436,63 @@ class App:
                 pass
         return out
 
+    # ---------------------------------------------- "Ask me first" (4.45.10)
+    def game_asks(self) -> list[dict]:
+        """Tonight's games of teams that ask first, until their lights would
+        end: [{"key", "date", "team", "start": the game's "HH:MM" or None,
+        "from", "until": the lights' own times as text, "at": when they'd
+        start (epoch seconds), "with_game": they end with the final score,
+        "answer": True, False or None (not answered)}].
+        Without a True the game rule doesn't run (schedule.Rule.window)."""
+        cfg = self.cfg
+        if cfg is None:
+            return []
+        now = cfg.loc.now()
+        starts = self.gameday.starts()
+        clock = lambda dt: dt.strftime("%I:%M %p").lstrip("0")
+        out, seen = [], set()
+        for r in cfg.schedule.rules:
+            if not r.ask_key:
+                continue
+            for d in (now.date() - timedelta(days=1), now.date()):
+                w = r.window(d, cfg.loc, ignore_ask=True)
+                if w is None or w.end <= now or (r.ask_key, d) in seen:
+                    continue
+                seen.add((r.ask_key, d))
+                out.append({"key": r.ask_key, "date": d.isoformat(), "team": r.ask_name,
+                            "start": (starts.get(r.ask_key) or {}).get(d), "from": clock(w.start), "until": clock(w.end),
+                            "at": w.start.timestamp(), "with_game": bool(r.game_key),
+                            "answer": gameday.ANSWERS.get((r.ask_key, d.isoformat()))})
+        return sorted(out, key=lambda a: (a["at"], a["team"]))
+
+    def game_answer(self, key, day, show) -> dict:
+        """Yes (show the team's colors for that game) or not tonight. Either
+        can be changed until the game's lights would end."""
+        if not isinstance(show, bool):
+            raise ApiError("Say yes or not tonight (true or false).")
+        ask = next((a for a in self.game_asks() if a["key"] == key and a["date"] == day), None)
+        if ask is None:
+            raise ApiError("That game isn't waiting for an answer (it's over, or the team no longer asks first).", 409)
+        with self._answer_lock:                # two answers at once: one write of the file at a time
+            gameday.ANSWERS[(key, day)] = show
+            gameday.save_answers(self.answers_path, self.cfg.loc.now().date())
+        log.info("%s game on %s: %s", ask["team"], day, "team colors, as answered" if show else "not tonight, as answered")
+        if self.ctrl is not None:
+            self.ctrl._kick()                  # the lights follow within seconds, not at the next check
+        return {"asks": self.game_asks()}
+
+    def _ask_alerts(self) -> list:
+        """For phone alerts: the questions still open whose lights would
+        start within the hour (or already would be on): [(id, message)]."""
+        now = time.time()
+        out = []
+        for a in self.game_asks():
+            if a["answer"] is None and a["at"] - now <= gameday.ASK_LEAD:
+                when = f"at {_hm12(a['start'])}" if a["start"] else "tonight"
+                out.append((f"{a['key']} {a['date']}", f"{a['team']} game {when}. To show the team's colors from "
+                            f"{a['from']}, open EaveLuxOS and answer on Home. Without an answer the usual schedule runs."))
+        return out
+
     def gameday_refresh_soon(self) -> dict:
         """Check schedules now, in the background: ESPN can take up to 20 s per
         team, too long to hold a web request (3.15.1). One at a time."""
@@ -1537,7 +1605,7 @@ class App:
             if info and t["league"] not in leagues:
                 leagues[t["league"]] = info[1]
         return {"presets": gameday.PRESETS, "leagues": leagues, "soccer": list(gameday.SOCCER),
-                "teams": teams, "points": dict(CELEBRATE_POINTS)}
+                "teams": teams, "points": dict(CELEBRATE_POINTS), "asks": self.game_asks()}
 
     def mood(self, level, tab=None) -> dict:
         """Mood follow (3.18): the listening page (on the app computer, whose
@@ -3340,6 +3408,8 @@ class App:
         out["update"] = (bool(u["newer"]), u["latest"] or "")
         on = self._own_timers_on()                                            # 4.45
         out["own_timers"] = (bool(on), " ".join(on))
+        asks = self._ask_alerts()                                             # 4.45.10
+        out["game_ask"] = (bool(asks), "", asks)
         return out
 
     # --- 4.45: the controllers' own daily timers (nighttimer.py), read only ----
@@ -3933,7 +4003,8 @@ class App:
             for d in sorted(dates.get(k, ())):
                 out.setdefault(d, []).append({"team": c["name"], "league": gameday.league_info(c["league"])[1],
                                               "sport": gameday.league_info(c["league"])[0].split("/")[0],
-                                              "start": starts.get(k, {}).get(d), "lights": lights, "celebrate": cel})
+                                              "start": starts.get(k, {}).get(d), "lights": lights, "celebrate": cel,
+                                              "ask": lights and t.get("ask") is True})          # 4.45.10
         for v in out.values():
             v.sort(key=lambda g: g["start"] or "99")
         return out
@@ -4474,6 +4545,11 @@ def make_server(app: App, host: str, port: int):
                 st["setup"] = app.setup_state()
                 st["slot_limit"] = TrimlightAPI.slot_limit     # bulbs per color slot this controller takes (90 or 60)
                 st["coming"] = app.coming_up()                  # next holiday and game, for the panel summaries (4.0.1)
+                try:                                            # 4.45.10: "Ask me first" questions for tonight
+                    st["game_asks"] = app.game_asks()
+                except Exception:                               # a question that can't be worked out never takes Home down
+                    log.exception("Couldn't list tonight's game questions")
+                    st["game_asks"] = []
                 st["clock"] = app.clock.st                      # 4.39: this computer's clock against internet time
                 st["lan"] = app.lan_home()                      # each controller's home-network address, for Home (4.1.2; 4.5)
                 # 4.7.1: every controller on the account, and which ones this app
@@ -4766,6 +4842,8 @@ def make_server(app: App, host: str, port: int):
             ctrl = app.ctrl
             if path == "/api/gameday/refresh":      # Administrators (not on the editor list)
                 return app.gameday_refresh_soon()
+            if path == "/api/gameday/answer":       # Editors (4.45.10): yes or not tonight
+                return app.game_answer(b.get("key"), b.get("date"), b.get("show"))
             if path == "/api/holidays/refresh":     # Editors: a country's public holidays, now (3.19)
                 return app.holidays_refresh(b.get("code"))
             if path == "/api/share":                # Editors: a share code for patterns (3.19)

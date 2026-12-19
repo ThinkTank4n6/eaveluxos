@@ -1,0 +1,18 @@
+# For running every test. None of these is needed to run the app, and a test
+# that needs one that isn't installed is skipped, not failed.
+#
+#   python -m pip install -r requirements.txt -r requirements-dev.txt
+#   python -m playwright install chromium
+#
+# The checks of the page's own scripts (roofline, painter, colors ...) also
+# need Node.js on the PATH: https://nodejs.org
+
+# The browser tests (55 files). After installing it, fetch its browser with
+# the second command above; only Chromium is used.
+playwright
+# The Home Assistant package files (YAML and its templates) are parsed.
+PyYAML
+Jinja2
+# Shared-pattern QR codes are decoded back, to prove they scan.
+opencv-python
+numpy

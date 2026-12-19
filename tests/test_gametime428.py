@@ -72,7 +72,7 @@ class ComingUp(ServerBase):
         self.put(gd(enabled=False))
         got = self.days()
         self.assertEqual(got[self.d1.isoformat()]["games"],
-                         [{"team": "Eagles", "league": "NFL", "sport": "football", "start": "20:15", "lights": False, "celebrate": True}])
+                         [{"team": "Eagles", "league": "NFL", "sport": "football", "start": "20:15", "lights": False, "celebrate": True, "ask": False}])
         self.assertEqual(got[self.d2.isoformat()]["games"][0]["start"], None)
         self.assertFalse([w for w in got[self.d1.isoformat()]["windows"] if "Eagles" in w["rule"]])
 

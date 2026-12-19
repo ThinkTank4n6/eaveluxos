@@ -45,7 +45,18 @@
   const slotsNeeded = canvas => compress(canvas).length;
   /* Slots on a controller that takes at most `limit` bulbs per slot (some
      take 60, not 90): every run counts once per `limit` bulbs (3.17.1). */
-  const slotsAt = (canvas, limit) => compress(canvas).reduce((n, s) => n + Math.ceil(s.n / (limit || PER_SLOT)), 0);
+  /* 4.45.9: counted over whole runs of a color, as the app now sends them
+     (api.split_runs). Counted over compress()'s pieces, already cut at 90,
+     100 bulbs of one color were 3 slots at 60 (90 + 10 -> 60 + 30 + 10), not 2. */
+  const slotsAt = (canvas, limit) => {
+    const per = limit || PER_SLOT;
+    let slots = 0, run = 0;
+    for (let i = 0; i < canvas.length; i++) {
+      run++;
+      if (i + 1 === canvas.length || canvas[i + 1] !== canvas[i]) { slots += Math.ceil(run / per); run = 0; }
+    }
+    return slots;
+  };
 
   /* Bulb numbers are 1-based, like the House map's bulb finder. */
   function clampRange(canvas, from, to) {

@@ -119,6 +119,42 @@ def game_max_minutes(league: str) -> int:
 # seconds), from the live scoreboard (scores.py, server.on_game); game-time
 # rules end that many minutes after it.
 ENDED: dict = {}
+# 4.45.10 "Ask me first": (team key, the game's date "YYYY-MM-DD") -> True
+# (show the team's colors that night) or False (not tonight). A team that asks
+# first gets no game lights on a night without a True here (schedule.Rule.window),
+# so a question nobody answers leaves the usual schedule running.
+ANSWERS: dict = {}
+ASK_LEAD = 3600             # the phone alert goes out this long before the lights would start
+ANSWERS_KEPT_DAYS = 3
+
+
+def load_answers(path, today: date) -> None:
+    """The answers kept in the data folder (a restart in the middle of a game
+    doesn't forget a yes). Replaces what's in memory; old nights are dropped."""
+    ANSWERS.clear()
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    oldest = (today - timedelta(days=ANSWERS_KEPT_DAYS)).isoformat()
+    for row in (raw.get("answers") if isinstance(raw, dict) and isinstance(raw.get("answers"), list) else [])[:500]:
+        if (isinstance(row, list) and len(row) == 3 and isinstance(row[0], str) and len(row[0]) <= 80
+                and isinstance(row[1], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", row[1]) and row[1] >= oldest
+                and isinstance(row[2], bool)):
+            ANSWERS[(row[0], row[1])] = row[2]
+
+
+def save_answers(path, today: date) -> None:
+    oldest = (today - timedelta(days=ANSWERS_KEPT_DAYS)).isoformat()
+    for k in [k for k in ANSWERS if k[1] < oldest]:
+        ANSWERS.pop(k, None)
+    try:
+        tmp = Path(path).with_suffix(".tmp")
+        tmp.write_text(json.dumps({"answers": [[k[0], k[1], v] for k, v in sorted(ANSWERS.items())]}, indent=1),
+                       encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as e:
+        log.warning("Couldn't save the game-night answers: %s", e)
 
 
 def evening_of(dt) -> str:

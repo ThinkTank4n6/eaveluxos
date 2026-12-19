@@ -1,7 +1,7 @@
 # EaveLuxOS
 ### The Intelligent Lighting Control Platform
 
-By **Christopher A. Tankelewicz (ThinkTank4n6)** · MIT License · version 4.45.8
+By **Christopher A. Tankelewicz (ThinkTank4n6)** · MIT License · version 4.45.10
 
 EaveLuxOS currently works with **Trimlight Edge** permanent-lighting controllers.
 Its scheduling, mapping and design tools are built to grow to other brands.
@@ -403,8 +403,23 @@ remove that rule.
 
 ## Notes for developers
 
-Run the tests from the app folder with `python3 -m unittest -v` (stdlib only,
-no network: a fake Trimlight cloud in `tests/` checks request signatures).
+Want to report a problem or change something? See
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+Run the tests from the app folder with `python3 -m unittest discover -s tests -t .`
+(no network: a fake Trimlight cloud in `tests/` checks request signatures).
+They run on the standard library alone; a test that needs something more is
+skipped when that isn't installed. To run every one of them:
+
+```
+python -m pip install -r requirements.txt -r requirements-dev.txt
+python -m playwright install chromium
+```
+
+and have [Node.js](https://nodejs.org) on the PATH, for the checks of the
+page's own scripts. `requirements-dev.txt` says what each package is for.
+Expected skips on Windows: one POSIX file-permission test and one that only
+runs on a Mac.
 
 
 This app uses only the Python standard library, with no installs except

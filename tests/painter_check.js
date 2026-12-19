@@ -37,4 +37,13 @@ assert.throws(() => P.resize([R], 0));
 
 // The 30-slot ceiling: a whole house of 300 with every other bulb lit can't fit.
 assert(P.slotsNeeded(P.paintEvery(new Array(300).fill(K), 1, 300, 2, 1, W)) > P.MAX_SLOTS);
+
+// 4.45.9: slots at 60 a slot are counted over whole runs (100 red is 60 + 40, not 90 + 10 -> 60 + 30 + 10).
+for (const [n, at60] of [[100, 2], [180, 3], [120, 2], [91, 2], [60, 1], [61, 2]]) {
+  const c = new Array(n).fill(R);
+  assert.strictEqual(P.slotsAt(c, 60), at60, `${n} of one color at 60`);
+  assert.strictEqual(P.slotsAt(c), P.compress(c).length, `${n} at 90 is what compress makes`);
+}
+assert.strictEqual(P.slotsAt([...new Array(100).fill(R), G, ...new Array(100).fill(R)], 60), 5);
+assert.strictEqual(P.slotsAt([], 60), 0);
 console.log('painter ok');

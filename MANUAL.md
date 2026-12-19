@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.8 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.10 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,12 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.10: game-time lights can ask first**
+- **Ask me first**, for each team: Home asks on game day, and the team's
+  colors show only if someone answers yes (section 13, *Game-time lights*).
+- Game-time lights end with the final score again: they could stay on
+  until the longest a game might run.
 
 **4.45: the controllers' own timers** (4.45.1: controllers that answer with a
 slightly different ending, like one with its own timers on, are read in full
@@ -1683,7 +1689,7 @@ plus any side you add) can have its roofline traced on its photo. A daylight
 photo taken straight on, with the whole roof in view, works best.
 
 1. Choose the side and upload its photo.
-2. Tap **Auto-detect roofline**. The app looks for the strongest edge between
+2. Tap **Auto-detect roofline**. The app looks for the topmost clear edge between
    the roof and the sky and draws it as a line of points. This happens in
    your browser; the photo isn't sent anywhere. If trees, wires or the ground
    confuse it, set **Search from %** and **to %** to the part of the photo
@@ -2216,6 +2222,28 @@ choice for each team.
    ticks it, and only it). Nothing is checked while it's off (the panel says
    so). Within a minute the panel lists the next games, with their start
    times.
+
+**Ask me first (4.45.10).** Tick **Ask me first** under a team and its
+game-time lights wait for a yes. On game day, Home shows a card: "Flyers
+game at 7:00 PM. Show the team's colors from 6:45 PM to 10:30 PM (or the
+final score)?" with **Yes, show them** and **Not tonight**.
+
+- **Without an answer the usual schedule runs.** Nothing changes until
+  someone says yes.
+- Either answer can be changed until the game's lights would end: on
+  Home's card before it's answered, afterward in the team's panel, which
+  shows "Tonight: showing the team's colors" or "not showing them" with a
+  button to change it. The lights follow within seconds.
+- The answer is for that game only; the next game asks again. It's kept
+  on the app computer, so a restart during the game doesn't forget it.
+- Editors and Administrators can answer. Viewers see the question.
+- With phone alerts on (section 14), one message for each game goes out
+  when its lights would start within the hour and nobody has answered. The
+  message says to open EaveLuxOS and answer on Home.
+- Score celebrations and **When they win, show** have their own switches
+  and aren't asked about: "Not tonight" is about the game-time lights only.
+- Coming up lists the game as "game-time lights, if you say yes", and
+  shows the lights' own times only after a yes.
 
 **Under Coming up (4.28).** Schedule › Coming up shows each game of a team
 you follow, with game-time lights or score celebrations on: the Month view
@@ -2782,6 +2810,9 @@ them:
   off nothing can be sent, so this one comes when it runs again, with the
   times it was off ("from about 8:41 PM to 10:24 PM"). It's also listed
   under **Activity** on Home. A **Quit** isn't reported;
+- **a team that asks first plays within the hour** (4.45.10) and nobody
+  has answered on Home: once for each game (see *Game-time lights*, Ask me
+  first);
 - a new version is out.
 
 To set it up:
@@ -2792,7 +2823,8 @@ To set it up:
    **Copy**).
 3. Tap **Send a test**, then tick **Send alerts** and the alerts you want.
 
-Alerts only go out when something is wrong, so on a good week you get none.
+Alerts only go out when something is wrong (or a game is waiting for your
+answer), so on a good week you get none.
 **Sent lately** lists the last 20 messages, with ✓ when the ntfy server took
 them (or why it didn't). **A ✓ but nothing on your phone?** Open the ntfy
 app and look in the topic:

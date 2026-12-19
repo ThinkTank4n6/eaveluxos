@@ -497,6 +497,8 @@ class Rule:
     controllers: frozenset | None = None     # 4.8: the controllers this rule runs (None: all of them)
     game_key: str | None = None              # 4.25: game-time lights: the team, so they end with the game
     game_after: int = 0                      # 4.25: minutes they stay on after the game ends
+    ask_key: str | None = None               # 4.45.10 "Ask me first": the team; runs only on a night answered yes
+    ask_name: str = ""                       # 4.45.10: the team's name, for the question
 
     @property
     def effect(self):
@@ -606,10 +608,23 @@ class Rule:
             return self.date_start <= md <= self.date_end
         return md >= self.date_start or md <= self.date_end  # wraps New Year
 
-    def window(self, d: date, loc: Location) -> Window | None:
-        """The on/off window that STARTS on local date d."""
+    def live_state(self, d: date) -> tuple:
+        """What a game rule's window on date d depends on besides the rule and
+        the date: when the game ended, and the answer for a rule that asks."""
+        from .gameday import ANSWERS, ENDED
+        iso = d.isoformat()
+        return (ENDED.get((self.game_key, iso)), ANSWERS.get((self.ask_key, iso)))
+
+    def window(self, d: date, loc: Location, ignore_ask: bool = False) -> Window | None:
+        """The on/off window that STARTS on local date d. 4.45.10: a game rule
+        that asks first has none until that night is answered yes (ignore_ask:
+        the window it would have, for the question itself)."""
         if not self.applies_on(d):
             return None
+        if self.ask_key and not ignore_ask:
+            from .gameday import ANSWERS
+            if ANSWERS.get((self.ask_key, d.isoformat())) is not True:
+                return None
         start = self.on.resolve(d, loc)
         if start is None:
             return None
@@ -714,6 +729,13 @@ class Schedule:
         # asked answer for all: a 6:45 PM game's "nothing tonight" hid the
         # 7:15 PM one (Chris, Dec 3: no Flyers lights, nothing in Coming up).
         k = (id(rule), d)
+        if rule.game_key or rule.ask_key:
+            # 4.45.10: a game rule's window changes during the night: it ends
+            # with the game, and one that asks first starts with a yes. The
+            # remembered window answered for the whole night, so the team's
+            # colors stayed on until the longest a game could run instead of
+            # ending after the final score (tests/repro_min_game_end_cached.py).
+            k += rule.live_state(d)
         w = self._wcache.get(k, _MISSING)
         if w is _MISSING:
             w = self._shifted(rule.window(d, self.loc), d)
@@ -1092,6 +1114,9 @@ def _game_rules(gd, effects: dict, order0: int, gamedates: dict, taken_names=(),
         eff = t.get("effect")
         if eff not in effects:
             raise ConfigError(f"Game day '{c['name']}': choose a pattern.")
+        ask = t.get("ask", False)                          # 4.45.10
+        if not isinstance(ask, bool):
+            raise ConfigError(f"Game day '{c['name']}': \"Ask me first\" is on or off (true or false).")
         # Unique names whatever the teams are called (two "PHI" teams, or a
         # rule of your own named the same), 3.15.1.
         name = f"{c['name']} game day"
@@ -1101,9 +1126,12 @@ def _game_rules(gd, effects: dict, order0: int, gamedates: dict, taken_names=(),
         dates = set(gamedates.get(key, ()))
         gt = game_time_settings(t, c["name"])
         if gt is None:
-            out.append(Rule(name=unique(name), on=TimeExpr.parse(t.get("on") or "sunset"),
-                            off=TimeExpr.parse(t.get("off") or "23:00"), effects=[effects[eff]], priority=PRIORITY,
-                            order=order0 + i, only_dates=frozenset(dates)))
+            r = Rule(name=unique(name), on=TimeExpr.parse(t.get("on") or "sunset"),
+                     off=TimeExpr.parse(t.get("off") or "23:00"), effects=[effects[eff]], priority=PRIORITY,
+                     order=order0 + i, only_dates=frozenset(dates))
+            if ask:
+                r.ask_key, r.ask_name = key, c["name"]
+            out.append(r)
             continue
         # 4.25: game time. Dates grouped by the window they get, one rule each.
         starts = (gamestarts or {}).get(key, {})
@@ -1130,6 +1158,8 @@ def _game_rules(gd, effects: dict, order0: int, gamedates: dict, taken_names=(),
             r = Rule(name=unique(f"{c['name']} game time ({label})"), on=TimeExpr.parse(on), off=TimeExpr.parse(off),
                      effects=[effects[eff]], priority=PRIORITY, order=order0 + i, only_dates=frozenset(ds))
             r.game_key, r.game_after = key, gt["after"]
+            if ask:
+                r.ask_key, r.ask_name = key, c["name"]
             out.append(r)
     return out
 

@@ -1,5 +1,79 @@
 # Changelog
 
+## 4.45.10: game-time lights can ask first; they end with the game again
+
+- **Ask me first** (Schedule › Game-time lights, for each team). With it
+  ticked, Home asks on game day: "Flyers game at 7:00 PM. Show the team's
+  colors from 6:45 PM to 10:30 PM (or the final score)?" with **Yes, show
+  them** and **Not tonight**. The team's colors show only after a yes;
+  **without an answer the usual schedule runs.** Either answer can be
+  changed until the game's lights would end, on Home's card or in the
+  team's panel, and the lights follow within seconds. The answer is for
+  that game only and is kept in the data folder (`game-answers.json`), so a
+  restart during the game doesn't forget it. Editors and Administrators can
+  answer; Viewers see the question. Coming up lists such a game as
+  "game-time lights, if you say yes".
+- With phone alerts on, **one message for each game** goes out when its
+  lights would start within the hour and nobody has answered (Alerts ›
+  Phone alerts has a box for it, ticked to start). The message says to
+  answer on Home; it can't carry the buttons, because the phone would need
+  to sign in to this computer from the notification.
+- Score celebrations and lights for a win keep their own switches: "Not
+  tonight" is about the game-time lights only.
+- **Fixed: game-time lights didn't end with the game.** The schedule
+  remembers each rule's window for a date, and the scheduler asks during
+  the game, so the window it kept was the one that runs until the longest
+  a game could last (3¼ hours for hockey, 4 for the NFL). The final score
+  never shortened it unless the settings happened to be saved in between,
+  so the team's colors stayed on past "15 minutes after the end" (55
+  minutes past the final in the repro's example). A game rule's remembered window now goes with the final
+  score and the answer it was worked out from. The tests since 4.25 asked
+  the rule directly, past the memory, which is why they passed.
+  `tests/repro_min_game_end_cached.py` shows it in 20 lines.
+- 17 new tests (`tests/test_ask44510.py`), one of them in a browser.
+
+## 4.45.9: a review of the roofline and painter code
+
+`roofline.js` and `painter.js` (adapted from Trimlight Home Studio in 3.4
+and 3.5) hadn't had a review of their own. Four findings, three fixed.
+
+- **Auto-detect roofline traced the strongest edge in the photo, wherever
+  it was,** and called it "strong". Its preference for higher edges was 0.7
+  against edge strengths in the hundreds. On a night photo of Chris's house
+  it traced the lit porch roof; on a drawn house, the lawn, or a wire
+  across the sky. Now an edge counts only as far as the picture really
+  changes across it (medians of 5 rows above and below, which a wire or a
+  string of bulbs 1-2 rows thick doesn't move), and an edge with a clear
+  change above it in its column gives way to that one. The same night photo
+  now follows the gables and says "needs a careful look" where the roof
+  can't be told from the sky; a second photo lost a dip into an attic vent.
+  A wire alone in the sky is no longer suggested. Repro:
+  `tests/repro_min_roofline_topmost.py`. Tested on two real photos (both
+  at night) and nine drawn scenes; no daylight photo was on hand.
+- **Patterns refused for "too many slots" on controllers that take 60
+  bulbs a slot.** A pattern arrives cut at 90 (100 red = 90 + 10), and each
+  piece was cut again: 60 + 30 + 10, three slots where 60 + 40 does. The
+  app (`split_runs`) and the page's count (`Painter.slotsAt`) now treat
+  neighbors that differ only in their count as one run first. Looks the
+  same on the house; 15 colors of 100 bulbs now fit (30 slots, it was 45).
+- **The page's roofline check** (`validSection`) said it applied the
+  server's rules but didn't check the wire-only list or the bulbs; a bad
+  one passed there and was refused only on saving. It checks both now.
+- Compared with Trimlight Home Studio as it stands (github.com/tomtcs/
+  trimlight-home-studio, last changed Nov 11): its detection is the one
+  this app had, so there was no newer version to take; its painter cuts
+  whole runs at the controller's limit, as this app now does.
+- New: [CONTRIBUTING.md](CONTRIBUTING.md): how to report a problem, what a
+  change needs (a test, a repro, the changelog, the manual), and the rules
+  that protect owners' controllers and data.
+- For contributors (John's list, Dec 14): `requirements-dev.txt` and the
+  README's Notes for developers say what running every test takes
+  (Playwright and its Chromium, PyYAML, Jinja2, OpenCV, Node.js); without
+  them those tests are skipped, as before.
+- Not changed: the flat diagram draws every photo in one shape (it says
+  "not to scale"), and deleting a point between a lit stretch and a
+  wire-only one leaves the joined stretch wire-only.
+
 ## 4.45.8: landmarks at a bulb you type
 
 - **GitHub issue #4** (batterbob): "I have the top right identified (bulb

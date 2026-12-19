@@ -41,10 +41,20 @@
   }
 
   /* Suggest the outer roofline in an ImageData-like {data, width, height}
-     (at most 640x640). Looks for the strongest horizontal light/dark edge
+     (at most 640x640). Looks for the topmost clear horizontal light/dark edge
      between `top` and `bottom` percent of the height, then follows it from
      left to right, penalizing jumps to unrelated edges (dynamic programming).
-     Returns {points (percent), quality: 'strong'|'review'|'low', message}. */
+     Returns {points (percent), quality: 'strong'|'review'|'low', message}.
+
+     4.45.9: "topmost", and thin lines don't count. Before, the strongest edge
+     in the band won wherever it was (the "higher is better" term was 0.7
+     against edge strengths in the hundreds): a lit porch roof, a lawn or a
+     wire across the sky was traced, and called "strong". Now (1) an edge
+     counts only as far as the picture really changes across it (the median
+     of 5 rows above against 5 below, which a line 1-2 rows thick, a wire or a
+     string of bulbs, doesn't move), and (2) an edge with a clear change
+     above it in its column gives way to that one (ABOVE times its strength). */
+  const ABOVE = 2, GAP = 6;
   function detectRoofline(img, opts = {}) {
     const { data, width: w, height: h } = img;
     const top = opts.top ?? 8, bottom = opts.bottom ?? 78;
@@ -70,7 +80,28 @@
         if (strength > peak) peak = strength;
       }
     }
+    const rowv = new Float32Array(h), step = new Float32Array(h), five = new Float32Array(5);
+    const med = a => { for (let i = 0; i < 5; i++) five[i] = rowv[Math.max(0, Math.min(h - 1, a + i))]; five.sort(); return five[2]; };
+    peak = 0;
+    for (let x = 2; x < w - 2; x++) {
+      for (let y = 0; y < h; y++) rowv[y] = (gray[y * w + x - 1] + gray[y * w + x] + gray[y * w + x + 1]) / 3;
+      for (let y = y0; y <= y1; y++) step[y] = Math.abs(med(y + 2) - med(y - 6));
+      for (let j = 0; j < n; j++) {
+        if (step[y0 + j] < edge[x * n + j]) edge[x * n + j] = step[y0 + j];
+        if (edge[x * n + j] > peak) peak = edge[x * n + j];
+      }
+    }
     if (peak < 18) return { points: [], quality: 'low', message: 'No clear roof edge found. Try a daylight photo, or trace it by hand.' };
+    // What each pixel is worth to the path: its edge, less ABOVE times the
+    // clearest edge at least GAP rows above it in its column.
+    const clear = Math.max(16, peak * 0.13), worth = new Float32Array(w * n);
+    for (let x = 2; x < w - 2; x++) {
+      let above = 0;
+      for (let j = 0; j < n; j++) {
+        if (j >= GAP && edge[x * n + j - GAP] > above) above = edge[x * n + j - GAP];
+        worth[x * n + j] = edge[x * n + j] - (above > clear ? ABOVE * above : 0);
+      }
+    }
     // Best left-to-right path: each column may move at most 3 rows, each row of
     // movement costs 7, and lower rows cost slightly more (roofs are on top).
     let prev = new Float32Array(n);
@@ -85,7 +116,7 @@
           const score = prev[k] - Math.abs(d) * 7;
           if (score > best) { best = score; from = k; }
         }
-        next[j] = best + edge[x * n + j] - (j / n) * 0.7;
+        next[j] = best + worth[x * n + j] - (j / n) * 0.7;
         parents[x * n + j] = from;
       }
       prev = next;
@@ -95,7 +126,7 @@
     const points = [];
     let support = 0;
     for (let x = w - 3; x >= 2; x--) {
-      if (edge[x * n + j] > Math.max(16, peak * 0.13)) support++;
+      if (edge[x * n + j] > clear) support++;
       points.push([x, y0 + j]);
       j = parents[x * n + j];
     }
@@ -160,7 +191,13 @@
   function validSection(l) {
     return l && typeof l.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(l.id) && (l.kind === 'edge' || l.kind === 'ridge')
       && Array.isArray(l.points) && l.points.length >= 2 && l.points.length <= LIMITS.points
-      && l.points.every(p => Array.isArray(p) && p.length === 2 && p.every(v => Number.isFinite(v) && v >= 0 && v <= 100));
+      && l.points.every(p => Array.isArray(p) && p.length === 2 && p.every(v => Number.isFinite(v) && v >= 0 && v <= 100))
+      // 4.45.9: the wire-only list and the bulbs too, as the server does (a
+      // bad one passed here and was refused only on saving)
+      && (l.wire === undefined || (Array.isArray(l.wire) && new Set(l.wire).size === l.wire.length
+        && l.wire.every(i => Number.isInteger(i) && i >= 0 && i < l.points.length - 1)))
+      && (l.bulbs == null || (typeof l.bulbs === 'object' && !Array.isArray(l.bulbs) && Object.keys(l.bulbs).sort().join() === 'from,to'
+        && [l.bulbs.from, l.bulbs.to].every(v => Number.isInteger(v) && v >= 1 && v <= 10000)));
   }
 
   const api = { DEFAULT_SIDES, OLD_NAMES, LIMITS, simplify, detectRoofline, roofSegments, insertWirePoint, deleteWirePoint, flatHouseSvg, validSection };

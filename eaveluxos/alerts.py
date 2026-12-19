@@ -9,6 +9,8 @@ problem has lasted a while, then one "back to normal" when it clears:
   offline     a controller reports offline (10 minutes; 15 before 4.27)
   unreadable  Trimlight can't read its copy of a controller, code 12006 (15 min)
   update      a new EaveLuxOS version is out (once per version)
+  game_ask    4.45.10: a team that asks first plays within the hour and
+              nobody has answered on Home (once for each game)
   down        4.27: EaveLuxOS itself was off for 5 minutes or more without
               being quit (a power cut, the computer shut down or crashed),
               sent once when it runs again. While it's off it can't send
@@ -55,6 +57,9 @@ KINDS = {
     "own_timers": (0, "Controller's own timers are on", "{detail} The lights can turn on or off by themselves. Turn "
                    "them off in the Trimlight Edge app (the clock icon). Setup \u203a Lights & controller \u203a "
                    "Backup timer shows them.", "The controller's own timers are off again."),
+    # 4.45.10 "Ask me first": a question, not a problem. Once for each game, when its lights would start
+    # within the hour and nobody has answered on Home.
+    "game_ask": (0, "Game tonight: team colors?", "{detail}", None),
     "update": (0, "New version", "EaveLuxOS {detail} is available. Open the app to see what's new.", None),
     "down": (0, "the app was off", "{detail}", None),
 }
@@ -122,6 +127,7 @@ class Alerts:
         self.last_alive = self._read_alive()     # before this run writes its own
         self.started = None
         self.state = {}                 # kind -> {"since", "sent", "detail"}
+        self.asked = set()              # 4.45.10: the game questions already sent
         self.thread = None
         self.stop = threading.Event()
 
@@ -273,6 +279,14 @@ class Alerts:
             active, detail = (cond.get(kind) or (False, ""))[:2]
             st = self.state.get(kind)
             if kind == "down":
+                continue
+            if kind == "game_ask":
+                asks = (cond.get(kind) or (False, "", []))[2:]
+                for gid, text in (asks[0] if asks else []):
+                    if events.get(kind) and gid not in self.asked and self._try(title, text, "question"):
+                        self.asked.add(gid)
+                        if len(self.asked) > 200:
+                            self.asked = {gid}
                 continue
             if kind == "update":
                 if active and events["update"] and detail and detail != self.cfg.get("sent_update"):

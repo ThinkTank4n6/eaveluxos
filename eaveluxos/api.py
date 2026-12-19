@@ -82,8 +82,20 @@ def split_runs(payload: dict, limit: int):
     px = payload.get("pixels")
     if not px or all(p.get("count", 0) <= limit for p in px):
         return None
-    out = []
+    # 4.45.9: neighbors that differ only in their count are one run first. A
+    # pattern arrives already cut at 90 (100 red = 90 + 10), and cutting each
+    # piece again made 60 + 30 + 10, three slots where 60 + 40 does: patterns
+    # near 30 slots were refused that fit.
+    same = lambda a, b: {k: v for k, v in a.items() if k not in ("index", "count")} == \
+        {k: v for k, v in b.items() if k not in ("index", "count")}
+    runs = []
     for p in sorted(px, key=lambda p: p.get("index", 0)):
+        if runs and same(runs[-1], p):
+            runs[-1] = {**runs[-1], "count": runs[-1].get("count", 0) + p.get("count", 0)}
+        else:
+            runs.append(dict(p))
+    out = []
+    for p in runs:
         left = p.get("count", 0)
         while left > 0:
             out.append({**p, "count": min(limit, left)})
