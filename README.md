@@ -1,7 +1,7 @@
 # EaveLuxOS
 ### The Intelligent Lighting Control Platform
 
-By **Christopher A. Tankelewicz (ThinkTank4n6)** · MIT License · version 4.45.10
+By **Christopher A. Tankelewicz (ThinkTank4n6)** · MIT License · version 4.45.11
 
 EaveLuxOS currently works with **Trimlight Edge** permanent-lighting controllers.
 Its scheduling, mapping and design tools are built to grow to other brands.
@@ -435,6 +435,15 @@ worth confirming on your firmware:
 
 Older installs that used `config.toml` and `.env` are imported automatically on
 first start.
+
+## Thanks
+
+- **John Elsbree** (johnelsbree on GitHub) wrote the Advent, Election Day,
+  Epiphany, Lent and Pentecost holidays and their date math (4.45.11). His
+  Windows test reports led to the fixes in 4.45.7, and his list of packages
+  became `requirements-dev.txt`.
+- **Thomas Kay**'s Trimlight Home Studio (MIT) is where the roofline finder
+  and the bulb painter started; see `CONTRIBUTING.md`.
 
 ## License
 

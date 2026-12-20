@@ -1210,7 +1210,7 @@ class Controller:
                 # Review #2 (4.18.1): the days around a birthday aren't the day itself
                 around = "" if not k else (f"in {-k} day{'s' if k < -1 else ''}" if k < 0 else f"{k} day{'s' if k > 1 else ''} ago")
                 return {"name": p.rule.holiday, "around": around, "playlist": p.effect_label(), "on": on,
-                        "patterns": [e.label for e in p.rule.effects]}
+                        "patterns": [e.label for e in p.rule.effects], "season": bool(getattr(p.rule, "season", False))}
         return None
 
     def _holiday_morning(self):
@@ -1234,8 +1234,9 @@ class Controller:
                 log.warning("Couldn't save the holiday note day: %s", e)
         h = self.holiday_today(now)
         if h:
+            lead = "It's" if h.get("season") else "Today is"          # 4.45.11: "It's Lent", not "Today is Lent"
             self.note(f"Tonight: the lights for {h['name']} ({h['around']}) are {h['playlist']}, from {h['on']}." if h.get("around")
-                      else f"Today is {h['name']}: tonight's lights are {h['playlist']}, from {h['on']}.")
+                      else f"{lead} {h['name']}: tonight's lights are {h['playlist']}, from {h['on']}.")
 
     def _safety_step(self, now_ts: float):
         """Keep the controller's copy of the coming nights current (daily, and

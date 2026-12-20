@@ -1996,7 +1996,7 @@ function stateLine(st) {
   else if (t.on && t.reason === 'weather') sub = `${t.source}: ${t.effect} until ${st.window.end}, instead of ${st.window.rule}.`;
   else if (t.on && st.window) sub = `${st.window.rule}: ${t.effect} until ${st.window.end}.` + (t.delegated ? ' The controller is running tonight from its own timer, so the lights go off on time even if this computer stops.' : '');
   else sub = nextTxt ? `Next on at ${nextTxt}.` : 'Nothing scheduled this week.';
-  if (st.holiday && !t.on && !['flash', 'alert', 'music', 'manual'].includes(t.reason)) sub = (st.holiday.around ? `Tonight: the lights for ${st.holiday.name} (${st.holiday.around}): ` : `Today is ${st.holiday.name}: `) + `${st.holiday.playlist} from ${st.holiday.on}. ` + sub;
+  if (st.holiday && !t.on && !['flash', 'alert', 'music', 'manual'].includes(t.reason)) sub = (st.holiday.around ? `Tonight: the lights for ${st.holiday.name} (${st.holiday.around}): ` : `${st.holiday.season ? 'It\u2019s' : 'Today is'} ${st.holiday.name}: `) + `${st.holiday.playlist} from ${st.holiday.on}. ` + sub;
   if (t.on && t.curve) sub += ` Night curve: ${t.curve.kelvin ? t.curve.kelvin + ' K, ' : ''}${t.curve.level}% brightness.`;
   if (!t.applied && !st.error) sub += ' Sending…';
   return { head, sub };
@@ -2062,7 +2062,7 @@ async function holidayPanel(box) {
     ${h.today ? `<p class="callout ok small">Today is <b>${esc(h.today.name)}</b>: ${esc(h.today.playlist)} from ${esc(h.today.on)}.</p>` : ''}
     ${list.map((e, i) => { const inf = info(e.key), nx = inf.next || [], my = nx[0] ? nx[0].slice(0, 4) : String(year);
       const mv = (e.moved || {})[my]; return `<div class="panel stack" style="background:var(--surface2);padding:12px">
-      <div class="panel-head"><b>${esc(inf.name || e.key)}</b><span class="small muted">${esc(inf.group || '')}${inf.nights > 1 ? ` · ${inf.nights} nights` : ''}</span>${ro ? '' : `<button class="small ghost danger" data-holdel="${i}">Remove</button>`}</div>
+      <div class="panel-head"><b>${esc(inf.name || e.key)}</b><span class="small muted">${esc(inf.group || '')}${inf.nights > 1 ? ` · ${inf.nights} nights${inf.nights_vary ? ' this time' : ''}` : ''}</span>${ro ? '' : `<button class="small ghost danger" data-holdel="${i}">Remove</button>`}</div>
       <div class="row">${[0, 1, 2].map(j => `<label class="field" style="flex:1;min-width:130px">${j ? 'Then' : 'Pattern'}${effSel(`data-holeff="${i}" data-j="${j}"`, e.effects[j], j > 0)}</label>`).join('')}</div>
       <div class="row">${e.effects.length > 1 ? `<label class="field" style="width:9em">Each shows (min)<input type="number" min="1" max="240" data-holrot="${i}" value="${e.rotate || 15}" ${ro ? 'disabled' : ''}></label>` : ''}
         <label class="field" style="width:7em">On<input type="text" data-holon="${i}" value="${esc(e.on || 'sunset')}" ${ro ? 'disabled' : ''}></label>

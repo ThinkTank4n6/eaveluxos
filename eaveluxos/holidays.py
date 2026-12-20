@@ -49,6 +49,11 @@ log = logging.getLogger("eaveluxos")
 
 HOLIDAY_PRIORITY = 210       # above seasonal (dated) rules at 200, below game days at 250
 COUNTRY_PRIORITY = 205       # another country's public holidays: below the holidays picked by name
+# 4.45.11: a season (Advent, Lent) ranks under the single days inside it. At 210
+# both tied, the first on the list won, and Lent listed first hid St. Patrick's
+# Day (Advent hid Christmas Eve and Hanukkah): tests/repro_min_season_hides_holiday.py.
+SEASON_PRIORITY = 208
+SEASON_NIGHTS = 20           # this many nights or more, or a length that changes by year, is a season
 TABLE_LAST = 2035            # the moon-set holidays' table runs through this year
 MAX_AROUND = 45              # days before / after a holiday (a season)
 
@@ -284,6 +289,12 @@ def count_nights(nights: int | tuple, first: date) -> int:
     else:
         return 1
 
+def is_season(key: str) -> bool:
+    """Advent and Lent: weeks long, so the holidays inside them win (4.45.11)."""
+    nights = HOLIDAYS[key][3]
+    return not isinstance(nights, int) or nights >= SEASON_NIGHTS
+
+
 class HolidayNights:
     """The nights a holiday's rule runs, for any year (Rule.only_dates):
     `night in HolidayNights(...)`. Worked out per year when first asked."""
@@ -454,7 +465,11 @@ def summary(today: date, picked: dict, years: int = 2) -> list[dict]:
                 if first + timedelta(days=night_count - 1 + hn.after) >= today:
                     nxt.append(first.isoformat())
                     starts.append((first - timedelta(days=hn.before)).isoformat())   # lights start (3.19.1)
-        out.append({"key": key, "name": name, "group": group, "nights": nights, "eve": eve, "approximate": approx,
+        # 4.45.11: a length that changes by year (Advent) goes out as the coming one's count, not as its rule
+        vary = not isinstance(nights, int)
+        shown = count_nights(nights, date.fromisoformat(nxt[0])) if vary and nxt else 1 if vary else nights
+        out.append({"key": key, "name": name, "group": group, "nights": shown, "nights_vary": vary, "season": is_season(key),
+                    "eve": eve, "approximate": approx,
                     "known_until": known_until(key), "next": nxt[:3], "starts": starts[:3],
                     "missing": known_until(key) is not None and today.year + 1 > TABLE_LAST,
                     "theme": THEMES.get(key, [])})

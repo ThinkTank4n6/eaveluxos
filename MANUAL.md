@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.10 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.11 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,12 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.11: five more holidays**
+- **Advent, Election Day, Epiphany, Lent and Pentecost** join Schedule ›
+  Holidays, written by John Elsbree (johnelsbree on GitHub).
+- A day inside a season wins: St. Patrick's Day over Lent, Christmas Eve
+  and Hanukkah over Advent, whatever order you added them in.
 
 **4.45.10: game-time lights can ask first**
 - **Ask me first**, for each team: Home asks on game day, and the team's
@@ -2055,9 +2061,9 @@ it from the time you choose.
 
 | Kind | Holidays | How the date is found |
 |---|---|---|
-| Fixed | New Year's Day and Eve, Valentine's, St. Patrick's, Juneteenth, July 4, Halloween, Veterans Day, Christmas Eve and Day, Kwanzaa (7 nights) | The same date every year |
-| By rule | MLK Day, Presidents' Day, Mother's Day, Memorial Day, Father's Day, Labor Day, Columbus / Indigenous Peoples' Day, Thanksgiving | "Fourth Thursday of November", "last Monday of May"… |
-| From Easter | Mardi Gras, Good Friday, Easter | Calculated for any year |
+| Fixed | New Year's Day and Eve, Epiphany, Valentine's, St. Patrick's, Juneteenth, July 4, Halloween, Veterans Day, Christmas Eve and Day, Kwanzaa (7 nights) | The same date every year |
+| By rule | MLK Day, Presidents' Day, Mother's Day, Memorial Day, Father's Day, Labor Day, Columbus / Indigenous Peoples' Day, Election Day, Thanksgiving, Advent (22 to 28 nights) | "Fourth Thursday of November", "last Monday of May", "first Tuesday after November 1"; Advent runs from the first Sunday after November 26 through Christmas Eve |
+| From Easter | Mardi Gras, Lent (44 nights, Ash Wednesday through the Thursday before Easter), Good Friday, Easter, Pentecost | Calculated for any year |
 | Hebrew calendar | Rosh Hashanah (2 nights), Hanukkah (8 nights) | Calculated exactly for any year; they begin at sundown, so the lights start the evening before |
 | By the moon | Lunar New Year, Holi, Diwali, Eid al-Fitr, Eid al-Adha | Published dates built in through 2035 |
 
@@ -2072,6 +2078,13 @@ it from the time you choose.
   200) and the everyday schedule; a game night (250) beats a holiday. If a
   holiday turns off before the season rule does, the season runs the rest of
   the night.
+- **Advent and Lent are seasons (4.45.11)** and rank 208, just under the
+  single holidays. So with Lent and St. Patrick's Day both picked, March 17
+  is green and the nights around it are Lent's; Christmas Eve and Hanukkah
+  win over Advent the same way. A season still beats your own dated rules
+  (200): pick Advent and it replaces a "Christmas season" rule from late
+  November through Christmas Eve. The panel shows Advent's length for the
+  coming year ("26 nights this time"), since it changes.
 - The Month calendar shows holiday nights, and the **backup timer** copies them
   to the controller like any rule.
 - Turn **Use holiday lights** off to pause them without losing your picks.

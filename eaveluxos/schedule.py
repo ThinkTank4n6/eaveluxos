@@ -493,6 +493,7 @@ class Rule:
     weekdays: frozenset = frozenset(range(7))
     only_dates: frozenset | None = None      # game-day rules: just these dates (3.15); holidays (3.19): any `in`-able set
     holiday: str | None = None               # holiday rules (3.19): the holiday's name
+    season: bool = False                     # 4.45.11: Advent, Lent: "It's Lent", not "Today is Lent"
     curve: list | None = None                # night curve (3.18): [(TimeExpr, kelvin|None, level %)]
     controllers: frozenset | None = None     # 4.8: the controllers this rule runs (None: all of them)
     game_key: str | None = None              # 4.25: game-time lights: the team, so they end with the game
@@ -1168,7 +1169,8 @@ def _holiday_rules(hc, effects: dict, order0: int, country_dates, taken_names=()
     """Holiday lights (holidays.py, 3.19): a rule per picked holiday that
     runs only on its nights, whatever the year, above seasonal rules; and
     one for another country's public holidays, just below them."""
-    from .holidays import COUNTRY_PRIORITY, HOLIDAY_PRIORITY, DateSet, HolidayError, HolidayNights, check_entry
+    from .holidays import (COUNTRY_PRIORITY, HOLIDAY_PRIORITY, SEASON_PRIORITY, DateSet, HolidayError, HolidayNights,
+                           check_entry, is_season)
     if hc is None:
         return []
     if not isinstance(hc, dict) or not isinstance(hc.get("list", []), list):
@@ -1204,7 +1206,9 @@ def _holiday_rules(hc, effects: dict, order0: int, country_dates, taken_names=()
         if e["key"] in keys:
             raise ConfigError(f"{e['name']} is on the holiday list twice.")
         keys.add(e["key"])
-        make(e["name"], e, HolidayNights(e["key"], e["before"], e["after"], e["moved"]), HOLIDAY_PRIORITY, e["name"])
+        make(e["name"], e, HolidayNights(e["key"], e["before"], e["after"], e["moved"]),
+             SEASON_PRIORITY if is_season(e["key"]) else HOLIDAY_PRIORITY, e["name"])
+        out[-1].season = is_season(e["key"])
     cc = hc.get("country")
     if cc:
         if not isinstance(cc, dict) or not re.fullmatch(r"[A-Z]{2}", str(cc.get("code", ""))):

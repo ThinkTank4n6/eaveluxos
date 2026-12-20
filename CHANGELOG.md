@@ -1,5 +1,29 @@
 # Changelog
 
+## 4.45.11: five more holidays, from John Elsbree; seasons rank under the days inside them
+
+- **Five more holidays**, written by John Elsbree (johnelsbree on GitHub, pull
+  request #6), the project's first outside contribution: **Advent** (from
+  the first Sunday after November 26 through Christmas Eve, 22 to 28
+  nights), **Election Day** (the first Tuesday after November 1),
+  **Epiphany** (January 6), **Lent** (Ash Wednesday through the Thursday
+  before Easter, 44 nights) and **Pentecost** (49 days after Easter). Each
+  comes with a starter pattern. His change also names the months and
+  weekdays in the holiday table and adds tests for the date math.
+- **Fixed: a season hid the holidays inside it.** Every picked holiday
+  ranked 210, and on a tie the first on the list wins, so Lent added before
+  St. Patrick's Day showed purple on March 17, and Advent did the same to
+  Christmas Eve and Hanukkah. Advent and Lent now rank **208**: under the
+  single holidays, above another country's public holidays (205) and your
+  own dated rules (200). `tests/repro_min_season_hides_holiday.py`.
+- **Fixed: Advent showed no length** in Schedule › Holidays. Its length
+  changes by year, and the panel was sent the rule instead of a number. It
+  now reads "26 nights this time" for the coming Advent.
+- On a season's mornings the log and Home say "It's Lent: tonight's lights
+  are…" where they said "Today is Lent".
+- README has a **Thanks** section for people whose work is in the app.
+- 8 new tests (`tests/test_seasons44511.py`), one in a browser.
+
 ## 4.45.10: game-time lights can ask first; they end with the game again
 
 - **Ask me first** (Schedule › Game-time lights, for each team). With it

@@ -32,6 +32,7 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.45.11', items: [['Five more holidays: Advent, Election Day, Epiphany, Lent, Pentecost', null], ['A day inside a season wins: St. Patrick\u2019s Day over Lent', null]] },
     { v: '4.45.10', items: [['Game-time lights can ask first: answer on Home', null], ['Game-time lights end with the final score again', null]] },
     { v: '4.45.9', items: [['Auto-detect roofline traces the roof, not a porch, lawn or wire', null]] },
     { v: '4.45.8', items: [['Landmarks: type the bulb number beside the name', null]] },
