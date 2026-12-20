@@ -22,6 +22,39 @@ D = date.fromisoformat
 
 
 class CalendarMath(unittest.TestCase):
+
+    def test_nth_weekday(self):
+        self.assertEqual(H.nth_weekday(2026, 11, H.Weekday.sun, 1), D("2026-11-01"))
+        self.assertEqual(H.nth_weekday(2026, 11, H.Weekday.sun, 2), D("2026-11-08"))
+        self.assertEqual(H.nth_weekday(2026, 11, H.Weekday.sun, 3), D("2026-11-15"))
+        self.assertEqual(H.nth_weekday(2026, 11, H.Weekday.sun, 4), D("2026-11-22"))
+        self.assertEqual(H.nth_weekday(2026, 11, H.Weekday.sun, -1), D("2026-11-29"))
+        self.assertEqual(H.nth_weekday(2026, 12, H.Weekday.fri, 1), D("2026-12-04"))
+        self.assertEqual(H.nth_weekday(2026, 12, H.Weekday.fri, 2), D("2026-12-11"))
+        self.assertEqual(H.nth_weekday(2026, 12, H.Weekday.fri, 3), D("2026-12-18"))
+        self.assertEqual(H.nth_weekday(2026, 12, H.Weekday.fri, 4), D("2026-12-25"))
+        self.assertEqual(H.nth_weekday(2026, 12, H.Weekday.fri, -1), D("2026-12-25"))
+
+    def test_weekday_following(self):
+        # November 2027 starts on a Monday; Election day is the next day
+        self.assertEqual(H.weekday_following(D("2027-11-01"), H.Weekday.tue), D("2027-11-02"))
+        # November 2033 starts on a Tuesday; Election day is the following week
+        self.assertEqual(H.weekday_following(D("2033-11-01"), H.Weekday.tue), D("2033-11-08"))
+        # Christmas 2033 is on a Sunday; Advent begins 28 days earlier
+        self.assertEqual(H.weekday_following(D("2033-11-26"), H.Weekday.sun), D("2033-11-27"))
+        # Christmas 2034 is on a Monday: Advent begins 22 days earlier
+        self.assertEqual(H.weekday_following(D("2034-11-26"), H.Weekday.sun), D("2034-12-03"))
+
+    def test_count_nights(self):
+        # Simple case: 1 night
+        self.assertEqual(H.count_nights(1, D("2026-12-13")), 1)
+        # End date same day as start: 1 night
+        self.assertEqual(H.count_nights(("end", H.Month.dec, 13), D("2026-12-13")), 1)
+        # End date two days after start: 3 nights
+        self.assertEqual(H.count_nights(("end", H.Month.dec, 15), D("2026-12-13")), 3)
+        # End date earlier in the year than start: wrap around to next year
+        self.assertEqual(H.count_nights(("end", H.Month.dec, 12), D("2026-12-13")), 365)
+
     def test_rule_based_us_holidays(self):
         want = {
             "thanksgiving": ["2026-11-26", "2027-11-25", "2028-11-23", "2030-11-28"],
@@ -32,6 +65,7 @@ class CalendarMath(unittest.TestCase):
             "labor_day": ["2026-09-07", "2027-09-06", "2028-09-04"],
             "presidents_day": ["2026-02-16", "2027-02-15", "2028-02-21"],
             "columbus_day": ["2026-10-12", "2027-10-11", "2028-10-09"],
+            "election_day": ["2026-11-03", "2027-11-02", "2028-11-07", "2033-11-08"],
         }
         for key, dates in want.items():
             for d in dates:
@@ -41,7 +75,9 @@ class CalendarMath(unittest.TestCase):
         for d in ("2024-03-31", "2025-04-20", "2026-04-05", "2027-03-28", "2028-04-16", "2029-04-01", "2030-04-21", "2038-04-25"):
             self.assertEqual(H.easter(D(d).year), D(d))
         self.assertEqual(H.occurrences("mardi_gras", 2026), [D("2026-02-17")])
+        self.assertEqual(H.occurrences("lent", 2026), [D("2026-02-18")])
         self.assertEqual(H.occurrences("good_friday", 2026), [D("2026-04-03")])
+        self.assertEqual(H.occurrences("pentecost", 2026), [D("2026-05-24")])
 
     def test_hebrew_calendar(self):
         rh = {2024: "2024-10-03", 2025: "2025-09-23", 2026: "2026-09-12", 2027: "2027-10-02", 2028: "2028-09-21",
@@ -93,6 +129,11 @@ class CalendarMath(unittest.TestCase):
         self.assertIn(D("2026-11-09"), moved)
         self.assertNotIn(D("2026-11-08"), moved)
         self.assertIn(D("2027-10-29"), moved, "only that year moves")
+        advent = H.HolidayNights("advent")
+        self.assertNotIn(D("2026-11-28"), advent)
+        self.assertIn(D("2026-11-29"), advent)
+        self.assertIn(D("2026-12-24"), advent)
+        self.assertNotIn(D("2026-12-25"), advent)
 
     def test_entry_checks(self):
         eff = {"a": 1, "b": 1}

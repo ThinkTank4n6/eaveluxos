@@ -32,10 +32,14 @@ import time
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
+from enum import IntEnum
 from pathlib import Path
 
 from .trust import client_context
 
+# Human-readable enums for month and weekday names
+Month = IntEnum('Month', 'jan feb mar apr may jun jul aug sep oct nov dec')
+Weekday = IntEnum('Weekday', 'mon tue wed thu fri sat sun', start=0)
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):
@@ -50,7 +54,7 @@ MAX_AROUND = 45              # days before / after a holiday (a season)
 
 
 # ---------------------------------------------------------------- calendar math
-def nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
+def nth_weekday(year: int, month: int, weekday: Weekday, n: int) -> date:
     """n-th weekday (Mon=0) of the month; n=-1 is the last."""
     if n > 0:
         d = date(year, month, 1)
@@ -58,6 +62,11 @@ def nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
     d = date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)
     return d - timedelta(days=(d.weekday() - weekday) % 7)
 
+def weekday_following(d: date, weekday: Weekday) -> date:
+    """The date of the first given weekday (Mon=0) that follows the given date.
+    Examples: Election Day occurs on the first Tuesday after November 1;
+    Advent begins on the first Sunday after November 26."""
+    return d + timedelta(days=((6 + weekday - d.weekday()) % 7) + 1)
 
 def easter(year: int) -> date:
     """Western Easter (the anonymous Gregorian algorithm)."""
@@ -123,31 +132,38 @@ TABLE = {
 }
 
 # key -> (name, group, how, nights, eve, approximate)
-#   how: ("fixed", m, d) | ("nth", month, weekday, n) | ("easter", offset) |
+#   how: ("fixed", m, d) | ("nth", month, weekday, n) |
+#        ("following", m, d, weekday) | ("easter", offset) |
 #        ("rosh_hashanah",) | ("hanukkah",) | ("table",)
-#   nights: how many nights it lasts; eve: lights start the evening before
+#   nights: how many nights it lasts | ("end", m, d)
+#   eve: lights start the evening before
 HOLIDAYS = {
-    "new_years_day": ("New Year's Day", "U.S.", ("fixed", 1, 1), 1, False, False),
-    "mlk_day": ("Martin Luther King Jr. Day", "U.S.", ("nth", 1, 0, 3), 1, False, False),
-    "valentines": ("Valentine's Day", "U.S.", ("fixed", 2, 14), 1, False, False),
-    "presidents_day": ("Presidents' Day", "U.S.", ("nth", 2, 0, 3), 1, False, False),
-    "st_patricks": ("St. Patrick's Day", "U.S.", ("fixed", 3, 17), 1, False, False),
-    "mothers_day": ("Mother's Day", "U.S.", ("nth", 5, 6, 2), 1, False, False),
-    "memorial_day": ("Memorial Day", "U.S.", ("nth", 5, 0, -1), 1, False, False),
-    "fathers_day": ("Father's Day", "U.S.", ("nth", 6, 6, 3), 1, False, False),
-    "juneteenth": ("Juneteenth", "U.S.", ("fixed", 6, 19), 1, False, False),
-    "independence_day": ("Independence Day", "U.S.", ("fixed", 7, 4), 1, False, False),
-    "labor_day": ("Labor Day", "U.S.", ("nth", 9, 0, 1), 1, False, False),
-    "columbus_day": ("Columbus / Indigenous Peoples' Day", "U.S.", ("nth", 10, 0, 2), 1, False, False),
-    "halloween": ("Halloween", "U.S.", ("fixed", 10, 31), 1, False, False),
-    "veterans_day": ("Veterans Day", "U.S.", ("fixed", 11, 11), 1, False, False),
-    "thanksgiving": ("Thanksgiving", "U.S.", ("nth", 11, 3, 4), 1, False, False),
-    "christmas_eve": ("Christmas Eve", "Christian", ("fixed", 12, 24), 1, False, False),
-    "christmas": ("Christmas Day", "Christian", ("fixed", 12, 25), 1, False, False),
-    "new_years_eve": ("New Year's Eve", "U.S.", ("fixed", 12, 31), 1, False, False),
+    "new_years_day": ("New Year's Day", "U.S.", ("fixed", Month.jan, 1), 1, False, False),
+    "mlk_day": ("Martin Luther King Jr. Day", "U.S.", ("nth", Month.jan, Weekday.mon, 3), 1, False, False),
+    "valentines": ("Valentine's Day", "U.S.", ("fixed", Month.feb, 14), 1, False, False),
+    "presidents_day": ("Presidents' Day", "U.S.", ("nth", Month.feb, Weekday.mon, 3), 1, False, False),
+    "st_patricks": ("St. Patrick's Day", "U.S.", ("fixed", Month.mar, 17), 1, False, False),
+    "mothers_day": ("Mother's Day", "U.S.", ("nth", Month.may, Weekday.sun, 2), 1, False, False),
+    "memorial_day": ("Memorial Day", "U.S.", ("nth", Month.may, Weekday.mon, -1), 1, False, False),
+    "fathers_day": ("Father's Day", "U.S.", ("nth", Month.jun, Weekday.sun, 3), 1, False, False),
+    "juneteenth": ("Juneteenth", "U.S.", ("fixed", Month.jun, 19), 1, False, False),
+    "independence_day": ("Independence Day", "U.S.", ("fixed", Month.jul, 4), 1, False, False),
+    "labor_day": ("Labor Day", "U.S.", ("nth", Month.sep, Weekday.mon, 1), 1, False, False),
+    "columbus_day": ("Columbus / Indigenous Peoples' Day", "U.S.", ("nth", Month.oct, Weekday.mon, 2), 1, False, False),
+    "halloween": ("Halloween", "U.S.", ("fixed", Month.oct, 31), 1, False, False),
+    "election_day": ("Election Day", "U.S.", ("following", Month.nov, 1, Weekday.tue), 1, False, False),
+    "veterans_day": ("Veterans Day", "U.S.", ("fixed", Month.nov, 11), 1, False, False),
+    "thanksgiving": ("Thanksgiving", "U.S.", ("nth", Month.nov, Weekday.thu, 4), 1, False, False),
+    "advent": ("Advent", "Christian", ("following", Month.nov, 26, Weekday.sun), ("end", Month.dec, 24), False, False),
+    "christmas_eve": ("Christmas Eve", "Christian", ("fixed", Month.dec, 24), 1, False, False),
+    "christmas": ("Christmas Day", "Christian", ("fixed", Month.dec, 25), 1, False, False),
+    "new_years_eve": ("New Year's Eve", "U.S.", ("fixed", Month.dec, 31), 1, False, False),
+    "epiphany": ("Epiphany", "Christian", ("fixed", Month.jan, 6), 1, False, False),
     "mardi_gras": ("Mardi Gras", "Christian", ("easter", -47), 1, False, False),
+    "lent": ("Lent", "Christian", ("easter", -46), 44, False, False),
     "good_friday": ("Good Friday", "Christian", ("easter", -2), 1, False, False),
     "easter": ("Easter", "Christian", ("easter", 0), 1, False, False),
+    "pentecost": ("Pentecost", "Christian", ("easter", +49), 1, False, False),
     "rosh_hashanah": ("Rosh Hashanah", "Jewish", ("rosh_hashanah",), 2, True, False),
     "hanukkah": ("Hanukkah", "Jewish", ("hanukkah",), 8, True, False),
     "lunar_new_year": ("Lunar New Year", "Asian", ("table",), 1, False, False),
@@ -185,18 +201,23 @@ THEMES = {
     "columbus_day": [_p("Autumn day", ["#FF5000", "#FFD700", "#DC143C"], mode=6, speed=40)],
     "halloween": [_p("Halloween", ["#FF5000", "#8000FF", "#00C000"], [4, 3, 2], mode=5, speed=120),
                   _p("Spooky chase", ["#FF5000", "#8000FF"], [5, 5], mode=1, speed=90)],
+    "election_day": [_p("Election Day", ["#FF0000", "#FFFFFF", "#0030FF"], [4, 4, 4])],
     "veterans_day": [_p("Veterans Day", ["#FF0000", "#FFFFFF", "#0030FF"], [4, 4, 4], brightness=200)],
     "thanksgiving": [_p("Harvest", ["#FF5000", "#FFD700", "#DC143C", "#FF9000"], mode=6, speed=40),
                      _p("Harvest glow", ["#FF9000", "#FFC58A"], [4, 4], mode=11, speed=40)],
+    "advent": [_p("Advent", ["#8000FF"], [1])],
     "christmas_eve": [_p("Christmas Eve", ["#FF0000", "#00C000", "#FFC58A"], mode=5, speed=80)],
     "christmas": [_p("Christmas", ["#FF0000", "#00C000"], [3, 3]),
                   _p("Christmas twinkle", ["#FF0000", "#00C000", "#FFFFFF"], mode=5, speed=100)],
     "new_years_eve": [_p("Countdown", ["#FFD700", "#FFFFFF", "#8000FF"], mode=5, speed=180),
                       _p("Midnight chase", ["#FFD700", "#FFFFFF"], [3, 3], mode=1, speed=150)],
+    "epiphany": [_p("Epiphany", ["#FFFFFF", "#000000", "#FFD700", "#000000"], [3, 1, 3, 1])],
     "mardi_gras": [_p("Mardi Gras", ["#8000FF", "#00C000", "#FFD700"], [3, 3, 3], mode=1, speed=120)],
+    "lent": [_p("Lent", ["#8000FF"], [1])],
     "good_friday": [_p("Good Friday", ["#8000FF", "#FFFFFF"], [3, 3], brightness=150)],
     "easter": [_p("Easter pastels", ["#FFB0D0", "#C0A0FF", "#A0E0FF", "#FFF0A0", "#B0FFC0"], mode=6, speed=40),
                _p("Easter chase", ["#FFB0D0", "#A0E0FF", "#FFF0A0"], mode=11, speed=40)],
+    "pentecost": [_p("Pentecost", ["#FF0000", "#FF1000", "#FF2000", "#FF3000", "#FF2000", "#FF1000"], [3, 3, 3, 3, 3, 3], mode=1, speed=200)],
     "rosh_hashanah": [_p("Rosh Hashanah", ["#FFD700", "#FFFFFF", "#FF9000"], mode=6, speed=40)],
     "hanukkah": [_p("Hanukkah", ["#0030FF", "#FFFFFF"], [3, 3]),
                  _p("Hanukkah candles", ["#0030FF", "#FFFFFF", "#FFD700"], mode=5, speed=60)],
@@ -223,6 +244,8 @@ def occurrences(key: str, year: int) -> list[date]:
         return [date(year, how[1], how[2])]
     if kind == "nth":
         return [nth_weekday(year, how[1], how[2], how[3])]
+    if kind == "following":
+        return [weekday_following(date(year, how[1], how[2]), how[3])]
     if kind == "easter":
         return [easter(year) + timedelta(days=how[1])]
     if kind == "rosh_hashanah":
@@ -246,6 +269,20 @@ def first_nights(key: str, year: int, moved: dict | None = None) -> list[date]:
     eve = HOLIDAYS[key][4]
     return [d - timedelta(days=1) if eve else d for d in occurrences(key, year)]
 
+def count_nights(nights: int | tuple, first: date) -> int:
+    """The count of nights for a holiday: a specific number, or the number
+    of nights from the first night to the ending date, inclusive."""
+    if isinstance(nights, int):
+        return int(nights)
+    elif isinstance(nights, tuple) and len(nights) == 3 and nights[0] == "end":
+        month = nights[1]
+        day = nights[2]
+        end = date(first.year, month, day)
+        if end < first:
+            end = date(first.year + 1, month, day) # ends in the next year
+        return 1 + (end - first).days
+    else:
+        return 1
 
 class HolidayNights:
     """The nights a holiday's rule runs, for any year (Rule.only_dates):
@@ -253,15 +290,16 @@ class HolidayNights:
 
     def __init__(self, key: str, before: int = 0, after: int = 0, moved: dict | None = None):
         self.key, self.before, self.after, self.moved = key, before, after, dict(moved or {})
-        self.nights = HOLIDAYS[key][3]
+        self.nights: int | tuple = HOLIDAYS[key][3]
         self._years: dict[int, frozenset] = {}
 
     def year(self, y: int) -> frozenset:
         if y not in self._years:
             out = set()
             for first in first_nights(self.key, y, self.moved):
+                night_count = count_nights(self.nights, first)
                 start = first - timedelta(days=self.before)
-                for k in range(self.before + self.nights + self.after):
+                for k in range(self.before + night_count + self.after):
                     out.add(start + timedelta(days=k))
             self._years[y] = frozenset(out)
         return self._years[y]
@@ -412,7 +450,8 @@ def summary(today: date, picked: dict, years: int = 2) -> list[dict]:
         nxt, starts = [], []
         for y in range(today.year, today.year + years + 1):
             for first in first_nights(key, y, hn.moved):
-                if first + timedelta(days=nights - 1 + hn.after) >= today:
+                night_count = count_nights(nights, first)
+                if first + timedelta(days=night_count - 1 + hn.after) >= today:
                     nxt.append(first.isoformat())
                     starts.append((first - timedelta(days=hn.before)).isoformat())   # lights start (3.19.1)
         out.append({"key": key, "name": name, "group": group, "nights": nights, "eve": eve, "approximate": approx,
