@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.11 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.14 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -52,7 +52,7 @@ settings.*
 > **Tested mostly on one set of controllers (4.43.4).** EaveLuxOS is built
 > and tested by one person, mostly on his own Trimlight Edge controllers
 > (firmware 1.17.77). Trimlight's controllers run different firmware, and
-> newer firmware (for example 4.17.79, late 2026) works differently in
+> newer firmware (for example 1.17.79, late 2026) works differently in
 > places: some features have been checked on it only through owners'
 > reports, and some not yet. So please try new features with an eye on your
 > lights, and say when something doesn't work as this manual describes. You
@@ -123,6 +123,22 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.14: two fixes**
+- **"Invalid parameter [mode]"** no longer stops the lights when a pattern
+  uses Full strobe, Twinkle, Firework, Inside out, Dissolve or Juggle and
+  goes through Trimlight's cloud.
+- **Putting a backup back** keeps which controllers this app runs. If you
+  restored one before this version, check **Controlled by this app**.
+
+**4.45.13: updates from the app on a Raspberry Pi**
+- The Linux download (.tar.gz) installs new versions from **Setup › App ›
+  Updates** even when **Start automatically** runs it (section 21). The
+  package (.deb) still updates with `apt`.
+
+**4.45.12: a corrected version number**
+- The newer Trimlight Edge firmware is **1.17.79**; this manual said
+  4.17.79 in two places.
 
 **4.45.11: five more holidays**
 - **Advent, Election Day, Epiphany, Lent and Pentecost** join Schedule ›
@@ -435,7 +451,7 @@ Download the file for your computer:
 | Mac with Apple silicon (M1 and newer) | `EaveLuxOS-macOS.dmg` |
 | Mac with Intel | `EaveLuxOS-macOS-Intel.dmg` |
 | Linux PC | `eaveluxos_…_amd64.deb`, or `EaveLuxOS-Linux-x86_64.tar.gz` |
-| Raspberry Pi (64-bit Raspberry Pi OS) | `eaveluxos_…_arm64.deb` |
+| Raspberry Pi (64-bit Raspberry Pi OS) | `eaveluxos_…_arm64.deb`, or `EaveLuxOS-Linux-aarch64.tar.gz` (choose this one to install updates from the app) |
 
 Not sure which Mac you have? Apple menu › **About This Mac**: it says
 **Intel** on an Intel Mac, and **Apple M1** (M2, M3…) otherwise.
@@ -447,7 +463,7 @@ Not sure which Mac you have? Apple menu › **About This Mac**: it says
 | Windows | Right-click the zip › **Extract All…** into a folder you'll keep, such as `Documents\EaveLuxOS` (not Downloads, and not inside the zip). Double-click **EaveLuxOS.exe**. If Windows says "Windows protected your PC", click **More info › Run anyway** (only the first time). |
 | Mac | Open the .dmg and drag **EaveLuxOS** into **Applications**. Open it from Applications. If macOS blocks it, open **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. |
 | Linux PC | Run `sudo apt install ./eaveluxos_…_amd64.deb`, then start **EaveLuxOS** from the app menu. For the .tar.gz: unpack it and run `./eaveluxos`. |
-| Raspberry Pi | Run `sudo apt install ./eaveluxos_…_arm64.deb`, then `eaveluxos run`. |
+| Raspberry Pi | Run `sudo apt install ./eaveluxos_…_arm64.deb`, then `eaveluxos run`. For the .tar.gz: unpack it in your home folder (`tar xzf EaveLuxOS-Linux-aarch64.tar.gz`) and run `EaveLuxOS/eaveluxos`. |
 
 > [!IMPORTANT]
 > **Mac: always run it from Applications**, not from **Downloads** or from
@@ -1177,7 +1193,7 @@ over the home network.
   support that 12006 message.
 - If the reason is **no clock at the end**, open the Trimlight Edge app once
   on your home Wi-Fi (it sets the controller's time), then **Read again**.
-- Controllers with newer firmware (4.17.79, November 2026) report their
+- Controllers with newer firmware (1.17.79, November 2026) report their
   effects a little differently; EaveLuxOS reads both kinds (4.23.1). That
   firmware still offers just Lightning and Snowflake. If a later one adds an
   effect EaveLuxOS doesn't know yet, it shows as **Another effect (set in the
@@ -4097,8 +4113,11 @@ accounts (with their passwords, still hashed) and, if you tick it, the house
 photos (up to 60 MB). Keep the passphrase safe: a backup can't be opened
 without it, by you or anyone else. To use it, open **Put a backup back**,
 choose the file and type the passphrase. The settings are replaced (the
-current ones stay in Version history); the app's own port stays. With the
-accounts, everyone signs in again. A wrong passphrase, or a file that was
+current ones stay in Version history); only the app's own address and port
+stay as they are on this computer. Which controllers this app runs
+(**Controlled by this app**) comes from the backup (4.45.14; before, a
+backup put back on a new computer ran every controller in the account). With
+the accounts, everyone signs in again. A wrong passphrase, or a file that was
 changed, is refused.
 
 **Away from home** (4.27): use EaveLuxOS from anywhere, without opening it to
@@ -4374,7 +4393,8 @@ the release notes, and has **Check now**. Administrators can turn the daily
 check off there. Only the question "which version is newest?" goes to GitHub;
 nothing about your home is sent.
 
-**Install it from the app (4.15; Windows, and the Linux .tar.gz).** Under
+**Install it from the app (4.15; Windows, and the Linux .tar.gz, on a PC or
+a Raspberry Pi).** Under
 **Setup › App › Updates**, an Administrator can tap **Install X now**:
 
 1. The app downloads the release's file for this computer and the release's
@@ -4402,8 +4422,27 @@ off and no show or flash is running; a version that had to be rolled back
 isn't tried again by itself. From a phone, these ask for your password
 again.
 
-A Mac app, the Linux package (.deb), a system service, and a copy run from
-the source code update as before, below; **Updates** says which applies.
+**On Linux with Start automatically on (4.45.13; a Raspberry Pi with no
+screen).** The service that **Start automatically** makes starts the app
+again whenever it closes, so an install there takes one more step: the new
+version is started and watched as above, then closed, this copy closes, and
+the service starts the new version by itself (or the previous one, if the
+new one didn't start). The app restarts **twice, about a minute apart**, and
+the lights pause each time; the page may say it can't reach the app for a
+few seconds in between. If **Start automatically** was turned off since the
+app started, **Updates** says to turn it off and on again first, because
+nothing would start the app again.
+
+**Moving a Pi from the package (.deb) to the .tar.gz**, to get the button:
+quit the app, unpack the .tar.gz in your home folder, and copy your data
+before the first start (`cp -r ~/.local/share/eaveluxos ~/EaveLuxOS/data`).
+Start `~/EaveLuxOS/eaveluxos`, turn **Start automatically** off and on
+again there (so it points at the new copy), and remove the package
+(`sudo apt remove eaveluxos`).
+
+A Mac app, the Linux package (.deb), a service you set up yourself, and a
+copy run from the source code update as before, below; **Updates** says
+which applies.
 
 **Update to a new version**
 

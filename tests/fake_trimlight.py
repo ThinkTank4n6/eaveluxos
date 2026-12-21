@@ -41,6 +41,12 @@ class H(BaseHTTPRequestHandler):
         lim = STATE.get("max_count")
         if lim and any(px.get("count", 0) > lim for px in (body.get("payload") or {}).get("pixels") or []):
             return self._err(12000, "Invalid parameter [pixels]")
+        pl_ = body.get("payload") if isinstance(body.get("payload"), dict) else {}
+        if p in ("/device/effect/preview", "/device/effect/save") and "mode" in pl_:
+            # 4.45.14: as the real cloud does (GitHub issue #7): a custom pattern's animation is 0-16, a built-in's 0-179
+            top = 179 if pl_.get("category") == 0 else 16
+            if not (isinstance(pl_["mode"], int) and 0 <= pl_["mode"] <= top):
+                return self._err(12000, "Invalid parameter [mode]")
         STATE["log"].append((p, body))
         if p == "/devices":
             devs = [STATE["dev"], *STATE.get("more", [])]

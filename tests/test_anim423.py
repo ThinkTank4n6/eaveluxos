@@ -59,16 +59,16 @@ class Cloud(unittest.TestCase):
     def test_stand_ins_are_ones_the_cloud_lists(self):
         self.assertEqual(sorted(catalog.CLOUD_STANDIN), list(range(17, 23)))
         self.assertTrue(all(0 <= v <= catalog.CLOUD_MAX_MODE for v in catalog.CLOUD_STANDIN.values()))
-        self.assertEqual(catalog.cloud_safe({"category": 2, "mode": 17})["mode"], 15)
-        self.assertEqual(catalog.cloud_safe({"category": 2, "mode": 9}), {"category": 2, "mode": 9})
+        self.assertEqual(catalog.cloud_safe({"category": 1, "mode": 17})["mode"], 15)
+        self.assertEqual(catalog.cloud_safe({"category": 1, "mode": 9}), {"category": 1, "mode": 9})
         self.assertEqual(catalog.cloud_safe({"category": 0, "mode": 150}), {"category": 0, "mode": 150}, "built-ins: their own numbers")
 
     def test_api_never_sends_17_to_22(self):
         api = TrimlightAPI.__new__(TrimlightAPI)
         sent = []
         with mock.patch.object(TrimlightAPI, "_with_slot_fallback", lambda self, path, dev, p: sent.append((path, p))):
-            api.preview_effect("d", {"category": 2, "mode": 22})
-            api.save_effect("d", {"category": 2, "mode": 19, "id": -1})
+            api.preview_effect("d", {"category": 1, "mode": 22})
+            api.save_effect("d", {"category": 1, "mode": 19, "id": -1})
         self.assertEqual([p["mode"] for _, p in sent], [1, 5])
 
 

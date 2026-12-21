@@ -3,9 +3,16 @@
 """Install a new version, and go back if it doesn't start (4.15).
 
 For the Windows and Linux (.tar.gz) downloads, which are single programs in
-a folder this app can write to. A Mac app, the Linux package (.deb), a
-system service and a copy run from the source code keep updating as before
-(a download link and the release notes).
+a folder this app can write to. A Mac app, the Linux package (.deb) and a
+copy run from the source code keep updating as before (a download link and
+the release notes).
+
+4.45.13: the Linux download also updates when the service that Start
+automatically makes runs it (a Raspberry Pi with no screen). That service
+starts the app again whenever it closes and ends whatever the app started,
+so there the copy being tried is closed once it has proved itself, this copy
+closes, and the service starts the new version (or the previous one, after
+going back). See Updater._handover.
 
 1. Download the release's file for this computer and its SHA256SUMS.txt
    from GitHub (only github.com and GitHub's own download hosts, over
@@ -54,19 +61,44 @@ class UpdateError(Exception):
     pass
 
 
-def plan(frozen=None, system=None, exe=None, supervised=None, writable=os.access) -> dict:
+NO_RESTART = ("The start-up service that runs this copy isn't the one Start automatically makes, or doesn't start "
+              "the app again after it closes. Turn Setup \u203a App \u203a Start automatically off and on again, then "
+              "install; or install the new version the way you installed this one.")
+
+
+def service_restarts(units=None) -> bool:
+    """4.45.13: the login service this copy runs under starts the app again
+    whenever it closes (Restart=always, as Start automatically writes it).
+    Without that, closing this copy at the end of an update would leave the
+    house with no copy running, so the update isn't offered. Every unit of
+    ours that exists must say so (one from an earlier name counts too)."""
+    if units is None:
+        from . import autostart
+        units = [autostart._paths(Path("."))[1], *autostart._legacy_paths()]
+    found = []
+    for u in units:
+        try:
+            text = Path(u).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        found.append(any(line.strip() == "Restart=always" for line in text.splitlines()))
+    return bool(found) and all(found)
+
+
+def plan(frozen=None, system=None, exe=None, supervised=None, writable=os.access, restarts=None) -> dict:
     """What this copy can do: {"ok", "why", "files": program files in its
-    folder, "dir", "kind": "windows"|"linux"}."""
+    folder, "dir", "kind": "windows"|"linux", "supervised": our login service
+    runs it and starts it again when it closes (Linux, 4.45.13)}."""
     frozen = getattr(sys, "frozen", False) if frozen is None else frozen
     system = system or platform.system()
     exe = Path(exe or sys.executable)
     if supervised is None:
         supervised = "1" in (os.environ.get("EAVELUXOS_SUPERVISED"), os.environ.get("LUMAOS_SUPERVISED"),
                              os.environ.get("TRIMLIGHT_SUPERVISED"))
-    no = lambda why: {"ok": False, "why": why, "files": [], "dir": str(exe.parent), "kind": None}
+    no = lambda why: {"ok": False, "why": why, "files": [], "dir": str(exe.parent), "kind": None, "supervised": False}
     if not frozen:
         return no("This copy runs from the source code: update it with git pull or the new source zip.")
-    if supervised:
+    if supervised and system != "Linux":
         return no("A system service runs this copy: install the new version the way you installed this one.")
     if system == "Windows":
         names = [n for n in ("EaveLuxOS.exe", "EaveLuxOS-cli.exe") if (exe.parent / n).is_file()]
@@ -74,6 +106,8 @@ def plan(frozen=None, system=None, exe=None, supervised=None, writable=os.access
     elif system == "Linux":
         if str(exe).startswith(("/opt/", "/usr/")):
             return no("This copy was installed as a package (.deb): install the new package the same way.")
+        if supervised and not (service_restarts() if restarts is None else restarts):
+            return no(NO_RESTART)
         names = [exe.name]
         kind = "linux"
     else:
@@ -82,7 +116,8 @@ def plan(frozen=None, system=None, exe=None, supervised=None, writable=os.access
         return no("This program's name isn't one the download replaces.")
     if not writable(str(exe.parent), os.W_OK):
         return no(f"This app can't write to its own folder ({exe.parent}): update it by hand.")
-    return {"ok": True, "why": "", "files": names, "dir": str(exe.parent), "kind": kind}
+    return {"ok": True, "why": "", "files": names, "dir": str(exe.parent), "kind": kind,
+            "supervised": bool(supervised and system == "Linux")}
 
 
 class _OnlyGitHub(urllib.request.HTTPRedirectHandler):
@@ -198,9 +233,10 @@ class Updater:
     -> the version answering on the port or None, quit() (this process)."""
 
     def __init__(self, data_dir: Path, plan_=None, stop=None, spawn=None, answers=None, quit=None,
-                 sleep=time.sleep, clock=time.monotonic, opener=_open):
+                 sleep=time.sleep, clock=time.monotonic, opener=_open, restarts=service_restarts):
         self.path = Path(data_dir) / "update.json"
         self.plan = plan_ or plan()
+        self.restarts = restarts
         self.stop, self.spawn, self.answers, self.quit = stop, spawn, answers, quit
         self.sleep, self.clock, self.opener = sleep, clock, opener
         self.busy = False
@@ -239,6 +275,16 @@ class Updater:
             except OSError:
                 pass
 
+    def check(self):
+        """4.45.13: run by the start-up service, this copy closes at the end
+        and counts on the service to start the app again. Start automatically
+        may have been turned off since this copy started (its unit is gone),
+        so look again right before anything is changed."""
+        if not self.plan["ok"]:
+            raise UpdateError(self.plan["why"])
+        if self.plan.get("supervised") and not self.restarts():
+            raise UpdateError(NO_RESTART)
+
     def can_roll_back(self) -> bool:
         if not self.plan["ok"]:
             return False
@@ -247,8 +293,7 @@ class Updater:
 
     def prepare(self, release: dict, asset: str) -> dict:
         """Download, check and unpack. Returns {name: unpacked path}."""
-        if not self.plan["ok"]:
-            raise UpdateError(self.plan["why"])
+        self.check()
         assets = release.get("assets") or {}
         if asset not in assets or "SHA256SUMS.txt" not in assets:
             raise UpdateError("This release doesn't have a download for this computer with its SHA256SUMS.txt.")
@@ -270,6 +315,7 @@ class Updater:
     def install(self, new: dict, frm: str, to: str):
         """Swap in, hand over to the new copy, and go back if it doesn't
         start. Ends this process either way (quit())."""
+        self.check()
         folder = Path(self.plan["dir"])
         done = swap_in(folder, new)
         self._write(stage="trying", frm=frm, to=to)
@@ -280,6 +326,7 @@ class Updater:
         """Put the previous version back (Setup › App › Roll back)."""
         if not self.can_roll_back():
             raise UpdateError("There's no previous version kept here to go back to.")
+        self.check()
         folder = Path(self.plan["dir"])
         prev = self.state().get("frm") or "the previous version"
         work = folder / ".eaveluxos-update" / "back"
@@ -292,7 +339,26 @@ class Updater:
         self._write(stage="trying", frm=frm, to=prev, manual_back=True)
         self._handover(done, frm, prev if prev != "the previous version" else None)
 
+    @staticmethod
+    def _end(proc):
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+
     def _handover(self, done, frm: str, to: str | None):
+        # 4.45.13: run by our own login service (Linux). The service starts the
+        # app again whenever this process ends, and ends everything this process
+        # started. So nothing started here may be left running: the copy being
+        # tried is closed first, this process ends, and the service starts
+        # whichever version is in place by then.
+        service = bool(self.plan.get("supervised"))
         self.stop()
         proc = None
         why = None
@@ -321,17 +387,20 @@ class Updater:
             why = f"starting it failed ({e})"
         if why is None:
             self._write(stage="done", frm=frm, to=to, why=None)
-            log.info("Update: %s is running. This copy (%s) closes.", to, frm)
+            if service:
+                self._end(proc)
+                log.info("Update: %s started and kept answering. This copy (%s) closes, and the start-up service "
+                         "starts %s in a few seconds.", to, frm, to)
+            else:
+                log.info("Update: %s is running. This copy (%s) closes.", to, frm)
             return self.quit()
         log.error("Update to %s failed: %s. Going back to %s.", to, why, frm)
-        if proc is not None and proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+        self._end(proc)
         swap_back(done)
         self._write(stage="rolled_back", frm=frm, to=to, why=why)
+        if service:
+            log.info("The start-up service starts %s again in a few seconds.", frm)
+            return self.quit()
         try:
             self.spawn()
         except Exception as e:

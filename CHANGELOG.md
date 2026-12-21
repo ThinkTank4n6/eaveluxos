@@ -1,5 +1,87 @@
 # Changelog
 
+## 4.45.14: "Invalid parameter [mode]", and a restored backup ran every controller
+
+Two reports from GitHub.
+
+- **Fixed: "Can't reach the lights right now: …effect/preview failed: code
+  12000 (Invalid parameter [mode])"** (issue #7). The six newer animations
+  (Full strobe, Twinkle, Firework, Inside out, Dissolve, Juggle) go over
+  the home network with their own numbers; Trimlight's cloud lists only the
+  first 17, so through the cloud the closest of those is sent. Since 4.23
+  the code that makes the swap looked for a kind of pattern this app never
+  makes, so it never ran: a pattern using one of the six, sent through the
+  cloud, was refused at every check and the lights didn't change. It also
+  stopped the safety net from copying such a pattern, and a New Year
+  countdown's fireworks. The swap now happens for every pattern of your own
+  colors. A pattern shown as its stand-in still counts as "what this app
+  sent", so it isn't sent again and again. `tests/repro_min_cloud_mode.py`.
+  The tests passed before because they used the same wrong kind; the
+  stand-in cloud they run against now refuses a wrong number as the real
+  one does.
+- **Fixed: a backup put back on a new computer ran every controller**
+  (issue #8, from John Elsbree, moving from Windows to a Raspberry Pi).
+  Putting an encrypted backup back keeps where this computer runs the app
+  (its address and port). It kept that whole part of the settings, which
+  also holds **Controlled by this app**; on a new install that list is
+  empty, and empty means every controller in the account. So a controller
+  left out on purpose was run after the restore. Only the address and port
+  stay now; which controllers are run, and how often the app checks them,
+  come from the backup. `tests/repro_min_restore_controllers.py`.
+- **If you restored a backup before this version:** look at Setup › Lights
+  & controller › Controlled by this app and untick any controller this
+  app shouldn't run.
+- 12 new tests (`tests/test_issues44514.py`); putting a backup back had
+  none.
+
+## 4.45.13: a Raspberry Pi can install updates from the app
+
+Asked by John Elsbree, who runs it on a Pi with no screen.
+
+- **The Linux download (.tar.gz) now installs new versions from the app
+  when Start automatically runs it.** Before, **Install X now** was refused
+  for any copy run by a start-up service, so on a Pi it was Start
+  automatically or the button, never both. The service that Start
+  automatically makes starts the app again whenever it closes and ends
+  whatever the app started, so there the update works a little differently:
+  the new version is started and watched as before; once it has answered as
+  the new version and kept answering for 20 seconds, it's closed, this copy
+  closes, and the service starts the new version. If the new version
+  doesn't start, the previous one is put back and the service starts that.
+  The app restarts twice, about a minute apart, and the lights pause each
+  time. **Go back to X** works the same way.
+- Every release already has the Pi's file, `EaveLuxOS-Linux-aarch64.tar.gz`.
+  The manual's install tables now list it, with how to move from the
+  package: copy `~/.local/share/eaveluxos` to the new folder's `data`
+  folder before the first start.
+- **The package (.deb) is unchanged:** it lives where the app can't write,
+  so it still updates with `sudo apt install ./eaveluxos_…_arm64.deb`.
+- Review #1 (`tests/repro_min_service_gone.py`): what a copy may do was
+  worked out once, when it started. With Start automatically turned off
+  since then, the update would have closed the only copy with no service
+  left to start another. The service's file is looked at again right
+  before anything is changed, and the update (or going back) is refused
+  with what to do.
+- A service that isn't the one Start automatically makes, or that doesn't
+  restart the app, is refused the same way, as is a Mac's.
+- **Not yet run on a real Raspberry Pi or under systemd.** The tests use
+  real programs with a stand-in for the service that starts the program
+  again whenever it closes (`tests/test_service_update44513.py`, 15 tests).
+  The first install on a Pi is the real test; if it goes wrong, the
+  previous version is beside the program as `eaveluxos.previous`.
+
+## 4.45.12: the newer firmware is 1.17.79
+
+- **Corrected a version number.** The README's and the manual's note on
+  firmware, the Lightning and Snowflake section, the 4.23.1, 4.23.2 and
+  4.45.1 entries here, and notes in the code and two tests called the newer
+  Trimlight Edge firmware "4.17.79". It is **1.17.79**: the author's
+  controllers run 1.17.77, and the Trimlight Edge app offers 1.17.79 as
+  their update. The number came from an owner's report in November and was
+  never read from a controller by this app. Nothing in how the app works
+  changes.
+- A test keeps the wrong number from coming back.
+
 ## 4.45.11: five more holidays, from John Elsbree; seasons rank under the days inside them
 
 - **Five more holidays**, written by John Elsbree (johnelsbree on GitHub, pull
@@ -317,7 +399,7 @@ bytes, then the date", never captured byte for byte, so 4.45 writes nothing:
 
 - **The manual and README say what EaveLuxOS was tested on**: mostly the
   author's own controllers (firmware 1.17.77), with newer firmware (such as
-  4.17.79) checked in places only through owners' reports. They ask owners
+  1.17.79) checked in places only through owners' reports. They ask owners
   to report what doesn't work, and say what may be asked for (the version,
   the controller's firmware, eaveluxos.log and lan-unread files) and where
   each is on Windows, a Mac, Linux and in a container.
@@ -1291,7 +1373,7 @@ Review (tests/repro_min_college_by_number.py is #1):
 
 The Mac owner set Snowflake on "snowflake test" (#16) and Lightning on
 "lightning test" (#17) in the Trimlight app, and his new backup reads back
-exactly that with 4.23.1. His firmware (4.17.79) still offers only those two
+exactly that with 4.23.1. His firmware (1.17.79) still offers only those two
 effects, so 4.23.1's guess that its 0F meant more effects was wrong: what that
 byte means isn't known. The reading doesn't depend on it (only its two lowest
 bits are required), so nothing changes in how the app works.
@@ -1301,7 +1383,7 @@ bits are required), so nothing changes in how the app works.
 
 ## 4.23.1: Lightning and Snowflake on newer controller firmware
 
-From the Mac owner's backup (Nov 24, 7:25 AM; controller firmware 4.17.79):
+From the Mac owner's backup (Nov 24, 7:25 AM; controller firmware 1.17.79):
 his controller sends 0F before its effects lists where Chris's sends 03.
 Both lists were there (empty), but 4.22 required exactly 03, so the Effect
 choice was hidden and Local mode said the lists weren't laid out as seen.

@@ -41,6 +41,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from .api import TrimlightError
+from .catalog import cloud_safe
 
 log = logging.getLogger("eaveluxos.safety")
 
@@ -534,7 +535,7 @@ class SafetyNet:
             if found is None and eff.kind == "saved" and not eff.saved_name and eff.saved_id in lib:
                 found = lib[eff.saved_id]
             if found is None and k in owned_eff and eff.kind != "saved" \
-                    and _same_effect(lib[owned_eff[k]], {**eff.payload, **levels}):
+                    and _same_effect(lib[owned_eff[k]], cloud_safe({**eff.payload, **levels})):   # as the cloud saved it (4.45.14)
                 found = lib[owned_eff[k]]    # an unchanged copy an older version saved
             if found is None:
                 if eff.label not in skipped:

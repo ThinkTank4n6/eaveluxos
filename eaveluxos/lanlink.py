@@ -585,7 +585,7 @@ def read_effects_full(d: bytes):
     is read but not required to agree. The clock is year-2000, month, day,
     hour, minute, second, weekday. Exactly one way to read it, or None.
     offered (4.23.1): 03 on Chris's controller, 0F on a Mac owner's with newer
-    firmware (4.17.79, Nov 24). Read as one bit per effect, but that firmware
+    firmware (1.17.79, Nov 24). Read as one bit per effect, but that firmware
     still offers only Lightning and Snowflake (its Trimlight app, Nov 24 4:25
     PM: Snowflake #16, Lightning #17, read here as (1, 16), (0, 17)), so its
     meaning isn't known. Only bits 0 and 1 are required; a pair may use any

@@ -77,9 +77,17 @@ def mode_index(name) -> int | None:
 
 
 def cloud_safe(payload: dict) -> dict:
-    """The payload as Trimlight's cloud can take it (4.23)."""
+    """The payload as Trimlight's cloud can take it (4.23).
+
+    4.45.14: this looked for category 2, and no pattern this app makes has
+    it (a pattern of your own colors is category 1, a built-in effect 0), so
+    the stand-in was never used: a pattern with Full strobe, Twinkle,
+    Firework, Inside out, Dissolve or Juggle went to the cloud with its own
+    number and came back "Invalid parameter [mode]" at every check (GitHub
+    issue #7; tests/repro_min_cloud_mode.py). Everything but a built-in
+    effect gets the stand-in now."""
     m = payload.get("mode")
-    if isinstance(m, int) and m > CLOUD_MAX_MODE and payload.get("category", 2) == 2:
+    if isinstance(m, int) and not isinstance(m, bool) and m > CLOUD_MAX_MODE and payload.get("category") != 0:
         return {**payload, "mode": CLOUD_STANDIN.get(m, 0)}
     return payload
 

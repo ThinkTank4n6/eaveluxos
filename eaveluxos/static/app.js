@@ -4385,7 +4385,7 @@ VIEWS.settings = async (sec) => {
     box.onclick = async e => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.updinstall !== undefined) {
-        if (!await confirmBox(`Install EaveLuxOS ${u.latest}?`, 'It downloads the new version, checks it against the release\u2019s SHA-256 list, and restarts as the new version (the lights pause for a moment). If the new version doesn\u2019t start properly, the app goes back to this one by itself.', 'Install')) return;
+        if (!await confirmBox(`Install EaveLuxOS ${u.latest}?`, 'It downloads the new version, checks it against the release\u2019s SHA-256 list, and restarts as the new version (the lights pause for a moment). If the new version doesn\u2019t start properly, the app goes back to this one by itself.' + ((u.install || {}).service ? ' The start-up service runs this app, so it restarts twice, about a minute apart: once to try the new version and once to hand it to the service.' : ''), 'Install')) return;
         busy(b, () => api('update/install', { body: {} })).then(r => updWait(box, r.installing)).catch(() => {});
       } else if (b.dataset.updback !== undefined) {
         if (!await confirmBox('Go back to the previous version?', `EaveLuxOS restarts as ${esc(u.install.previous || 'the version before')}. Your settings stay as they are.`, 'Go back', true)) return;

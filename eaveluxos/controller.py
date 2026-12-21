@@ -34,6 +34,7 @@ from datetime import date, datetime, timedelta
 
 from .api import TrimlightAPI, TrimlightError
 from .runtime import Runtime
+from .catalog import cloud_safe
 from .safety import _same_effect
 from .schedule import Effect, add_real, ts
 from .triggers import FLASH_MAX_S, FLASH_MIN_S, PRESETS, AlertWatch
@@ -78,7 +79,9 @@ def effect_matches(current, sent) -> bool | None:
     if cid is not None and cid >= 0 and sid is None:
         return False                 # a saved pattern runs, but this app sent a preview
     try:
-        return _same_effect(current, sent)
+        # 4.45.14: through the cloud, a newer animation (17-22) is shown as its
+        # stand-in, so that is what the controller reports back
+        return _same_effect(current, sent) or _same_effect(current, cloud_safe(sent))
     except (TypeError, AttributeError):
         return None
 

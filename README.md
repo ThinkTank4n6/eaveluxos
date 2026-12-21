@@ -1,7 +1,7 @@
 # EaveLuxOS
 ### The Intelligent Lighting Control Platform
 
-By **Christopher A. Tankelewicz (ThinkTank4n6)** · MIT License · version 4.45.11
+By **Christopher A. Tankelewicz (ThinkTank4n6)** · MIT License · version 4.45.14
 
 EaveLuxOS currently works with **Trimlight Edge** permanent-lighting controllers.
 Its scheduling, mapping and design tools are built to grow to other brands.
@@ -13,7 +13,7 @@ Its scheduling, mapping and design tools are built to grow to other brands.
 > **Tested mostly on one set of controllers.** EaveLuxOS is built and tested
 > by one person, mostly on his own Trimlight Edge controllers (firmware
 > 1.17.77). Trimlight's controllers run different firmware, and newer
-> firmware (for example 4.17.79, late 2026) works differently in places:
+> firmware (for example 1.17.79, late 2026) works differently in places:
 > some features have been checked on it only through owners' reports, and
 > some not yet. So please try new features with an eye on your lights, and
 > say when something doesn't work as [the manual](MANUAL.md) describes. You

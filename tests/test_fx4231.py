@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Christopher A. Tankelewicz (ThinkTank4n6)
-"""4.23.1: a newer controller (Mac owner, firmware 4.17.79, Nov 24) sends 0F
+"""4.23.1: a newer controller (Mac owner, firmware 1.17.79, Nov 24) sends 0F
 before its effects lists where Chris's sends 03: more effects offered."""
 import subprocess
 import sys

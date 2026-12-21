@@ -2192,11 +2192,23 @@ class App:
             raise ApiError("That backup has no settings in it.")
         cur = self.store.settings
         new = copy.deepcopy(body["settings"])
-        for k in ("service", "_rev"):            # where this computer runs the app stays as it is
-            if k in cur:
-                new[k] = copy.deepcopy(cur[k])
+        if "_rev" in cur:
+            new["_rev"] = cur["_rev"]
+        else:
+            new.pop("_rev", None)
+        # Where this computer runs the app (its address and port) stays as it
+        # is. 4.45.14: only that. The whole section used to stay, and it also
+        # holds which controllers this app runs, so a backup restored on a new
+        # computer ran every controller in the account, the ones left out on
+        # purpose too (GitHub issue #8; tests/repro_min_restore_controllers.py).
+        svc = copy.deepcopy(new.get("service")) if isinstance(new.get("service"), dict) else {}
+        here = cur.get("service") if isinstance(cur.get("service"), dict) else {}
+        for k in ("web_host", "web_port"):
+            if k in here:
+                svc[k] = here[k]
             else:
-                new.pop(k, None)
+                svc.pop(k, None)
+        new["service"] = svc
         self.save_settings(new)                   # checked like any other save
         sec = body.get("secrets") or {}
         if isinstance(sec, dict):
@@ -3118,6 +3130,7 @@ class App:
         up = self._updater()
         st = up.state()
         return {**u, "install": {"ok": up.plan["ok"], "why": up.plan["why"], "can_roll_back": up.can_roll_back(),
+                                 "service": bool(up.plan.get("supervised")),         # 4.45.13
                                  "busy": up.busy, "last": {k: st.get(k) for k in ("stage", "frm", "to", "why", "at")} if st else None,
                                  "previous": st.get("frm") if up.can_roll_back() else None}}
 
@@ -3163,9 +3176,14 @@ class App:
         return {"ok": True, "installing": u["latest"]}
 
     def update_rollback(self) -> dict:
+        from . import selfupdate
         up = self._updater()
         if not up.can_roll_back():
             raise ApiError("There's no previous version kept here to go back to.", 409)
+        try:
+            up.check()                         # 4.45.13: the start-up service must still be there to start it again
+        except selfupdate.UpdateError as e:
+            raise ApiError(str(e), 409) from None
         why = self._quiet_for_update()
         if why:
             raise ApiError(why + " Try again when it's done.", 409)

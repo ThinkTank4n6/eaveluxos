@@ -105,6 +105,16 @@ class Disclaimer(unittest.TestCase):
                      "never your passwords", "/issues"):
             self.assertIn(want, head)
 
+    def test_the_newer_firmware_is_1_17_79(self):
+        """4.45.12: the README, the manual and code notes had a 4 where the 1 goes."""
+        wrong = "4.17" + ".79"
+        self.assertNotIn(wrong, (ROOT / "README.md").read_text(encoding="utf-8"))
+        manual = (ROOT / "MANUAL.md").read_text(encoding="utf-8")
+        self.assertEqual(manual.count(wrong), 1, "only where What's new says what it used to say")
+        self.assertIn("for example 1.17.79", manual[:manual.index("## Contents")])
+        for f in list((ROOT / "eaveluxos").glob("*.py")) + list((ROOT / "tests").glob("*.py")):
+            self.assertNotIn(wrong, f.read_text(encoding="utf-8"), f.name)
+
     def test_the_title_line_has_this_version(self):
         line = (ROOT / "MANUAL.md").read_text(encoding="utf-8").splitlines()[3]
         self.assertTrue(line.startswith(f"Version {VERSION} "), line)

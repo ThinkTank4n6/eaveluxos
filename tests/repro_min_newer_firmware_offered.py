@@ -1,4 +1,4 @@
-"""4.23.1 review #1: a Mac owner's controller (newer firmware, 4.17.79) sends
+"""4.23.1 review #1: a Mac owner's controller (newer firmware, 1.17.79) sends
 0F before its effects lists where Chris's sends 03; the reader required 03,
 so Lightning and Snowflake were hidden on it. Standalone; prints BUG, or OK
 with --fixed."""
