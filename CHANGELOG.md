@@ -1,5 +1,26 @@
 # Changelog
 
+## 4.45.15: the Windows and Mac test runs
+
+Nothing changes in how the app runs your lights. 4.45.14's tests passed on
+Linux and failed on Windows and on the Mac, one test each, both about
+updates under the Linux start-up service (4.45.13).
+
+- **Windows.** A copy installed from the .deb (under `/opt` or `/usr`) is
+  told to install the new package the same way. The check read the path as
+  text, and Windows writes that path with backslashes, so on the Windows
+  test run the check missed and a different reason came back. Only a Linux
+  copy is ever asked this, so no one's computer was affected. The check now
+  reads the path the same way everywhere (`tests/repro_min_windows_path.py`).
+- **Mac.** The test that runs a stand-in program through a real update
+  under a stand-in service failed once on the Mac run ("last answer None,
+  2 starts"). It kept nothing that said why, and it passes on Linux, alone
+  and six at a time on a busy computer. The cause on the Mac is **not
+  known**. The app refuses this kind of update on a Mac, so the test now
+  runs on Linux only, where the feature exists. It also waits 60 seconds in
+  place of 40 and, when it fails, shows what each program wrote and the
+  update record, so a next failure explains itself.
+
 ## 4.45.14: "Invalid parameter [mode]", and a restored backup ran every controller
 
 Two reports from GitHub.

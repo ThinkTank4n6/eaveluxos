@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.14 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.15 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,9 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.15: nothing changes for your lights**
+- Fixes to the app's own tests on Windows and the Mac. See the changelog.
 
 **4.45.14: two fixes**
 - **"Invalid parameter [mode]"** no longer stops the lights when a pattern

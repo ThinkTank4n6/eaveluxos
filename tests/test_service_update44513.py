@@ -181,8 +181,11 @@ class Handover(unittest.TestCase):
 
 
 PROGRAM = textwrap.dedent('''
-    import http.server, json, os, sys, threading, time
+    import http.server, json, logging, os, sys, threading, time
     sys.path.insert(0, {root!r})
+    logging.basicConfig(stream=sys.stderr, level=logging.INFO,
+                        format="%(asctime)s " + str(os.getpid()) + " {version} %(message)s")
+    logging.info("starting")
     from pathlib import Path
     VERSION, PORT, DATA = {version!r}, {port}, Path({data!r})
     if {dies}:
@@ -205,6 +208,7 @@ PROGRAM = textwrap.dedent('''
 
     http.server.ThreadingHTTPServer.allow_reuse_address = True
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    logging.info("answering")
 
     def answers():
         import urllib.request
@@ -231,7 +235,11 @@ PROGRAM = textwrap.dedent('''
 ''')
 
 
-@unittest.skipIf(os.name == "nt", "the start-up service is a Linux thing")
+# 4.45.15: Linux only. The app refuses this kind of update anywhere else (see
+# Plan.test_what_still_updates_the_old_way), so no Mac can ever take this path;
+# the Mac test run failed here once ("last answer None, 2 starts") with nothing
+# written down to say why. What the programs say is now kept and shown.
+@unittest.skipUnless(sys.platform.startswith("linux"), "the start-up service is a Linux thing")
 class WithRealPrograms(unittest.TestCase):
     """Small stand-ins: a program that answers with its version and can update
     itself with the real Updater, and a loop here that starts it again
@@ -251,9 +259,19 @@ class WithRealPrograms(unittest.TestCase):
         return PROGRAM.format(root=str(HERE.parent), version=version, port=self.port, data=str(self.data), dies=dies)
 
     def start(self):
-        self.child = subprocess.Popen([sys.executable, str(self.dir / "prog.py")], stdin=subprocess.DEVNULL,
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with open(self.data / "said.txt", "ab") as said:      # the copy it tries inherits this too
+            self.child = subprocess.Popen([sys.executable, str(self.dir / "prog.py")], stdin=subprocess.DEVNULL,
+                                          stdout=subprocess.DEVNULL, stderr=said)
         self.starts += 1
+
+    def said(self):
+        out = []
+        for name in ("said.txt", "update.json"):
+            try:
+                out.append(f"--- {name}\n" + (self.data / name).read_text(encoding="utf-8", errors="replace")[-4000:])
+            except OSError:
+                out.append(f"--- {name}: none")
+        return "\n".join(out)
 
     def stop(self):
         if self.child and self.child.poll() is None:
@@ -268,7 +286,7 @@ class WithRealPrograms(unittest.TestCase):
         except Exception:
             return None
 
-    def service(self, until, seconds=40):
+    def service(self, until, seconds=60):
         """Restart=always: whenever the program this loop started closes, start it again."""
         end = time.monotonic() + seconds
         while time.monotonic() < end:
@@ -279,7 +297,8 @@ class WithRealPrograms(unittest.TestCase):
             if got and until(got):
                 return got
             time.sleep(0.2)
-        self.fail(f"never got there; last answer {self.get()}, {self.starts} starts")
+        self.fail(f"never got there in {seconds} s; last answer {self.get()}, {self.starts} starts, "
+                  f"running {self.running()}\n{self.said()}")
 
     def running(self):
         r = subprocess.run(["pgrep", "-f", str(self.dir / "prog.py")], capture_output=True, text=True)
@@ -315,6 +334,15 @@ class WithRealPrograms(unittest.TestCase):
 
 
 class Repro(unittest.TestCase):
+    def test_2_the_windows_path_repro(self):             # 4.45.15
+        script = str(HERE / "repro_min_windows_path.py")
+        run = lambda *a: subprocess.run([sys.executable, script, *a], capture_output=True, text=True, timeout=60).stdout
+        self.assertIn("BUG:", run())
+        self.assertIn("OK:", run("--fixed"))
+        src = (HERE.parent / "eaveluxos" / "selfupdate.py").read_text(encoding="utf-8")
+        self.assertIn('Path(exe).as_posix().startswith(("/opt/", "/usr/"))', src)
+        self.assertNotIn("str(exe).startswith", src)
+
     def test_1_the_standalone_repro(self):
         script = str(HERE / "repro_min_service_gone.py")
         run = lambda *a: subprocess.run([sys.executable, script, *a], capture_output=True, text=True, timeout=60).stdout

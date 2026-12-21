@@ -32,6 +32,7 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.45.15', items: [['No change to your lights: fixes to the app\u2019s own tests on Windows and the Mac', null]] },
     { v: '4.45.14', items: [['Fixed \u201cInvalid parameter [mode]\u201d with Twinkle, Firework and the other newer animations', null], ['A restored backup keeps which controllers this app runs', null]] },
     { v: '4.45.13', items: [['Raspberry Pi: install updates from the app, even with Start automatically on', null]] },
     { v: '4.45.12', items: [['The newer firmware is 1.17.79 (the manual said 4.17.79)', null]] },

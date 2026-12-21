@@ -104,7 +104,10 @@ def plan(frozen=None, system=None, exe=None, supervised=None, writable=os.access
         names = [n for n in ("EaveLuxOS.exe", "EaveLuxOS-cli.exe") if (exe.parent / n).is_file()]
         kind = "windows"
     elif system == "Linux":
-        if str(exe).startswith(("/opt/", "/usr/")):
+        # as_posix (4.45.15): the same answer whatever computer asks. Windows
+        # writes this path with backslashes, so the Windows test run was told
+        # "can't write to its own folder" in place of "installed as a package".
+        if Path(exe).as_posix().startswith(("/opt/", "/usr/")):
             return no("This copy was installed as a package (.deb): install the new package the same way.")
         if supervised and not (service_restarts() if restarts is None else restarts):
             return no(NO_RESTART)
