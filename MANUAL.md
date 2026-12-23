@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.29 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.30 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,10 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.30: what the tests on a Mac found**
+- An error from Trimlight's cloud is reported as that error even when its
+  text can't be read.
 
 **4.45.29: the packages the app is built with**
 - The downloads and the Docker image are built with current versions of

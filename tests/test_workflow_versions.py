@@ -41,6 +41,14 @@ class WorkflowVersionTests(unittest.TestCase):
         rel = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         self.assertIn("softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3  # v3.1.0", rel)
 
+    def test_the_browser_job_counts(self):
+        """4.45.30: the page tests fail the run (the second audit's EL-10)."""
+        wf = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        job = wf.split("\n  browser:\n", 1)[1]
+        self.assertIn("playwright install --with-deps chromium", job)
+        self.assertIn("python -m unittest -v", job)
+        self.assertNotIn("continue-on-error", wf)
+
     def test_tests_run_on_each_system(self):
         """4.7.2: the Mac too, not only built."""
         wf = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")

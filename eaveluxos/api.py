@@ -186,7 +186,17 @@ class TrimlightAPI:
             with opener.open(req, timeout=self.timeout) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as e:
-            detail = e.read()[:200].decode(errors="replace")
+            # 4.45.30: the answer's own text is a detail. Reading it can fail
+            # (the other end closed the connection after the first line), and
+            # that failure went out in place of the HTTP error itself: not a
+            # TrimlightError, so nothing that waits and tries again saw it as
+            # one (found by the redirect test on GitHub's Mac).
+            try:
+                detail = e.read()[:200].decode(errors="replace")
+            except (OSError, ValueError):
+                detail = ""
+            finally:
+                e.close()
             raise TrimlightError(f"HTTP {e.code} from {path}: {detail}", "http", e.code) from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             reason = getattr(e, "reason", e)

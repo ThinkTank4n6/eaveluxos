@@ -178,7 +178,11 @@ class Stream(WithController):
         self.assertEqual(ended, ["stopped"])
 
     def test_slows_down_when_the_controller_lags(self):
-        self.ctl.max_fps = 3
+        # 4.45.30: the pretend controller lags above this many frames a
+        # second. It was 3 (lagging from 3.5), and GitHub's Mac on a busy day
+        # sent 3.2 a second for the whole 30 s, so it never lagged and the
+        # pace never dropped. From 1.5 it lags at any pace a runner manages.
+        self.ctl.max_fps = 1
         # 4.24.1: GitHub's busy Mac sent too few frames for the controller to
         # lag at first, so after RISE_AFTER (0.6 s in these tests) of quick answers the pace
         # rose to 5, as designed, and the test ended before it came down.

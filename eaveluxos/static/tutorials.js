@@ -32,6 +32,7 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.45.30', items: [['An error from Trimlight\u2019s cloud whose text can\u2019t be read is still reported as that error', null]] },
     { v: '4.45.29', items: [['The downloads and the Docker image are built with current image and encryption libraries (the old ones have published security faults)', null]] },
     { v: '4.45.28', items: [['While \u201cWelcome home\u201d runs, a Viewer sees \u201cAn automation\u201d, not who it was for', null], ['The report for support leaves out more: every kind of address, and this computer\u2019s folders and user name', null]] },
     { v: '4.45.27', items: [['A house photo changed after you looked at what a backup would replace is no longer written over by it', null]] },

@@ -1,5 +1,34 @@
 # Changelog
 
+## 4.45.30: what the tests on GitHub's Mac found
+
+4.45.29's tests passed on Windows, on Linux and in the browser job (its
+first run on GitHub), and failed twice on the Mac.
+
+- **Fixed: an HTTP error whose text couldn't be read wasn't reported as
+  an HTTP error.** When Trimlight's cloud (or anything in its place)
+  answers with an error and closes the connection, reading the answer's
+  text can fail. That failure went out in place of the error itself, as
+  something that isn't an answer from Trimlight at all. Linux and Windows
+  read the text as empty, so only the Mac showed it. The error is
+  reported with no text now. (The scheduler has caught anything
+  unexpected since 4.45.23, so the lights carried on; what was lost was
+  the right message and the right wait before trying again.)
+- **Fixed: saving the Home Assistant settings could log an error.** The
+  connection is closed and opened again with the new settings. If that
+  landed between two reads, it was taken for a fault in the app: a
+  traceback in the log, and "an error in EaveLuxOS" on the panel until it
+  reconnected. It is the closed connection it always was. (It passed its
+  test; the traceback was in the Mac's log.)
+- **Changed: the browser tests now count** (the second audit's EL-10).
+  The job that runs every page test in a real browser passed its first
+  run on GitHub, so a failure there now turns Tests red, as on the three
+  systems.
+- **Fixed, in a test only: the music test that waits for the pace to
+  drop.** Its pretend controller lagged above 3.5 frames a second; the
+  Mac runner sent 3.2 for the whole 30 seconds, so nothing ever lagged.
+  It lags from 1.5 now. The app is unchanged there.
+
 ## 4.45.29: the packages the app is built with
 
 The versions the downloads and the Docker image are built with were

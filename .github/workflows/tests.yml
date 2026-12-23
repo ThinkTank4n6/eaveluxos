@@ -23,12 +23,12 @@ jobs:
       - run: python -m unittest -v
   # 4.45.21: the page tests need a browser, which the three jobs above don't
   # have (they skip those tests). This job runs everything once more on Linux
-  # with one. It doesn't fail the run yet: until now the page tests have only
-  # run on the build machine, never on GitHub. A red mark here is worth a look,
-  # and it's no reason to hold a release back.
+  # with one. 4.45.30: it passed its first run on GitHub (4.45.29), so a
+  # failure here now fails the run, like the three above. If a page test
+  # fails once and passes when the job is run again, say so in an issue:
+  # a test that depends on the runner's speed is a fault in the test.
   browser:
     runs-on: ubuntu-24.04
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6

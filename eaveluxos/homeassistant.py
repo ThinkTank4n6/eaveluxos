@@ -149,8 +149,16 @@ class Mqtt:
             self._out(b"\xc0\x00")
 
     def _fill(self, deadline=None) -> bool:
+        # 4.45.30: closed from another thread (new settings were saved)
+        # between two reads. That was an AttributeError, not a closed
+        # connection, so the settings' own quiet reconnect didn't recognize
+        # it: the log got a traceback and the panel "an error in EaveLuxOS"
+        # until it reconnected (seen in the tests on GitHub's Mac).
+        sock = self.sock
+        if sock is None:
+            raise OSError("the connection was closed")
         try:
-            chunk = self.sock.recv(4096)
+            chunk = sock.recv(4096)
         except (socket.timeout, TimeoutError):
             if deadline is not None and time.monotonic() > deadline:
                 raise MqttError("the broker didn't answer") from None
