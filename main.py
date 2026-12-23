@@ -17,6 +17,11 @@ Most people never need these; double-click the launcher instead.
   python3 main.py backup FILE      copy the whole database (settings, patterns, history) to FILE
   python3 main.py make-cert        make a self-signed HTTPS certificate (add --force to replace one)
   python3 main.py hwtest           guided test of your real controller (quit the app first)
+
+For whoever publishes the releases (4.45.23; see eaveluxos/releasesig.py):
+
+  python3 main.py release-key new [FILE]                 make a signing key, once (asks for a passphrase)
+  python3 main.py release-sign VERSION SHA256SUMS.txt [FILE]   write SHA256SUMS.txt.sig beside the list
 """
 import json
 import logging
@@ -220,6 +225,61 @@ def cmd_run(open_browser: bool):
     return 0
 
 
+def cmd_release(cmd, args, ask=None, out=print) -> int:
+    """4.45.23: make the release key, or sign a release's list with it.
+    Neither touches the app's data, and the key never leaves this computer."""
+    import getpass
+    from eaveluxos import releasesig as R
+    ask = ask or getpass.getpass
+    default = Path.home() / "eaveluxos-release-key.pem"
+    try:
+        if cmd == "release-key":
+            if args[:1] != ["new"] or len(args) > 2:
+                out("Use: release-key new [FILE]")
+                return 2
+            path = Path(args[1]) if len(args) > 1 else default
+            if path.exists():
+                raise R.BadSignature(f"{path} already exists. A key is never written over: choose another name.")
+            first = ask("A passphrase for the key (12 characters or more; it isn't shown): ")
+            if first != ask("The same passphrase again: "):
+                raise R.BadSignature("Those two weren't the same. No key was made.")
+            public = R.new_key(path, first)
+            out(f"The key is in {path}")
+            out("Keep a copy of that file somewhere safe that isn't GitHub (a USB stick in a drawer).")
+            out("Without the file and its passphrase, no release can be signed.")
+            out("")
+            out("The public key, which is the part that goes into the app:")
+            out(public)
+            return 0
+        if len(args) not in (2, 3):
+            out("Use: release-sign VERSION SHA256SUMS.txt [FILE]")
+            return 2
+        sums_path = Path(args[1])
+        key_path = Path(args[2]) if len(args) > 2 else default
+        try:
+            sums = sums_path.read_bytes()
+        except OSError as e:
+            raise R.BadSignature(f"{sums_path} can't be read: {e}") from None
+        R.message(args[0], sums)                       # a wrong version is said before the passphrase is asked
+        if not key_path.exists():
+            raise R.BadSignature(f"There's no key at {key_path}.")
+        if b"EaveLuxOS" not in sums or len(sums) > 20000:
+            raise R.BadSignature(f"{sums_path} doesn't look like a release's SHA256SUMS.txt.")
+        key = R.load_key(key_path, ask("The key's passphrase (it isn't shown): "))
+        text = R.sign(args[0], sums, key)
+        R.verify(args[0], sums, text, keys=(R.public_of(key),))     # never hand over one that doesn't check
+        sig_path = sums_path.with_name(R.SIG_NAME)
+        sig_path.write_text(text, encoding="ascii", newline="\n")
+        out(f"Signed version {args[0].lstrip('v')} with the key {R.public_of(key)}")
+        if R.KEYS and R.public_of(key) not in R.KEYS:
+            out("NOTE: that key isn't one this version of the app carries, so the app won't accept it.")
+        out(f"Add this file to the release on GitHub: {sig_path}")
+        return 0
+    except R.BadSignature as e:
+        out(str(e))
+        return 2
+
+
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "run"
     if FROZEN and len(argv) == 1:
@@ -238,6 +298,8 @@ def main(argv):
             logging.getLogger("eaveluxos").exception("Startup failed")
             return fatal(f"EaveLuxOS couldn't start: {e}\n\nDetails are in eaveluxos.log in the data folder.")
 
+    if cmd in ("release-key", "release-sign"):
+        return cmd_release(cmd, argv[2:])
     from eaveluxos.schedule import ConfigError, build_config
     from eaveluxos.store import Store
     store = Store(HERE)

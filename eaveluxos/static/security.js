@@ -150,8 +150,21 @@ function vaultPanel(box) {
       if (!f) return toast('Choose the backup file.', true);
       let blob;
       try { blob = JSON.parse(await f.text()); } catch { return toast('That isn’t an EaveLuxOS encrypted backup.', true); }
-      if (!await confirmBox('Put this backup back?', 'The settings on this computer are replaced with the backup’s. The current ones stay in Version history.', 'Put it back', true)) return;
-      return busy(b, () => api('backup/restore', { body: { backup: blob, passphrase: $('#vopen', box).value, accounts: $('#vaccts', box).checked } })).then(r => {
+      // 4.45.19: what it would replace, before anything is replaced. The app
+      // computer opens and checks the backup exactly as it will for the real
+      // thing and answers with counts only.
+      const body = { backup: blob, passphrase: $('#vopen', box).value, accounts: $('#vaccts', box).checked };
+      let pv;
+      try { pv = await busy(b, () => api('backup/preview', { body })); } catch { return; }
+      const was = (a, z, one, many) => `<li>${z} ${z === 1 ? one : many} (now ${a})</li>`;
+      const lines = [was(pv.now.effects, pv.then.effects, 'pattern', 'patterns'), was(pv.now.rules, pv.then.rules, 'schedule rule', 'schedule rules'),
+        was(pv.now.automations, pv.then.automations, 'automation', 'automations'),
+        pv.accounts ? `<li><b>${pv.accounts} ${pv.accounts === 1 ? 'account replaces' : 'accounts replace'} the ${pv.accounts_now} here</b>: everyone signs in again, with the backup\u2019s passwords</li>` : '<li>The accounts here stay as they are</li>',
+        pv.photos ? `<li>${pv.photos} house ${pv.photos === 1 ? 'photo' : 'photos'}${pv.photos_replaced ? ` (${pv.photos_replaced} replacing ${pv.photos_replaced === 1 ? 'one' : 'ones'} here)` : ''}</li>` : '<li>No house photos in it</li>',
+        `<li>${pv.trimlight_keys ? 'The Trimlight keys in it replace the ones here' : 'No Trimlight keys in it: the ones here stay'}</li>`];
+      const when = pv.created ? new Date(pv.created).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'an unknown date';
+      if (!await confirmBox('Put this backup back?', `Made ${esc(when)}${pv.version ? ` by EaveLuxOS ${esc(pv.version)}` : ''}. It holds:<ul style="margin:8px 0 8px 18px">${lines.join('')}</ul>The settings on this computer are replaced with the backup\u2019s (the app\u2019s own address and port stay). The current ones stay in Version history.`, 'Put it back', true)) return;
+      return busy(b, () => api('backup/restore', { body: { ...body, expect_rev: pv.rev } })).then(r => {
         toast(`Put back the backup from ${r.created ? new Date(r.created).toLocaleDateString() : 'earlier'}${r.photos ? `, ${r.photos} photos` : ''}.`);
         setTimeout(() => location.reload(), 1200);
       }).catch(() => {});

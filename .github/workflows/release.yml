@@ -13,8 +13,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+# 4.45.22 (audit): every job had permission to write to the repository,
+# the test and build jobs included, and those install and run other
+# people's packages. Only "publish" needs it, to make the release.
 permissions:
-  contents: write
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -38,7 +41,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: python -m pip install pyinstaller==6.11.1 pillow==11.0.0 tzdata==2024.2 cryptography==44.0.0 certifi==2026.10.19
+      # 4.45.29: the exact versions, and why each, are in that file
+      - run: python -m pip install -r packaging/requirements-release.txt
       # Windows (4.1.3): build PyInstaller's launcher from source. The ready-made
       # one is shared by countless programs, malware included, so Microsoft
       # Defender's behavior guesses flag apps built with it ("executes commands
@@ -69,6 +73,8 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v7
         with:
@@ -78,7 +84,13 @@ jobs:
       # it's the one GitHub built (certutil -hashfile FILE SHA256 on Windows).
       - run: cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - run: ls -l dist
-      - uses: softprops/action-gh-release@v3
+      # 4.45.29: held to one exact commit (v3.1.0, what "v3" meant on
+      # 2026-12-23). This is the one step here written by someone outside
+      # GitHub, and it is the step allowed to publish the downloads; "v3" is
+      # a label its author can move to different code at any time (it last
+      # moved on 2026-12-17). To take a newer one: look up the new version's
+      # commit on its Releases page and change both the commit and the note.
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3  # v3.1.0
         with:
           files: dist/*
           generate_release_notes: true

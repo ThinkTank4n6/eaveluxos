@@ -21,12 +21,25 @@ class WorkflowVersionTests(unittest.TestCase):
     def test_every_action_runs_on_node_24(self):
         seen = set()
         for wf in WORKFLOWS:
-            for action, ver in re.findall(r"uses:\s*([\w.-]+/[\w.-]+)@v(\d+)", wf.read_text(encoding="utf-8")):
+            # "@v6", or (4.45.29) "@<the commit>  # v3.1.0"
+            for action, ver in re.findall(r"uses:\s*([\w.-]+/[\w.-]+)@(?:[0-9a-f]{40}\s+#\s*)?v(\d+)", wf.read_text(encoding="utf-8")):
                 seen.add(action)
                 with self.subTest(workflow=wf.name, action=action):
                     self.assertIn(action, NODE24, "a new action: add its first Node 24 major to NODE24")
                     self.assertGreaterEqual(int(ver), NODE24[action])
         self.assertEqual(seen, set(NODE24))
+
+    def test_the_step_that_publishes_is_held_to_one_commit(self):
+        """4.45.29: the only action not written by GitHub, and the one that may publish."""
+        for wf in WORKFLOWS:
+            text = wf.read_text(encoding="utf-8")
+            self.assertEqual(len(re.findall(r"uses:", text)), len(re.findall(r"^\s*- uses:\s*\S+@\S+", text, re.M)), wf.name)
+            for action, ref in re.findall(r"uses:\s*([\w.-]+/[\w.-]+)@(\S+)", text):
+                if not action.startswith("actions/"):
+                    with self.subTest(workflow=wf.name, action=action):
+                        self.assertRegex(ref, r"^[0-9a-f]{40}$", "by its commit, not by a label that can be moved")
+        rel = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3  # v3.1.0", rel)
 
     def test_tests_run_on_each_system(self):
         """4.7.2: the Mac too, not only built."""

@@ -60,6 +60,8 @@ def seal(obj, passphrase: str) -> dict:
 def open_(blob, passphrase: str):
     if not available():
         raise VaultError("Encrypted backups need the \"cryptography\" package, which isn't installed here.")
+    if not isinstance(passphrase, str) or len(passphrase) > MAX_PASSPHRASE:      # 4.45.18: when opening one too
+        raise VaultError(f"Enter the passphrase (at most {MAX_PASSPHRASE} characters).")
     if not (isinstance(blob, dict) and blob.get("format") == FORMAT):
         raise VaultError("That isn't an EaveLuxOS encrypted backup.")
     if blob.get("v") != VERSION:
@@ -82,7 +84,11 @@ def open_(blob, passphrase: str):
     head = {kk: blob[kk] for kk in ("format", "v", "kdf", "nonce")}
     aad = json.dumps(head, sort_keys=True).encode()
     try:
-        plain = AESGCM(_key(str(passphrase or ""), salt, n, r, p)).decrypt(nonce, data, aad)
+        plain = AESGCM(_key(passphrase, salt, n, r, p)).decrypt(nonce, data, aad)
     except Exception:
         raise VaultError("Wrong passphrase, or the file was changed.") from None
-    return json.loads(plain)
+    from . import jsonin
+    try:
+        return jsonin.loads(plain)                # 4.45.23: no NaN, Infinity or 1e999 from a backup either
+    except ValueError:
+        raise VaultError("The backup holds a number that isn't valid (NaN or infinity), so it wasn't put back.") from None

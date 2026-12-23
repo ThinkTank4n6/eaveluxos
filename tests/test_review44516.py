@@ -31,11 +31,12 @@ from unittest import mock
 from eaveluxos import automations, server, vault
 from eaveluxos.schedule import ConfigError
 from eaveluxos.server import ApiError, App, make_server
-from eaveluxos.store import Conflict
+from eaveluxos.store import Conflict, hash_password
 from tests import test_roles
 from tests.test_local43 import ServerBase
 
 HERE = Path(__file__).resolve().parent
+HASH = hash_password("a password")             # 4.45.18: a restored account's password must be one that can be checked
 PASS = "correct horse battery staple"
 PRESENCE_AUTO = {"id": "welcome", "name": "Welcome home", "enabled": True, "priority": 150, "cooldown": 600, "beats_manual": True,
                  "when": {"type": "arrive", "person": "any"}, "if": [],
@@ -194,10 +195,10 @@ class Restore(ServerBase):
         before = self.state(new)
         ok_photo = base64.b64encode(b"\xff\xd8 new").decode()
         bad = {
-            "no Administrator that's turned on": {"users": [{"id": "u1", "username": "x", "password_hash": "h", "role": "admin", "disabled": True}],
+            "no Administrator that's turned on": {"users": [{"id": "u1", "username": "x", "password_hash": HASH, "role": "admin", "disabled": True}],
                                                   "photos": {"front.jpg": ok_photo}},
             "a malformed account": {"users": [{"id": "u1", "username": "x", "role": "admin"}]},
-            "an account with a bad date": {"users": [{"id": "u1", "username": "x", "password_hash": "h", "role": "admin", "created": "soon"}]},
+            "an account with a bad date": {"users": [{"id": "u1", "username": "x", "password_hash": HASH, "role": "admin", "created": "soon"}]},
             "a damaged photo": {"photos": {"front.jpg": "not base64 !!"}},
             "settings that don't check out": {"settings": {**copy.deepcopy(self.app.store.settings), "quick": "junk"}},
         }
@@ -210,7 +211,7 @@ class Restore(ServerBase):
     def test_2_a_good_one_goes_in_whole(self):
         new = other(self)
         photo = b"\xff\xd8 new photo"
-        users = [{"id": "u1", "username": "Owner", "password_hash": "h", "role": "admin"}]
+        users = [{"id": "u1", "username": "Owner", "password_hash": HASH, "role": "admin"}]
         got = new.restore_encrypted(self.sealed(users=users, photos={"front.jpg": base64.b64encode(photo).decode(), "../x.jpg": "AAAA"}), PASS)
         self.assertEqual((got["accounts"], got["photos"], got["signed_out"]), (1, 1, True))
         self.assertEqual((new.store.dir / "photos" / "front.jpg").read_bytes(), photo)
@@ -220,7 +221,7 @@ class Restore(ServerBase):
 
     def test_2_the_accounts_can_be_left_out(self):
         new = other(self)
-        users = [{"id": "u1", "username": "x", "password_hash": "h", "role": "admin", "disabled": True}]
+        users = [{"id": "u1", "username": "x", "password_hash": HASH, "role": "admin", "disabled": True}]
         got = new.restore_encrypted(self.sealed(users=users), PASS, accounts=False)
         self.assertEqual(got["accounts"], 0)
 
@@ -346,7 +347,7 @@ class Together(ServerBase):
         self.assertEqual(self.app.store.settings["_rev"], before[1] + 1, "one save")
 
     def test_the_same_account_twice_is_said(self):
-        u = {"id": "u1", "username": "Owner", "password_hash": "h", "role": "admin"}
+        u = {"id": "u1", "username": "Owner", "password_hash": HASH, "role": "admin"}
         for rows in ([u, {**u, "username": "other"}], [u, {**u, "id": "u2", "username": "OWNER "}]):
             with self.assertRaises(ValueError) as e:
                 self.app.store.check_users(rows)
@@ -393,7 +394,7 @@ class Together(ServerBase):
                             "local_login that isn't yes or no": {"secrets": {"local_login": "yes"}},
                             "accounts that aren't a list": {"users": {"a": 1}},
                             "photos that aren't a list of them": {"photos": ["x"]},
-                            "the same account twice": {"users": [{"id": "u", "username": "a", "password_hash": "h", "role": "admin"}] * 2}}.items():
+                            "the same account twice": {"users": [{"id": "u", "username": "a", "password_hash": HASH, "role": "admin"}] * 2}}.items():
             with self.assertRaises(ApiError, msg=why):
                 new.restore_encrypted(self.sealed(**change), PASS)
             self.assertEqual(json.dumps(new.store.settings, sort_keys=True), before, why)

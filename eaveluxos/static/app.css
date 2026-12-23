@@ -352,6 +352,10 @@ pre.code{padding:10px;white-space:pre-wrap;margin:0}
 .md blockquote{border-left:3px solid var(--lamp);background:var(--surface2);padding:8px 14px;border-radius:0 var(--radius-m) var(--radius-m) 0}
 .md code{font-size:.88em;background:var(--surface2);padding:1px 5px;border-radius:5px}
 .md pre code{background:none;padding:0}
+/* 4.45.25: on a phone the manual's tables made the whole page wider than
+   the screen (a grid's parts never shrink below their widest content
+   unless told they may); now each table scrolls sideways in its own box */
+.view.manual>*{min-width:0}
 .md .tablewrap{overflow-x:auto}.md table{border-collapse:collapse;width:100%;font-size:.92rem;overflow-wrap:normal}
 /* 4.26.3: table cells break only between words ("Home", not "Hom e"; a file name at its hyphens) */
 .md code{word-break:normal}.md td:first-child{min-width:7.5em}
@@ -549,3 +553,11 @@ details.more .menu button{justify-content:flex-start;text-align:left;width:100%}
 
 /* 4.34.8: Local mode's Delete buttons only after Edit list */
 .lclocked [data-lcdel]{display:none}
+
+/* 4.45.21: "Opening…" appears only when a screen takes a while to come */
+.opening{opacity:0;animation:opening-show 0s .4s forwards}
+@keyframes opening-show{to{opacity:1}}
+/* 4.45.21: with a keyboard, the first Tab offers a way past the tabs to the screen itself */
+.skip-main{position:fixed;top:8px;left:8px;z-index:1000;padding:12px 18px;border-radius:8px;background:var(--surface);color:var(--ink);border:2px solid var(--lamp);transform:translateY(-200%)}
+.skip-main:focus{transform:none}
+#main:focus{outline:none}

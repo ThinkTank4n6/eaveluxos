@@ -96,6 +96,10 @@
      {off: true}; the pattern repeats over N bulbs like on the house. */
   function colorsAt(def, N, t) {
     const segs = def.segs || [], out = new Array(N);
+    // 4.45.25: a preview's first frame can be stamped a moment before the
+    // preview started, so t came in below zero; Solid fade then looked up a
+    // color before the first one, failed, and the preview stopped for good.
+    t = t > 0 ? t : 0;
     const layout = []; segs.forEach(s => { for (let k = 0; k < s.n; k++) layout.push(s.c === 'off'); });
     const P = []; segs.forEach(s => { if (s.c !== 'off') for (let k = 0; k < s.n; k++) P.push(rgb(s.c)); });
     const LA = layout.length || 1, L = P.length || 1, mode = def.mode || 0;

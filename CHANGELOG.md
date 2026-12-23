@@ -1,5 +1,679 @@
 # Changelog
 
+## 4.45.29: the packages the app is built with
+
+The versions the downloads and the Docker image are built with were
+looked up against PyPI's published security advisories (2026-12-23).
+They had stood where they were pinned in late 2024.
+
+| Package | Was | Published faults in it | Now |
+|---|---|---|---|
+| Pillow (house photos) | 11.0.0 | 56, among them memory corruption from a crafted Photoshop file | 13.0.0 |
+| cryptography | 44.0.0 | 6, two of them in the OpenSSL built into it | 50.0.1 (Intel Mac: 48.0.1) |
+| tzdata (Windows, Docker) | 2024.2 | none; two years of time-zone changes behind | 2026.6 |
+| certifi | 2026.10.19 | none | 2026.11.20 |
+| PyInstaller | 6.11.1 | none | not changed |
+
+- **Fixed: an uploaded photo was handed to whichever of the image
+  library's readers claimed it.** It has some forty, and nearly all its
+  published faults are in the ones for old and rare kinds of picture
+  (Photoshop, TIFF, BMP, FITS, fonts). An Editor or Administrator
+  uploading a crafted file reached them, the Photoshop reader's memory
+  corruption included, on the version the downloads were built with. Only
+  JPEG (and the two-picture kind some phones save), PNG and WebP are read
+  on this computer now; anything else gets the answer a photo it couldn't
+  read always got, and the browser shrinks it. The camera check reads
+  JPEG and PNG only, the two kinds it already let through
+  (`tests/repro_min_any_picture_reader.py`).
+- **Changed: the versions above.** They are in one file now,
+  `packaging/requirements-release.txt`, which says why each. Every test
+  in this project was run with Pillow 13.0.0 and cryptography 50.0.1 on
+  Linux. **Not tried anywhere: building the Windows, Mac and Linux
+  downloads with them.** "Build executables" (step 9) is that test; if a
+  job there goes red, the release is not made and nothing is lost.
+- **Changed: the step that publishes the downloads is held to one exact
+  commit** (softprops/action-gh-release v3.1.0, what "v3" meant today).
+  It is the one step in the release written by someone outside GitHub,
+  and "v3" is a label its author can point at different code at any time;
+  it last moved six days ago. GitHub's own steps (checkout, setup-python,
+  the artifact ones) stay by version: they come from the same company
+  that runs the build.
+- cryptography stopped making a ready-made build for Intel Macs at
+  49.0.0, so the Intel Mac download is built with 48.0.1, the last that
+  has one. Its three published faults are in PKCS7 decryption and in
+  checking a chain of certificates; this app does neither.
+- Pillow 13.0.0 has one fault still open (ImageMath dividing), in a part
+  this app doesn't use.
+- What was open in the old cryptography and didn't reach this app: the
+  faults were in TLS with raw public keys, public keys loaded from
+  outside, certificate name limits and PKCS7. The app uses it to encrypt
+  its own secrets and backups, make its own certificate and check a
+  release's signature.
+
+## 4.45.28: privacy, and what the app takes from the network (the second audit, finished)
+
+- **Fixed (EL-06): a Viewer was told when someone came home.** Since
+  4.45.16 a Viewer is sent nothing about who's home. But while an
+  automation started by an arrival ran, its name ("Welcome home") and
+  its pattern ("Welcome home · Porch") were in the lights' status, which
+  a Viewer is sent. A Viewer now sees "An automation". Editors and
+  Administrators see what they did, and a flash nobody's arrival started
+  (a goal, the security flash) is shown to everyone as before
+  (`tests/repro_min_viewer_sees_welcome_home.py`).
+- **Fixed (EL-07): the report for support kept some addresses.** "Every
+  address" covered the 1.2.3.4 kind. The longer kind (fd12:3456::99), a
+  network adapter's own address, and this computer's folders and user
+  name (in an error about a file) went out as they were. They are left
+  out now. The report also says what it keeps: the names you gave
+  patterns, rules, automations and zones, where an event mentions one;
+  the button and the manual no longer say "no names".
+- **Fixed (from EL-12): the camera's password could go to a proxy.** With
+  a proxy set for the computer (HTTP_PROXY), the camera check went
+  through it, user name and password included. It goes straight to the
+  camera.
+- **Fixed (from EL-12): 2 MB was read from anyone.** Someone not signed
+  in sends a name and a password, an invite link or a webhook; 64 KB is
+  read from them now. A request with two lengths, or a length that isn't
+  plain digits, or one cut short, is refused.
+
+### The audit's findings that were not changed, and why
+
+- **EL-02 (updates aren't signed).** True, and already built in 4.45.23:
+  the check starts when the project's public key is in the code. Only
+  the owner can make that key, on his own computer; one made anywhere
+  else would be a key someone else holds. Turning updates off until then
+  (the audit's stopgap) would leave every house with no way to be sent
+  the signed version.
+- **EL-08 (the camera's certificate isn't checked).** A camera's
+  certificate is its own, signed by nobody, for no name. Checking it the
+  usual way refuses every camera. Remembering the first one seen is a new
+  feature with a new way to fail (cameras make a new one on a firmware
+  update), and most cameras here are plain http, which it wouldn't touch.
+  Not changed during a freeze on features.
+- **EL-10 (the browser tests don't stop a release).** True. That job has
+  never run on GitHub (the main branch there is still 4.45.17). Made
+  mandatory before it has been seen to pass once, it could turn Tests red
+  for reasons that have nothing to do with the app. To be made mandatory
+  in the build after its first green run. The browser tests do run on
+  the machine these builds are tested on (1 test skipped of 2,000; the
+  audit's machine had no Chromium and skipped 92).
+- **EL-11 (secrets stored unencrypted without the cryptography
+  package).** Not silent: the app shows a warning on Home at every
+  start until it is installed. The downloads and the Docker image include it; only a
+  copy run from source without it is affected. Refusing to start instead
+  would lock those houses out of their lights, and the key is kept beside
+  the database either way.
+- **EL-12, the rest** (a calendar or camera name looked up twice; a
+  total limit on bytes being read). Looking a name up once and holding
+  the connection to that address means replacing how every outside
+  request is made, which can't be tested here against the real services.
+  It takes an Administrator adding a hostile calendar address to matter.
+  Left, and said.
+- **The audit's one failing test** (`test_phone_session_is_a_header_not_
+  a_cookie`, HTTP 502) passes here; its own report puts it down to its
+  test machine's network.
+
+## 4.45.27: putting a backup back (the second audit, continued)
+
+The two findings about restoring; both were reproduced here first.
+
+- **Fixed (EL-04): a restore that failed twice said "Nothing was
+  changed".** Putting a backup back swaps the house photos in, and swaps
+  them back if anything fails. When a photo couldn't go in and a photo
+  from before couldn't go back either (a full disk), the record of what
+  to undo was removed all the same: the backup's photo stayed, the answer
+  was "Nothing was changed", and the next start had nothing to go by. The
+  record now stays, naming the photos still to go back; the answer says
+  what happened; and the next start, the next photo saved or the next
+  restore puts them back first. Saves made in between no longer make an
+  undone restore look finished
+  (`tests/repro_min_rollback_fails_nothing_changed.py`).
+- **Fixed (EL-09): a house photo changed after the look was written
+  over.** "What this backup would replace" was checked against the
+  settings, passwords and accounts, not the photos. A photo added,
+  replaced or removed since the look now stops the restore with "Look
+  again", like any other change.
+
+## 4.45.26: signing in (a second program's audit of 4.45.25)
+
+A second program audited 4.45.25 and listed twelve findings (EL-01 to
+EL-12). Each was tried here against the code before anything was
+changed. This build fixes the three about signing in, all of which held:
+
+- **Fixed (EL-01): a sign-in begun with the old password could finish
+  after the password was changed, and be given a session.** A password
+  check takes about a tenth of a second and is done without holding the
+  accounts still. The session is now made only if the account is still
+  there, still turned on, and still has the password that was checked.
+  The same for an account turned off or deleted during the check.
+  Getting in this way took knowing the old password and signing in during
+  that tenth of a second (`tests/repro_min_old_password_after_reset.py`).
+  Two more of the same kind, found while fixing it: an older (pre-3.3)
+  password being upgraded at sign-in could be written back over a
+  password changed at that moment; and "change my password" could write
+  over a password an Administrator had just reset. Both now apply only
+  over the password that was checked.
+- **Fixed (EL-03): any number of passwords were checked at once.** Each
+  check takes 32 MB of memory, on purpose. Wrong tries were counted only
+  after each was checked, so of 24 sign-ins sent together from one
+  address, 18 were checked at the same moment (576 MB; the container is
+  given 256). Tries under way now count toward the ten per address, and
+  two passwords are checked at a time whoever sends them; the rest wait
+  up to 8 seconds, then are answered "try again in a moment" (503).
+- **Fixed (EL-05): a backup could put back an Administrator nobody can
+  sign in as.** A password digest cut short, or written in capital
+  letters, was taken as usable and matched no password. An account with
+  no id was taken too, and its sign-in led nowhere. Names, ids and
+  passwords longer than the app keeps were cut to fit and stored as
+  something else. All are refused now, before anything is changed.
+
+## 4.45.25: the pages and every dialog
+
+**Pass 3 of reading every line:** the pages (`app.js`, 6,900 lines, and
+the 24 other scripts, 3,500). **This pass was done with tools and a
+browser, not by eye**; 10,400 lines of page code were not read one by
+one. What was done instead:
+
+- every place the pages put text into the screen (the 2,948 values in
+  HTML templates, and every `innerHTML`, dialog and confirm box) was
+  listed with a JavaScript parser; the ones a program couldn't show to be
+  escaped were read by hand;
+- every button on every screen was pressed in a browser (Chromium, with
+  the pretend Trimlight cloud), with HTML in the names of patterns, rules,
+  weather rules, dates, landmarks, zones and the controller: 23 screens
+  and tabs, 459 buttons pressed, 104 dialogs opened, and 197 buttons and
+  lists inside those dialogs. Watched for: an error in the page, a name
+  drawn as HTML, a dialog with no name for a screen reader, and an error
+  page from the server. Four errors, all the first finding below; none of
+  the other three kinds;
+- every screen opened in a phone-sized window (390 and 320 wide) and
+  measured against the screen's width;
+- all the scripts through ESLint, and every address the pages ask for
+  checked against the server (all 138 exist).
+
+Found, most serious first:
+
+- **Fixed: in Create, the moving preview of a Solid fade pattern could
+  stay blank.** A preview's first frame can be stamped a few thousandths
+  of a second before the preview started; Solid fade then looked up the
+  color before the first one, failed, and nothing asked for the next
+  frame. "Recreate with my colors" on Rainbow Gradual and Rainbow Jump
+  showed it in the test browser. The same code draws the
+  preview on the house photo (`tests/repro_min_solid_fade_preview_stops.py`).
+- **Fixed: "Is that the right controller?" showed the controller's name
+  as HTML.** The question is asked when an address is saved for a
+  controller whose ports don't match (two or more controllers). The app
+  forbids scripts in its pages, so a name could draw markup there, not
+  run anything (`tests/repro_min_name_as_html_in_a_box.py`).
+- **Fixed: a share code or a community pattern holding Infinity got an
+  error page.** It gets the "isn't valid" message. Share codes and the
+  community library are read with the strict reader from 4.45.23.
+- **Fixed: a pattern's key could be anything**: empty, 5,000 characters,
+  or `__proto__`. It is 1 to 200 characters of text. The pages make keys
+  from a pattern's name, so none of theirs is refused.
+- **Fixed: on a phone, the manual was wider than the screen**, by its
+  widest table, so the whole page slid sideways. Each table scrolls in
+  its own box now.
+- **Hardened: the settings merge in the page** skips a part named
+  `__proto__`, which could otherwise have been followed into the
+  browser's own objects.
+
+Not covered by this pass, said plainly: buttons that only appear after
+another button (a second level) beyond the Patterns tabs and what is
+inside a dialog; the built-in patterns list past its first 110 buttons
+(the other 450 are the same three buttons per pattern); the Community tab
+with a library in it and the Phone screen (neither can be reached from
+the test machine); pressing the buttons in a phone-sized window (the
+screens were only opened and measured there); a Viewer's or Editor's view
+of each button (their screens were checked for 4.45.22); Firefox and
+Safari; a real controller.
+
+## 4.45.24: the rest of the server read line by line
+
+**Pass 2 of reading every line:** all of `server.py` (6,100 lines; the
+part every request passes through was read for 4.45.22, the other 5,300
+now). Found, most serious first:
+
+- **Fixed: with the backup timer paused, one button still set timers
+  through Trimlight's cloud.** The backup timer has written nothing
+  through that cloud since 4.3.9, because each "can't read the
+  controller" (12006) came minutes after it did. "Turn them off" (the
+  Trimlight app's daily timers) still wrote through it. The button shows
+  only where an older version left its note that those timers are on,
+  which is on the houses that used the backup timer then. It now says to
+  turn them off in the Trimlight Edge app
+  (`tests/repro_min_paused_but_writes.py`).
+- **Fixed: settings of the wrong shape, once saved, kept the app from
+  starting.** Two kinds of error from reading them weren't expected at
+  startup. The app starts, says what is wrong, and the scheduler keeps
+  the last settings that worked.
+- **Fixed: in a container, some times were shown in UTC**: when updates
+  were last checked, the audit log's download, an export's time and when
+  the schedule was paused from Home Assistant. They are the home's time
+  now. (A backup's file name still carries the computer's time.)
+- **Fixed: requests of the wrong shape got an error page**: ports that
+  aren't a list of ports, an import whose patterns aren't patterns, zone
+  and side names that aren't text, hours that aren't a number. They get a
+  message.
+
+Read and left as they are: a controller's name, chip type and ports are
+still set through Trimlight's cloud when they can't go over the home
+network (not a pattern, not a timer); and "this computer" can set any
+account's password without the old one, which is how a forgotten
+password is recovered, and since 4.45.22 no other website's page can ask
+for it.
+
+## 4.45.23: signed updates; the scheduler and controller read line by line
+
+**Signed updates** (the change asked for after the 4.45.22 audit). An
+update was checked against a list published beside it, so whoever could
+publish a release could run a program on every computer with automatic
+updates on. The list can now be signed (Ed25519) with a key that lives on
+the owner's computer and nowhere on GitHub; the app carries the public
+half and installs an update only if `SHA256SUMS.txt.sig` is in the
+release and checks out. The version is signed with the list, so an old
+version's signed list can't be offered again under a new number.
+
+- `EaveLuxOS-cli release-key new` makes the key (encrypted with a
+  passphrase, never written over); `release-sign VERSION SHA256SUMS.txt`
+  signs a release. CONTRIBUTING.md has the steps.
+- **It is not on yet.** No key is listed in this version, because the key
+  has to be made on the owner's computer. Until one is listed, updates
+  are checked as before. The version that lists it is the first that
+  refuses an unsigned update.
+- What it can't do: a build the owner signs without looking is signed;
+  and a lost key can't be replaced by an update.
+
+**Pass 1 of reading every line:** `controller.py`, `schedule.py`,
+`localmode.py`, `lanlink.py`, `safety.py`, `api.py` and `commandgate.py`
+(7,200 lines), read in full. Settings were also tried in 2,400 wrong
+shapes against the checks. Found, most serious first:
+
+- **Fixed: a request holding NaN was saved, and no screen could load
+  after it.** Python reads NaN, Infinity and 1e999 as numbers; JSON has
+  none of them, and a browser refuses a document with one. So one such
+  request (from a program using the API; the app's own pages never send
+  one) left the app sending its page settings that weren't JSON. They are
+  refused now, in requests and in backups, and one saved by an older
+  version is sent as null so the page still opens
+  (`tests/repro_min_nan_breaks_every_screen.py`).
+- **Fixed: names and labels of any kind were taken.** A list, a number or
+  5,000 characters as a pattern's label or a rule's name was saved and
+  shown everywhere, and two rules named 3 and "x" stopped the scheduler
+  on a house with two controllers (it sorts their names). They must be
+  text, up to 200 characters; a pattern's colors must be a list.
+- **Fixed: a file could carry in settings the app couldn't run with**: a
+  port of -1, an address that isn't text, and a check interval so long
+  the schedule was looked at about never (now at most every 5 minutes).
+- **Fixed: something unexpected while the schedule was being sent** left
+  the scheduler trying again every few seconds, a page of error in the
+  log each time and nothing on Home. It waits like any other failure and
+  says so.
+- **Fixed: settings of the wrong shape** (a location that is a word,
+  zones that are a number) got an error page; they get a message.
+- **Fixed: Trimlight's cloud was followed to another address**, signed
+  headers and all, had it ever answered "go there". It never has; a
+  redirect is now an error.
+- **Fixed: reading what the controller sent during a music show had no
+  upper end.**
+
+Read and left as it is: the backup timer writes timers through Trimlight's
+cloud, and has been paused since 4.3.9 (`PAUSED`); nothing in this pass
+turns it on.
+
+## 4.45.22: an audit of the whole program
+
+Asked for: a review of every line, feature and screen, security first.
+What was done, and what was not, so nobody reads more into it than is
+there:
+
+- **Run over all 25,000 lines of Python:** ruff's security, bug and
+  date rules (263 remarks; the security, closure and date ones were each
+  read, the 85 about how errors are caught and re-raised were not), and
+  mypy (455 remarks, the ones that could be real faults read: none was).
+- **Read line by line:** the part every request passes through
+  (`server.py`'s handler: who is asking, what they may do, sizes, hosts,
+  sign-in, invites, webhooks, the audit log, HTTPS), the updater's
+  download and unpacking, the secret store's encryption, the Dockerfile,
+  `compose.yaml` and both GitHub workflows.
+- **Tested against the running app:** all 147 addresses under `/api/`,
+  not signed in, as a Viewer, an Editor and an Administrator, looking for
+  answers that shouldn't come and for secrets in them; and 20 screens
+  with names made of HTML put into patterns, rules, landmarks, zones,
+  countdowns, the controller's name, the activity log, the audit log and
+  a session's label, looking for any that the page treated as HTML (none
+  did).
+- **Not read line by line:** the scheduler, the controller's protocol
+  code, the rest of `server.py` (some 4,500 lines of features) and
+  `app.js`. Those were covered only by the tools and tests above, and by
+  the reviews of 4.45.16 to 4.45.21. Dialogs were not part of the HTML
+  test.
+
+What it found, most serious first:
+
+- **Fixed: a page of another website, open in a browser on the app
+  computer, could make the app read the controller as often as it
+  liked.** "This computer" is trusted without a sign-in (the default), so
+  its requests were answered. The page could not read the answers, and
+  could not change anything (changes need a header it can't send). But
+  `/api/local?fresh=1` and `/api/safety/timers?fresh=1` read the
+  controller over the home network on every request, and this controller
+  has stopped answering after long runs of reads before (Nov 17). The app
+  now answers only its own page, an address typed or bookmarked, and
+  programs that aren't browsers (`tests/repro_min_other_site_reads.py`).
+- **Fixed: the six-digit setup code could be worked through.** Wrong
+  tries were counted per address, so someone on the home network with
+  many addresses could have tried all million codes over a few days of a
+  house left half set up, and the setup session is an Administrator. The
+  code is now replaced after 20 wrong tries in all; the new one is in the
+  log.
+- **Fixed: a Viewer could list who lives here.** The names are kept from
+  Viewers in the settings and under Who's home, but Setup › This phone
+  still sent them.
+- **Fixed: every job of the release build could write to the
+  repository**, including the ones that install and run other people's
+  packages. Only the job that makes the release can now.
+
+Left as they are, for the owner to decide:
+
+- **An update is checked against a list published beside it.** That
+  catches a damaged download, not a release someone else published: with
+  automatic updates on, whoever can publish a release on the project's
+  GitHub account can run code on every computer that runs the app. The
+  cure is a signature made with a key kept off GitHub, or two-step
+  sign-in plus a rule that releases come only from the build. This is the
+  largest risk left in the program.
+- The build uses other projects' steps by their version name
+  (`softprops/action-gh-release@v3`), which their owners can move. Naming
+  the exact revision is safer and needs a look each time they update.
+- The container's packages are fixed at versions from late 2024
+  (cryptography 44.0.0, Pillow 11.0.0) and nothing prompts for newer
+  ones.
+- In a container whose clock is on UTC, a few labels show UTC, not the
+  home's time: when updates were last checked, when the backup timer
+  stopped, the times in the audit log's download and in backup file
+  names. The schedule itself uses the home's time zone and is right.
+- A proxy on the app computer that adds none of the usual headers would
+  make everyone it serves count as "this computer". Tailscale Serve,
+  Caddy and nginx add them. "Require the password on this computer too"
+  closes it.
+
+## 4.45.21: a button doesn't wait out the controller's 12 seconds
+
+The second program made its own "4.45.20" (again not this project's: same
+number, different code). Its notes say what was and wasn't run: 1,881
+tests, four that failed first and were "corrected", no browser ("Chromium
+unavailable") and no controller. About 5,900 lines changed from its own
+4.45.19, most of them `app.js` cut into seven files. That split was never
+opened in a browser, so none of it is taken. Its findings were checked one
+by one against this code; what held is fixed here, each with a test that
+fails without the fix.
+
+- **Fixed: a button pressed while the app waited to ask the controller
+  again waited up to 12 seconds, and the older order went out first.**
+  The controller often ignores the first request on a new connection
+  ("0 bytes came" 360 times in one mini PC's log). The answer since 4.6 is to wait 12
+  seconds and ask again, and nothing could cut that wait short: not a
+  button, not a newer scheduled change. The same wait in the scheduler's
+  read-back held a button press the same way (4.45.20 let the read-back
+  give way only *between* controllers: with one controller, never), and
+  in the home-network check it held the one connection to the controller.
+  These waits now end the moment something newer is asked for
+  (`eaveluxos/newer.py`, `tests/repro_min_button_waits_12s.py`). Only
+  between two whole tries: a message being sent, the backup timers and
+  anything a page asks for run exactly as before. This is the second
+  program's idea; it had it right, and 4.45.20 here had missed it. Its
+  own version checks at some thirty points and shortens the cloud's
+  time limit from 15 to 8 seconds; neither is taken, since a cloud that
+  answers in 10 seconds would then count as down.
+- **Fixed: a screen still loading could appear over the one opened after
+  it.** Open Lights while the controller is slow, give up, open Home:
+  when Lights' answer came, Lights drew itself over Home, buttons and
+  all, under Home's tab. Lights, Date and time, Accounts, App, Manual and
+  House all did it; so did a screen drawing itself again after a save or
+  a command. Every screen now gets a `<main>` of its own, and a screen's
+  function does nothing unless its screen is showing. The sign-in, the
+  first-run steps and "The app has stopped" are covered the same way.
+  The second program guards each screen by hand (well over a hundred
+  checks across its files); this is two places.
+- **Fixed: a screen that couldn't be opened said nothing.** The screen
+  before it stayed up under the new tab's name. It now says what went
+  wrong, with **Try again**. "Opening…" shows only when a screen takes
+  longer than a moment.
+- **Fixed: after signing out and in as someone else, an answer still on
+  its way for the first person could be kept for the second**, and a late
+  "not signed in" for the old session signed the new one out. Answers
+  asked before a sign-in or sign-out are dropped.
+- **Fixed: a pattern share code entered from Studio or Alerts drew the
+  Patterns screen under the other tab's name.** It opens Patterns.
+- With a keyboard, the first Tab offers **Skip to the main content**, and
+  each dialog is named by its heading for screen readers (both from the
+  second program).
+- GitHub runs the page tests too, in a new `browser` job on Linux (from
+  the second program, which ran one test class; this runs all of them).
+  It can't fail the run yet: these tests have never run on GitHub.
+
+- **Fixed in the tests: one page test failed about one run in twenty**
+  (`test_landmark4458`: 4 of 70 runs on 4.45.20, 0 of 90 now). It typed
+  into a box a moment before the page redrew it. The app was right.
+
+Not taken: the split of `app.js` into seven files and its settings-queue
+file (not run in a browser); a check for a newer request before every
+message; the 8-second cloud limit; its per-screen guards. Its
+"synchronize controllers" and "deferred pattern" findings were already
+handled here (4.34.5, 4.45.19).
+
+## 4.45.20: quick changes are saved as shown; a button isn't written over
+
+The second program made its own "4.45.19" (again not this project's: same
+number, different code). Read beside this one, it is broader: it checks
+for a newer request at some fifteen points inside every send, rebuilds
+the page's save queue as a new file, and adds pattern search. It still
+had not been run in a browser or against the stand-in controllers in
+full. This one is narrower and every line of it is tested and was opened
+in a browser. So its findings were checked one by one, and the ones that
+held were fixed here in the smallest way that fixes them.
+
+- **Fixed: a box ticked and unticked quickly was saved ticked.** The page
+  compared each click with the settings as last saved, which only changed
+  when a save came back. A second click while the first save was on its
+  way looked like "no change", so nothing more was sent: the box showed
+  one thing and the other was saved. The page now goes by a change at
+  once and falls back to what is saved if a save is refused
+  (`tests/repro_min_quick_reversal.py`). This replaces nothing: it is the
+  save queue from 4.0.1 with one more thing remembered.
+- **Fixed: a button pressed while a fade was being tried was written
+  over.** Schedule › Fades › Try it fades, then shows the pattern. Off (or
+  another pattern) pressed during the fade ended the fade, and then the
+  pattern being tried was shown over that choice. A Studio show's next
+  step had the same gap, a moment wide. Both now ask "has anything been
+  asked of the lights since?" and act in the same step.
+- **With more than one controller, a newer button press no longer waits
+  for the rest of an order it replaced.** Between controllers (never
+  part-way through one) the older order stops and the newer one goes to
+  them all.
+- **The read-back gives way between controllers** when a button press is
+  waiting. It only reads, so nothing is left half-done; it runs again on
+  the next pass.
+- **A list of controllers kept from another Trimlight account isn't used
+  when the cloud is down.** The list is kept for running over the home
+  network without internet; after the Trimlight keys were changed it
+  still named the old account's controllers. It's now kept with the
+  account it came from. A list kept by an earlier version is used as
+  before (the other version dropped those, which would have left a home
+  without lights if the cloud was down at the first start after
+  updating). A list that arrives after the keys were changed is dropped.
+- **Home's "All patterns" and "Activity" stay open** when the page draws
+  itself again (every half minute, and after each button).
+- **"Who wins tonight"**: pick one night and then another before the
+  first has answered, and the first answer no longer lands on top.
+
+**From that version, and not taken**
+
+- Checks for a newer request before every single message inside a send:
+  the two places where it matters (between controllers, and before a
+  fade's pattern) are done; the rest would stop a controller part-way
+  through its own on-and-pattern pair, which this app never does.
+- Yielding part-way through the backup-timer copy: that one writes to the
+  controller. It finishes what it starts.
+- The save queue as a new file, pattern search and a pinned-only filter,
+  Home and Health in files of their own: features and a rewrite, not
+  fixes. Pattern search is worth having; say so and it's built.
+
+## 4.45.19: buttons first, a look before a backup goes back, a report for support
+
+The second program went on from its own 4.45.17 to its own "4.45.18" (not
+this project's 4.45.18: same number, different code, and without the
+network-check and backup fixes made here). Its code was read beside this
+one again. It had not been run in a browser there and three of its tests
+failed, so nothing was copied in as it stood; what follows was rebuilt
+here, tested, and opened in a browser.
+
+**The lights**
+
+- **Fixed: a button pressed while a send was failing waited 30 seconds or
+  more.** Pressing a button clears the wait before the next try. If the
+  scheduler's own send was failing at that moment (Trimlight's cloud
+  timing out), it then set the wait again when it gave up, and your choice
+  sat behind a send it had already replaced
+  (`tests/repro_min_stale_failure_delay.py`).
+- **Buttons go first** (`eaveluxos/commandgate.py`). Everything that talks
+  to a controller took one plain lock, which has no order. The scheduler's
+  read-back and backup-timer copy (a dozen requests to Trimlight's cloud)
+  ran inside the same turn as its send, so a button pressed meanwhile
+  waited behind all of it. Now the read-back is a turn of its own, and
+  turns go to a button press first, then the schedule, then the
+  housekeeping. Nothing running is ever interrupted (a message to a
+  controller can't be taken back half-sent), and a turn that has waited 30
+  seconds goes first whatever it is.
+- **A read-back from before a change isn't judged against the lights after
+  it**, even when the same choice has come round again in between.
+
+**Backups**
+
+- **New: what a backup would replace, shown before it's put back.**
+  **Put it back** now opens and checks the backup first and shows what it
+  holds: how many patterns, rules and automations (and how many are here
+  now), whether its accounts replace the ones here, its photos, and
+  whether its Trimlight keys replace yours. Counts only; no secret, name
+  or photo leaves the app computer. If the settings, a password or key,
+  or an account here changes between looking and confirming, it asks you
+  to look again.
+- **Fixed: a second copy of the app beginning to start could undo a
+  restore under way** (found there in the recovery added in this
+  project's 4.45.18). Finishing a cut-off restore now waits until this
+  copy holds the web port, which only one copy can. The record of a
+  restore is forced onto the disk before any photo moves.
+- Two photos whose names differ only in capitals are refused (they are one
+  file on Windows and a Mac).
+
+**The page**
+
+- **Fixed: Esc on a "Continue?" box left the button that opened it greyed
+  out for good.** Esc closed the box without an answer, and whatever was
+  waiting for one never got it. Esc now means Cancel.
+- **Fixed: "Who wins tonight" showed times in the time zone of the phone
+  or computer showing the page**, not the lights' own: wrong when you
+  look from somewhere else.
+- **New: Download a report for support** (Setup › Controller health,
+  Administrators). Version, system, firmware, how each controller has been
+  answering, the last network check and recent events, as a file to send
+  to whoever is helping. Left out: keys, passwords, addresses, controller
+  names and numbers, the names of the people who live here, and every
+  event about who's home.
+
+**From that version, and not taken**
+
+- **Its new Home page, pattern-designer buttons and set-up wording**, and
+  **Home and Controller health moved into files of their own**: a rewrite
+  of the two most used screens that had never been opened in a browser.
+  Worth doing as a design to look at first, one screen at a time.
+- **Keeping this computer's camera, Home Assistant and calendar when a
+  backup is put back**: a reasonable option; not built yet.
+- Its lock across programs for the restore record: holding the web port
+  first does the same job with nothing new to go wrong.
+
+## 4.45.18: a second review of the network check and of backups
+
+Another program reviewed 4.45.17 and made its own fixes. Its code was read
+beside this one, each finding checked first. All twelve of its findings
+held; its fixes are used here, some as written and some done another way. Two things it only recommended are built too.
+
+**The network self-check (4.45.17)**
+
+- **Fixed: it never started when the app couldn't get the list of
+  controllers.** Only requests that name a controller were reported to it,
+  and the list names none. That is the request the app makes first, and
+  keeps making, when it starts with no network
+  (`tests/repro_min_list_failure_unseen.py`).
+- **Fixed: a check asked for with the button and one started by itself
+  could run together**, each with its own lock, the later answer replacing
+  the earlier. They share one place now, and the half-hour wait.
+- **It says what it saw as clues, not blame.** A router or a controller
+  can be set not to answer a ping, and a connection that opens doesn't
+  prove the service behind it works. Each result now says what was seen
+  and what that usually means; what to do next stays ("Restart EaveLuxOS,
+  not the computer"). The other version's wording ("TCP probes", "IPv4
+  route") wasn't taken: this app speaks in plain words.
+- **New result: the internet works but a controller didn't answer.**
+- **"Different networks" is said only for a controller that didn't
+  answer**, and as "look like": a home whose router joins two networks
+  (VLANs, a Firewalla, a VPN) reaches across them.
+- An answer from Trimlight, even an error, ends the run of failures: the
+  network carried it. A name lookup that never returns can't pile up
+  threads (four at most), and a connection looks the name up first, since
+  the system's own lookup isn't held to the timeout. The half-hour wait
+  uses a clock that doesn't jump when the computer's time is set.
+- The controllers to ping come from what is saved, with no request to the
+  cloud and without needing the scheduler's live list (empty when the app
+  started during the outage).
+- A check that breaks says so (503) and no longer shows the answer from
+  before as if it were new.
+- **Setup › Controller health**: the network panel comes first; **Check
+  now** is **Check controllers**; the network button says **Checking…**
+  while one runs, by hand or by itself; its answer is drawn in its own
+  panel, so a camera setting being typed below isn't wiped; an answer that
+  arrives after you've moved to another tab is dropped. Opening the page
+  no longer asks Trimlight for the list (it hung there during an outage).
+  "Can't reach the lights" on Home has a **What's wrong?** link to it.
+
+**Backups**
+
+- **Fixed: a restore could write over a save made while it ran.** It's
+  made from the settings as they were when it began; the revision is
+  checked when it commits.
+- **One backup, restore or photo change at a time.** A second restore, or
+  a photo upload, in the middle of one could leave a mix of photos.
+- **Fixed: a restore that had worked could be reported as failed**, and
+  not applied, when a leftover file couldn't be removed afterward.
+- **A restored account must have a password that can be checked**
+  (recommended there, built here). Any text was accepted, so a damaged
+  backup could put back an Administrator nobody can sign in as, or one
+  whose sign-in asked for gigabytes of memory.
+- **A restore cut off by a power failure** (recommended there, built
+  here). Between swapping the photos in and saving the settings there is
+  a moment where a power cut left new photos with old settings. The
+  restore now writes down what it is about to do, and the next start
+  finishes it or puts the photos from before back, and says which.
+- A backup is made from settings, secrets and accounts of the same
+  moment. `[]` no longer passes as "no secrets" or "no photos"; a photo
+  must be a JPEG; the passphrase limit applies when opening one too.
+
+**Its other recommendations, and what was decided**
+
+- *A queue for all commands to a controller* and *splitting app.js*:
+  sound, and each is weeks of work that touches everything. Not in a
+  bug-fix release.
+- *A preview of what a backup will replace* and *a report for support
+  with private details removed*: both worth building; offered next.
+- *A new Home dashboard*: On, Off and the schedule are already on every
+  page's header; the rest is a redesign to look at as a mockup first.
+- Its finding that mismatched addresses were claimed for reachable
+  controllers was right. Its fix of counting an unanswered ping as "may
+  simply block ping" in every line was not taken as written: a Trimlight
+  controller answers ping, so that hedge would only blur the one result
+  that points at the controller.
+
 ## 4.45.17: a network self-check, and a second set of the review's fixes compared
 
 - **New: the app says what's wrong when everything times out.** On Dec 18

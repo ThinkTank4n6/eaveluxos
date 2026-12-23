@@ -166,11 +166,13 @@ class OneControllersZone(ServerBase):
         c.devices = [{"deviceId": dev, "name": "Front"}, {"deviceId": "TL-DECK", "name": "Deck"}]
         self.app._dev_bulbs[dev] = 50
         got = []
-        c.flash_one = lambda d, eff, secs: got.append((d, eff, secs))
+        marked = []
+        c.flash_one = lambda d, eff, secs, private=False: (got.append((d, eff, secs)), marked.append(private))
         c.start_flash = lambda **k: self.fail("not sent to every controller")
         c.manual(True, "christmas")
         self.app.presence_set("Chris", "home")
         self.assertEqual(len(got), 1)
+        self.assertEqual(marked, [True], "4.45.28: started by an arrival, so not shown to a Viewer")
         d, eff, secs = got[0]
         self.assertEqual((d, secs), (dev, 120))
         self.assertEqual(len(bulbs(eff.payload)), 50, "out of that controller's own bulbs")

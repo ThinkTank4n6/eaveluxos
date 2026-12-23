@@ -7,7 +7,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
-const S = { session:null, status:null, settings:null, catalog:null, devices:null, account:null, view:'home', timers:[] };
+const S = { session:null, status:null, settings:null, catalog:null, devices:null, account:null, view:'home', timers:[], nav:0, sess:0 };
 
 /* ---------------------------------------------------------------- api */
 /* The sign-in token is kept in this origin's storage (scheme + host + PORT),
@@ -26,20 +26,32 @@ const token = {
       return t;
     } catch { return null; }
   },
-  set(v) { try { v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ } },
+  set(v) { newSession(); try { v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ } },
 };
+// 4.45.21: signing in or out starts a new session on this page. An answer
+// still on its way for the one before is dropped (see api): after an admin
+// signed out and a viewer signed in, the admin's settings could arrive late
+// and be kept for the viewer; and a late "not signed in" for the old session
+// signed the new one out. What the page remembered for the last person goes.
+function newSession() {
+  S.sess++;
+  S.devices = S.account = null;
+  S.aiOn = S.photos = undefined;
+}
 function authHeaders() { const t = token.get(); return t ? { 'X-Session': t } : {}; }
 async function api(path, opts = {}) {
   const init = { method: opts.method || (opts.body !== undefined ? 'POST' : 'GET'), headers: { 'X-Requested-With': 'eaveluxos', ...authHeaders() }, cache: 'no-store', keepalive: !!opts.keepalive };
   if (opts.body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
+  const sess = S.sess;
   const r = await fetch('api/' + path, init);
   let data = null;
   try { data = await r.json(); } catch { /* empty */ }
+  if (sess !== S.sess) throw new Error('That was asked before you signed in or out.');   // 4.45.21 (see newSession)
   if (r.status === 401 && path !== 'session') { token.set(null); await boot(); throw new Error('Please sign in.'); }
   // Security changes from a phone ask for the app password again (server: SENSITIVE).
   if (r.status === 403 && data && data.reauth && opts.body !== undefined && (opts._tries || 0) < 3) {
     const pw = await askPassword(data.error);
-    if (pw === null) throw new Error('Canceled.');
+    if (pw === null || sess !== S.sess) throw new Error('Canceled.');
     return api(path, { ...opts, body: { ...opts.body, confirm_password: pw }, _tries: (opts._tries || 0) + 1 });
   }
   if (!r.ok) throw new Error((data && data.error) || `Request failed (${r.status})`);
@@ -217,9 +229,16 @@ function askPassword(message) {
     $('button.ghost', d).addEventListener('click', () => finish(null));
     $('form', d).addEventListener('submit', e => { e.preventDefault(); finish(input.value); });
     d.addEventListener('close', () => finish(null), { once: true });
-    d.showModal();
+    nameDialog(d); d.showModal();
     input.focus();
   });
+}
+// 4.45.21: a screen reader said only "dialog": each is named by its heading.
+function nameDialog(d) {
+  const h = d.querySelector('h1, h2');
+  if (!h) return d.removeAttribute('aria-labelledby');
+  h.id = h.id || d.id + '-title';
+  d.setAttribute('aria-labelledby', h.id);
 }
 function dialog(html, onSubmit, opts = {}) {
   const d = $('#dlg');
@@ -233,7 +252,7 @@ function dialog(html, onSubmit, opts = {}) {
     const btn = $('button.primary', form);
     try { if (await busy(btn, () => onSubmit(form)) !== false) d.close(); } catch { /* toast shown */ }   // false: keep it open (3.19)
   });
-  d.showModal();
+  nameDialog(d); d.showModal();
   if (opts.onOpen) opts.onOpen(form);
   return form;
 }
@@ -242,8 +261,13 @@ function confirmBox(title, body, okLabel = 'Continue', danger = false) {
     const d = $('#dlg');
     d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2><p>${body}</p><div class="foot">
       <button type="button" class="ghost" value="no">Cancel</button><button class="${danger ? 'danger' : 'primary'}" value="yes">${esc(okLabel)}</button></div></form>`;
-    $$('button', d).forEach(b => b.addEventListener('click', () => { d.close(); res(b.value === 'yes'); }));
-    d.showModal();
+    // 4.45.19: Esc closed the box without an answer, so whatever was
+    // waiting on it waited for good (a button left greyed out). Esc is "Cancel".
+    const done = yes => { d.removeEventListener('cancel', esc_); d.close(); res(yes); };
+    const esc_ = e => { e.preventDefault(); done(false); };
+    d.addEventListener('cancel', esc_);
+    $$('button', d).forEach(b => b.addEventListener('click', () => done(b.value === 'yes')));
+    nameDialog(d); d.showModal();
   });
 }
 
@@ -307,10 +331,37 @@ function go(asked, extra, replace = false) {
   }
   $('#ribbon button[aria-current=page]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   document.body.classList.remove('lit', 'flashing');
-  const mm = $('#main'); mm.onclick = mm.oninput = mm.onchange = null;
+  const mm = freshMain(), nav = S.nav;
+  // Shown only when the screen takes a while (app.css: .opening), so a quick one doesn't flash it.
+  mm.innerHTML = '<div class="view opening"><p class="muted" role="status">Opening\u2026</p></div>';
+  if (!VIEWS[view]) S.view = 'home';
   const fn = VIEWS[view] || VIEWS.home;
-  quiet(Promise.resolve(fn(extra)).finally(foldSums));
+  let opened;
+  try { opened = Promise.resolve(fn(extra)); } catch (e) { opened = Promise.reject(e); }
+  quiet(opened.catch(e => {
+    // 4.45.21: a screen that couldn't be opened said nothing: the screen
+    // before it stayed up under the new tab. Screens that say what went
+    // wrong themselves have drawn by now and are left alone.
+    if (S.nav !== nav || !mm.querySelector(':scope > .opening')) return;
+    mm.innerHTML = `<div class="view"><p class="callout warn" role="alert">This screen couldn\u2019t be opened: ${esc((e && e.message) || String(e))}</p>
+      <p><button type="button" data-openagain>Try again</button></p></div>`;
+    mm.onclick = ev => { if (ev.target.closest('[data-openagain]')) go(view, extra, true); };
+  }).finally(() => { if (S.nav === nav) foldSums(); }));
   window.scrollTo(0, 0);
+}
+// 4.45.21: every screen gets a <main> of its own. A screen still loading
+// when another is opened (the Lights tab asking a slow controller, then
+// Home) used to finish later and draw itself over the one now showing,
+// with its buttons, under the other tab's name. Each screen keeps the
+// <main> it was opened with, so a late one now draws into one that's gone.
+function freshMain(as) {
+  S.nav++;
+  // the sign-in, the first-run steps and "The app has stopped" aren't
+  // screens in VIEWS: named here, so the screen before them can't redraw
+  if (as) { S.view = as; S.timers.forEach(clearInterval); S.timers = []; }
+  const old = $('#main'), mm = old.cloneNode(false);
+  old.replaceWith(mm);
+  return mm;
 }
 // 4.34.7 (review): copy to the clipboard, saying truly whether it worked.
 // writeText's refusal is a rejected promise (a try/catch never saw it: the
@@ -332,7 +383,22 @@ document.addEventListener('click', ev => {
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') for (const d of document.querySelectorAll('details.more[open]')) { d.open = false; d.querySelector('summary').focus(); }
 });
-const VIEWS = {};
+// 4.45.21: a screen draws itself again after a save or a command to the
+// controller (`VIEWS.lights()`, `VIEWS.time()`...). When another screen had
+// been opened while that was on its way (a few seconds, over the home
+// network), it drew itself over the one now showing. A screen's function
+// now does nothing unless its screen is the one showing. go() sets S.view
+// before it opens a screen, so opening one is never held back.
+const VIEW_OF = { settings: ['access', 'app'], createRender: ['create'], mapRender: ['map'], lightsRedraw: ['lights'] };
+const VIEWS = new Proxy({}, {
+  set(all, name, fn) {
+    all[name] = typeof fn !== 'function' ? fn : function (...a) {
+      if (S.view !== name && !(VIEW_OF[name] || []).includes(S.view)) return Promise.resolve();
+      return fn.apply(this, a);
+    };
+    return true;
+  },
+});
 
 /* ---------------------------------------------------------------- feature search (4.2.1)
    The box at the top of every page. Typing lists matching features
@@ -398,7 +464,12 @@ function setupSearch() {
 }
 
 /* ---------------------------------------------------------------- data loaders */
-async function loadSettings() { S.settings = await api('settings'); return S.settings; }
+async function loadSettings(force) {
+  const fresh = await api('settings');
+  // 4.45.20: not over changes still on their way to being saved (the save's own answer settles it)
+  if (force || !(SAVEQ.running || SAVEQ.pending)) { S.settings = fresh; if (!SAVEQ.running) SAVEQ.confirmed = null; else SAVEQ.confirmed = fresh; }
+  return S.settings;
+}
 /* Saving settings (4.0.1). A screen builds the whole settings document from
    S.settings, changes a part and calls saveSettings. Saves go one at a time:
    a save asked for while another is on its way waits, and only what it
@@ -407,7 +478,13 @@ async function loadSettings() { S.settings = await api('settings'); return S.set
    device" and the first value stayed). Saves waiting together go as one,
    so version history isn't filled with tiny steps. A real change from
    another device is still caught: the server checks the version. */
-const SAVEQ = { running: false, pending: null, timer: null };
+/* 4.45.20: the page goes by a change at once. S.settings is what the
+   settings will be when everything asked for is saved; SAVEQ.confirmed is
+   what the app computer holds. Before, S.settings only changed when a save
+   came back, so a box ticked and unticked while the first save was on its
+   way compared the second click with the old settings, found no change,
+   and left the box saved as ticked (tests/repro_min_quick_reversal.py). */
+const SAVEQ = { running: false, pending: null, timer: null, confirmed: null };
 function saveSettings(next, msg = 'Saved') {
   // 4.9.1: a pattern saved again from an editor keeps its folder
   for (const [k, e] of Object.entries((next && next.effects) || {})) {
@@ -415,6 +492,8 @@ function saveSettings(next, msg = 'Saved') {
     if (was && was.folder && e && typeof e === 'object' && !('folder' in e)) e.folder = was.folder;
   }
   const changes = Merge.diff(S.settings, next);
+  if (!SAVEQ.confirmed) SAVEQ.confirmed = S.settings;
+  S.settings = Merge.apply(clone(S.settings), changes);
   return new Promise((resolve, reject) => {
     const job = SAVEQ.pending || (SAVEQ.pending = { changes: [], msg, waiters: [] });
     job.changes.push(...changes); job.msg = msg; job.waiters.push({ resolve, reject });
@@ -425,19 +504,25 @@ function saveSettings(next, msg = 'Saved') {
 async function pumpSaves() {
   if (SAVEQ.running || !SAVEQ.pending) return;
   const job = SAVEQ.pending; SAVEQ.pending = null; SAVEQ.running = true;
-  const doc = Merge.apply(clone(S.settings), job.changes);
-  doc._rev = S.settings._rev;
+  const doc = Merge.apply(clone(SAVEQ.confirmed), job.changes);
+  doc._rev = SAVEQ.confirmed._rev;
+  const withPending = base => SAVEQ.pending ? Merge.apply(clone(base), SAVEQ.pending.changes) : base;
   try {
     const r = await api('settings', { body: doc });
-    doc._rev = r._rev; S.settings = doc; toast(job.msg); foldSums();
+    doc._rev = r._rev; SAVEQ.confirmed = doc; S.settings = withPending(doc); toast(job.msg); foldSums();
     job.waiters.forEach(w => w.resolve());
     quiet(refreshStatus());
   } catch (e) {
-    if (/another device/.test(e.message)) { await loadSettings(); if (VIEWS[S.view]) quiet(VIEWS[S.view]()); }
+    // not saved: back to what the app computer holds, with whatever is still waiting on top
+    if (/another device/.test(e.message)) {
+      try { SAVEQ.confirmed = await api('settings'); } catch { /* keeps the last one known */ }
+      S.settings = withPending(SAVEQ.confirmed);
+      if (VIEWS[S.view]) quiet(VIEWS[S.view]());
+    } else S.settings = withPending(SAVEQ.confirmed);
     job.waiters.forEach(w => w.reject(e));
   } finally {
     SAVEQ.running = false;
-    if (SAVEQ.pending) pumpSaves();
+    if (SAVEQ.pending) pumpSaves(); else SAVEQ.confirmed = null;
   }
 }
 async function loadCatalog() { if (!S.catalog) S.catalog = await api('catalog'); return S.catalog; }
@@ -666,6 +751,7 @@ async function quitApp() {
   let r;
   try { r = await api('quit', { body: {} }); } catch (e) { return toast(e.message, true); }
   $('#top').hidden = true;
+  freshMain('stopped');
   $('#main').innerHTML = `<div class="gate"><div class="panel stack"><h2>The app has stopped</h2><p class="muted">The lights stay as they are, and the schedule waits until EaveLuxOS starts again${r && r.starts_at_login ? ' (it also starts by itself the next time you log in: Start automatically is on)' : ''}.</p>${startHere()}</div></div>`;
   const rt = $('#main [data-retry]'); if (rt) rt.onclick = () => location.reload();
   waitForApp(false);
@@ -674,6 +760,7 @@ const ROLE_NAMES = { admin: 'Administrator', editor: 'Editor', viewer: 'Viewer' 
 const role = () => (S.session && S.session.user && S.session.user.role) || 'admin';
 const isAdmin = () => role() === 'admin';
 function gate() {
+  freshMain('gate');                 // 4.45.21: a screen still loading can't draw over the sign-in
   $('#top').hidden = true;
   $('#viewonly').hidden = true;
   const pw = S.session.password_set;
@@ -712,6 +799,7 @@ function inviteInLink() {
 }
 function inviteDone() { history.replaceState(null, '', location.pathname + location.search); }
 async function inviteGate(inv) {
+  freshMain('invite');
   $('#top').hidden = true;
   $('#viewonly').hidden = true;
   const m = $('#main');
@@ -757,6 +845,7 @@ async function inviteGate(inv) {
 
 const WIZ = ['Welcome', 'Trimlight account', 'Controllers', 'Location', 'Phone access', 'Done'];
 async function wizard(step) {
+  freshMain('wizard');
   $$('#ribbon button').forEach(b => b.setAttribute('aria-current', 'false'));
   const m = $('#main');
   const shell = body => `<div class="wizard"><div class="steps">${WIZ.map((_, i) => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>
@@ -866,6 +955,12 @@ VIEWS.home = async () => {
     const wx = st.weather;
     let prevAbbr = null;
     const effects = Object.entries(S.settings.effects || {});
+    // 4.45.20: "All patterns" and "Activity" stay open across a refresh (every
+    // half minute, and after each button); they used to snap shut
+    const wasOpen = S.homeOpen || [];
+    queueMicrotask(() => { const now = $$('details', m);
+      now.forEach((d, i) => { if (wasOpen[i] && now.length === wasOpen.length) d.open = true;
+        d.addEventListener('toggle', () => { S.homeOpen = $$('details', m).map(x => x.open); }); }); });
     m.innerHTML = `<div class="view">
       <div class="cols wide-left">
         <div class="stack">
@@ -875,7 +970,7 @@ VIEWS.home = async () => {
             <h1>${esc(head)}</h1><p>${esc(sub)}</p>
             <p style="margin-top:8px"><a class="btn small ghost" href="#quick">Quick buttons</a></p>
             <p class="small" id="homewho" hidden></p>
-            ${st.error ? `<p class="callout warn" style="margin-top:10px">Can't reach the lights right now: ${esc(st.error)}</p>` : ''}
+            ${st.error ? `<p class="callout warn" style="margin-top:10px">Can't reach the lights right now: ${esc(st.error)} <a class="btn small ghost" href="#health">What\u2019s wrong?</a></p>` : ''}
             ${st.cloud_down && !st.error ? `<p class="callout small" style="margin-top:10px">Trimlight\u2019s cloud can\u2019t be reached (no internet?). The lights run over your home network meanwhile, and this app asks the controllers themselves every 10 minutes whether they\u2019re on or off; weather and scores wait until it\u2019s back.</p>` : ''}</div>
           ${tonightPanel(st)}
           <div><div class="strip" aria-label="Today, midnight to midnight">${sky.join('')}</div>
@@ -1188,7 +1283,8 @@ function openShareDialog(prefill = '') {
       toast(`Added “${done.name}”, turned off: check it, then turn it on`); S.settings = await api('settings'); return go('alerts');
     }
     await addPatterns(r.patterns);                         // one save for all of them (3.19.1)
-    VIEWS.patterns('mine');
+    // 4.45.21: from Studio or Alerts this drew Patterns under the other tab's name
+    S.view === 'patterns' ? VIEWS.patterns('mine') : go('patterns', 'mine');
   }, { ok: 'Show the patterns' });
   const f = $('#dlg form'); let stream = null;
   const stop = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; const v = $('#qrvid'); if (v) v.hidden = true; };
@@ -2667,7 +2763,7 @@ function schedNowPanel(box, st) {
   const aw = awayActive();
   box.innerHTML = `${aw ? `<p class="callout ok small" style="margin:0 0 8px">Away mode: times move by up to ${aw.minutes} minutes each night until ${esc(new Date(aw.until + 'T12:00').toLocaleDateString([], { month: 'short', day: 'numeric' }))}.</p>` : ''}<div class="panel-head"><h2>Right now</h2><button class="ghost" data-pausesched ${role() === 'viewer' ? 'disabled' : ''}>${S.settings && S.settings.paused ? 'Resume the schedule' : 'Pause the schedule'}</button><button class="primary" data-runsched ${role() === 'viewer' ? 'disabled' : ''}>Run the schedule</button></div>
     <p><b>${esc(following ? 'Following the schedule' : head)}</b>. ${esc(sub)}</p>
-    ${st.error ? `<p class="callout warn small">Can't reach the lights right now: ${esc(st.error)}</p>` : ''}
+    ${st.error ? `<p class="callout warn small">Can't reach the lights right now: ${esc(st.error)} <a class="btn small ghost" href="#health">What\u2019s wrong?</a></p>` : ''}
     <p class="note">${following ? 'Changed the lights in the Trimlight Edge app? ' : ''}<b>Run the schedule</b> ends anything set by hand (a pattern, Off, a music show from the Music button, a security flash, a pause) and sends what the schedule says right now to the controller again. Show nights from the Music tab are part of the schedule and keep running. <b>Pause the schedule</b> stops all scheduled changes until you resume it; the lights stay as they are.</p>`;
 }
 
@@ -3958,7 +4054,7 @@ async function localPanel(box, fresh = false) {
   const assign = async (b, id, address, force = false) => {
     const r = await busy(b, () => api('local/address', { body: { device: id, address, force } }));
     if (r && r.confirm) {
-      if (!await confirmBox('Is that the right controller?', r.confirm, 'Save anyway')) return;
+      if (!await confirmBox('Is that the right controller?', esc(r.confirm), 'Save anyway')) return;   // 4.45.25: it carries the controller's name, and a box's body is HTML
       return assign(b, id, address, true);
     }
     S.settings = await api('settings'); toast('Saved'); S.lcDev = address ? id : S.lcDev; localPanel(box);
@@ -4078,6 +4174,7 @@ VIEWS.lights = async (opts = {}) => {
       <span>Port ${p.id + 1}: ${p.off ? 'not connected' : `bulbs ${p.start}–${p.end}`}</span></div>`).join('');
     $('#ptotal').textContent = `${max === 1 && P.every(p => p.off) ? 0 : max} bulbs in the pattern${P.some((p, i) => !p.off && P.some((q, j) => j !== i && !q.off && p.start <= q.end && q.start <= p.end)) ? '. Overlapping ports show the same bulbs (mirrored).' : '.'}`;
   };
+  if (!m.isConnected) return;              // 4.45.21: another screen was opened while the controller was asked
   m.innerHTML = `<div class="view"><div class="panel-head"><h2>${devs.length > 1 ? `Lights: ${esc(d.name || 'Controller')}` : 'Lights'}</h2>
       <span class="badge ${d.online ? 'hi' : ''}">${d.online ? 'Online' : 'Offline'}</span><span class="small muted">Firmware ${esc(d.firmware || '?')}</span></div>
     ${devs.length > 1 ? devCards(devs, d.id, chosen) : ''}
@@ -4535,9 +4632,13 @@ const ago = sec => { const s = Math.max(0, Math.round(Date.now() / 1000 - sec));
 VIEWS.health = async (fresh) => {
   const m = $('#main');
   if (!fresh) m.innerHTML = '<div class="view"><h2>Controller health</h2><p class="muted">Loading\u2026</p></div>';
+  // 4.45.18: an answer that comes back after you've moved to another tab (or
+  // opened this one again) is dropped; it used to be drawn over what was there
+  const gen = S.healthGen = (S.healthGen || 0) + 1;
+  const here = () => S.view === 'health' && S.healthGen === gen;
   let r;
-  try { r = fresh || await api('health'); } catch (e) { m.innerHTML = `<div class="view"><h2>Controller health</h2><p class="callout warn">${esc(e.message)}</p></div>`; return; }
-  if (S.view !== 'health') return;
+  try { r = fresh || await api('health'); } catch (e) { if (here()) m.innerHTML = `<div class="view"><h2>Controller health</h2><p class="callout warn">${esc(e.message)}</p></div>`; return; }
+  if (!here()) return;
   const ro = role() === 'viewer';
   const card = d => {
     const peak = Math.max(1, ...d.days.map(x => x.ok + x.fail));
@@ -4559,16 +4660,44 @@ VIEWS.health = async (fresh) => {
         : `${['off', 'on', 'in Timer mode'][d.watch.switch]}${d.watch.switch === d.watch.want ? ', as it should be' : `, <span class="warn">should be ${['off', 'on', 'in Timer mode'][d.watch.want]}</span> (set again after two such answers)`}`}.</p>` : ''}
       ${d.own_timers ? `<p class="small"><span class="warn">Its own daily timers are on</span> (${d.own_timers.map(esc).join('; ')}): it can turn the lights on or off by itself. Turn them off in the Trimlight Edge app (the clock icon); Setup \u203a Lights &amp; controller \u203a Backup timer shows them.</p>` : ''}</div>`;
   };
-  m.innerHTML = `<div class="view"><div class="panel-head"><h2>Controller health</h2>${ro ? '' : '<button class="small" data-hcheck>Check now</button>'}</div>
-    <p class="note">How each controller has been answering this app: every request to Trimlight\u2019s cloud is counted. <b>Check now</b> asks the cloud again (online, firmware), reads each controller and greets it on your home network.</p>
-    <div class="cols">${r.devices.length ? r.devices.map(card).join('') : '<p class="muted">No controllers listed yet.</p>'}</div>
-    <div class="panel stack" style="margin-top:16px" id="netcheck"><div class="panel-head"><h2>This computer\u2019s network</h2>${ro ? '' : '<button class="small" data-ncheck>Check the network now</button>'}</div>
-      <p class="note">When requests keep timing out, EaveLuxOS checks by itself whether it\u2019s this computer\u2019s connection, the internet, Trimlight or this app, and writes the answer here and in the log. It can take half a minute.</p>
-      ${r.network_check ? `<p class="callout ${r.network_check.kind === 'ok_now' ? 'ok' : 'warn'}"><b>Checked ${ago(r.network_check.at)}.</b> ${esc(r.network_check.text)}</p>` : '<p class="muted small">Not checked since the app started.</p>'}</div>
+  // 4.45.18: the network panel first (it's what you come here for when
+  // nothing answers), "Checking…" while one runs, and its answer drawn in
+  // its own panel, so a camera setting being typed below isn't wiped
+  const netPanel = x => `<div class="panel-head"><h2>This computer\u2019s network</h2>${ro ? '' : `<button class="small" data-ncheck ${x.network_check_running ? 'disabled' : ''}>${x.network_check_running ? 'Checking\u2026' : 'Check the network now'}</button>`}</div>
+      <p class="note">When requests keep timing out, EaveLuxOS checks by itself whether it\u2019s this computer\u2019s connection, the internet, Trimlight or this app, and writes the answer here and in the log. It can take a minute, and you can leave this page meanwhile. What it finds are clues, not proof.${x.container ? ' In Docker the check runs inside the container: it sees the container\u2019s own network, and <code>ping</code> may not be available there.' : ''}</p>
+      ${x.network_check_running ? '<p class="muted small" role="status" id="netrunning">Checking the network\u2026</p>' : ''}
+      ${x.network_check ? `<p class="callout ${x.network_check.kind === 'ok_now' ? 'ok' : 'warn'}"><b>Checked ${ago(x.network_check.at)}.</b> ${esc(x.network_check.text)}</p>` : '<p class="muted small">Not checked since the app started.</p>'}`;
+  m.innerHTML = `<div class="view"><div class="panel-head"><h2>Controller health</h2><span class="row" style="gap:8px">${isAdmin() ? '<button class="small ghost" data-hreport title="Version, firmware, how the controllers have been answering and recent events. No keys, passwords or addresses, and no names of people or controllers.">Download a report for support</button>' : ''}${ro ? '' : '<button class="small" data-hcheck>Check controllers</button>'}</span></div>
+    <p class="note">How each controller has been answering this app: every request to Trimlight\u2019s cloud that names a controller is counted. <b>Check controllers</b> asks the cloud again (online, firmware), reads each controller and greets it on your home network.</p>
+    <div class="panel stack" style="margin-bottom:16px" id="netcheck">${netPanel(r)}</div>
+    <div class="cols">${r.devices.length ? r.devices.map(card).join('') : '<p class="muted">No controllers listed yet. <b>Check controllers</b> asks Trimlight for them.</p>'}</div>
     ${isAdmin() ? '<div class="panel stack" id="cambox" style="margin-top:16px"><p class="muted small">Loading\u2026</p></div>' : ''}</div>`;
   if (isAdmin()) camPanel($('#cambox'));                               // 4.38
-  m.onclick = e => { const b = e.target.closest('[data-hcheck]'); if (b) busy(b, () => api('health/check', { body: {} })).then(x => VIEWS.health(x)).catch(() => {});
-    const n = e.target.closest('[data-ncheck]'); if (n) busy(n, () => api('health/network', { body: {} })).then(x => VIEWS.health(x)).catch(() => {}); };
+  const drawNet = x => { r = x; const box = $('#netcheck'); if (box) box.innerHTML = netPanel(x); };
+  const watchNet = () => {             // one started by itself, or from another device: show when it's done
+    if (!r.network_check_running) return;
+    setTimeout(async () => {
+      if (!here()) return;
+      try { drawNet(await api('health')); } catch { /* asked again below */ }
+      if (here()) watchNet();
+    }, 3000);
+  };
+  watchNet();
+  m.onclick = e => {
+    const b = e.target.closest('[data-hcheck]'), n = e.target.closest('[data-ncheck]'), rep = e.target.closest('[data-hreport]');
+    if (rep) busy(rep, () => api('health/report')).then(x => {           // 4.45.19
+      const url = URL.createObjectURL(new Blob([JSON.stringify(x, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = `eaveluxos-support-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      toast('Report downloaded. It has no keys, passwords or addresses in it, and no names of people or controllers.');
+    }).catch(() => {});
+    if (b) busy(b, () => api('health/check', { body: {} })).then(x => { if (here()) VIEWS.health(x); }).catch(() => {});
+    if (n) {
+      drawNet({ ...r, network_check_running: true });
+      api('health/network', { body: {} }).then(x => { if (here()) drawNet(x); })
+        .catch(async e => { toast(e.message, true); if (here()) { try { drawNet(await api('health')); watchNet(); } catch { drawNet({ ...r, network_check_running: false }); } } });
+    }
+  };
 };
 
 /* Schedule › Special days › Countdowns (4.41): the lights build up to a
@@ -4745,10 +4874,17 @@ async function updWait(box, version) {
    alerts). Warnings for what's likely to surprise. */
 async function winPanel(box, day) {
   if (!box) return;
+  // 4.45.20: pick one night, then another before the first has answered:
+  // the first answer, arriving last, used to be drawn over the second
+  const asked = winPanel.asked = (winPanel.asked || 0) + 1;
   let r;
   try { r = await api('conflicts' + (day ? '?date=' + encodeURIComponent(day) : '')); }
-  catch (e) { box.innerHTML = `<h2>Who wins tonight</h2><p class="callout warn small">${esc(e.message)}</p>`; return; }
-  const t = x => new Date(x).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  catch (e) { if (asked === winPanel.asked) box.innerHTML = `<h2>Who wins tonight</h2><p class="callout warn small">${esc(e.message)}</p>`; return; }
+  if (asked !== winPanel.asked) return;
+  // 4.45.19: the time as the lights' own clock has it (it's in the text the
+  // app computer sent). It was converted to the time zone of the phone or
+  // computer showing the page, which is wrong when you're away from home.
+  const t = x => { const m = String(x).match(/T(\d{2}):(\d{2})/); if (!m) return '\u2014'; const h = +m[1]; return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`; };
   const a0 = Date.parse(r.start), a1 = Date.parse(r.end), pct = x => (Date.parse(x) - a0) / (a1 - a0) * 100;
   const kinds = { rule: 'Rule', holiday: 'Holiday', 'game day': 'Game day', 'your date': 'Birthday or anniversary' };
   const dev = Object.entries(r.devices).map(([d, spans]) => {
@@ -4944,6 +5080,9 @@ function quickEdit() {
 }
 
 /* ---------------------------------------------------------------- start */
+// 4.45.21: "Skip to the main content" moves to the screen without changing
+// the address (#main isn't a screen, and Back shouldn't stop on it).
+$('#skipmain').addEventListener('click', e => { e.preventDefault(); $('#main').focus(); window.scrollTo(0, 0); });
 window.addEventListener('hashchange', () => { if (inviteInLink()) return boot(); const v = location.hash.slice(1); if (S.session?.authed && v !== S.view && (VIEWS[v] || v in VIEW_ALIAS)) go(v, undefined, true); });
 boot().catch(e => {
   // 4.14: opened from the home screen away from home (or the app computer is off): say so plainly

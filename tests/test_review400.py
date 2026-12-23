@@ -42,8 +42,9 @@ class Logic(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_1_saves_wait_and_combine(self):
-        for s in ("const SAVEQ = { running: false, pending: null, timer: null };", "Merge.diff(S.settings, next)",
-                  "Merge.apply(clone(S.settings), job.changes)", "if (SAVEQ.pending) pumpSaves();"):
+        for s in ("const SAVEQ = { running: false, pending: null, timer: null, confirmed: null };", "Merge.diff(S.settings, next)",
+                  "Merge.apply(clone(SAVEQ.confirmed), job.changes)",          # 4.45.20: on what the app computer holds
+                  "if (SAVEQ.pending) pumpSaves();"):
             self.assertIn(s, JS)
 
     def test_buttons_without_a_value_are_tested_for_presence(self):

@@ -57,6 +57,11 @@ class Landmarks(ServerBase):
         pg.click("[data-savelm]")
         until(lambda: marks() == [("Top left", 92)], "saved at the typed bulb")
         self.assertEqual(pg.input_value("#fgo"), "1", "the finder wasn't moved")
+        # 4.45.21: the page draws the list again once the save is answered,
+        # which empties the name box. This test typed "40" before that about
+        # one run in twenty, the redraw put "1" back, and it then waited for
+        # a 40 that never came (it failed 4 of 70 runs on 4.45.20 too).
+        until(lambda: pg.input_value("#lmname") == "", "the page drew the saved landmark")
         # it follows the finder until one is typed
         pg.fill("#fgo", "40")
         pg.dispatch_event("#fgo", "change")
@@ -64,6 +69,7 @@ class Landmarks(ServerBase):
         pg.fill("#lmname", "Garage start")
         pg.click("[data-savelm]")
         until(lambda: ("Garage start", 40) in marks(), "saved at the finder's bulb")
+        until(lambda: pg.input_value("#lmname") == "", "the page drew it")
         # not a bulb: refused, nothing saved
         for bad in ("0", "99999", "2.5", ""):
             pg.fill("#lmname", "Nowhere")

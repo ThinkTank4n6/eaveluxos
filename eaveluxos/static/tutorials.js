@@ -32,6 +32,18 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.45.29', items: [['The downloads and the Docker image are built with current image and encryption libraries (the old ones have published security faults)', null]] },
+    { v: '4.45.28', items: [['While \u201cWelcome home\u201d runs, a Viewer sees \u201cAn automation\u201d, not who it was for', null], ['The report for support leaves out more: every kind of address, and this computer\u2019s folders and user name', null]] },
+    { v: '4.45.27', items: [['A house photo changed after you looked at what a backup would replace is no longer written over by it', null]] },
+    { v: '4.45.26', items: [['A sign-in started with an old password just before it was changed is no longer let in; two passwords are checked at a time, so many sign-ins at once can\u2019t use up a small computer\u2019s memory', null]] },
+    { v: '4.45.25', items: [['In Create, the moving preview of a Solid fade pattern could stay blank; it runs now', null]] },
+    { v: '4.45.24', items: [['With the backup timer paused, nothing sets timers through Trimlight\u2019s cloud any more (one button still did)', null]] },
+    { v: '4.45.23', items: [['Updates can be checked against the project\u2019s own signature (it starts once the project has made its key)', null], ['A request holding NaN is refused; it used to be saved, and no screen opened after it', null]] },
+    { v: '4.45.22', items: [['Security audit: another website\u2019s page can no longer ask this app anything; the setup code is replaced after 20 wrong tries', null]] },
+    { v: '4.45.21', items: [['A button pressed while the app waits to ask the controller again goes out at once (it waited up to 12 seconds)', null], ['A slow screen no longer appears over the one opened after it; one that can\u2019t be opened says so', null]] },
+    { v: '4.45.20', items: [['A box ticked and unticked quickly is saved the way it shows', null], ['A button pressed during a fade, or while another controller is being sent to, wins at once', null]] },
+    { v: '4.45.19', items: [['A button press no longer waits behind a failing send or the scheduler\u2019s read-back', null], ['Putting a backup back first shows what it holds and what it replaces', null], ['Download a report for support, with keys, addresses and names left out (Setup \u203a Controller health)', null]] },
+    { v: '4.45.18', items: [['The network check also starts when the list of controllers can\u2019t be read, and says what it saw as clues', null], ['A backup put back can\u2019t write over a save made meanwhile, and a restore cut off by a power failure is finished or undone at the next start', null]] },
     { v: '4.45.17', items: [['Deleting your last pattern is refused while the schedule runs: add the new one first', null], ['When everything times out, the app checks whether it\u2019s this computer\u2019s network, the internet, Trimlight or the app (Setup \u203a Controller health)', null]] },
     { v: '4.45.16', items: [['Viewer accounts are no longer sent who\u2019s home, away mode or arrivals', null], ['A backup that\u2019s refused changes nothing, and brings back the camera and Home Assistant passwords', null], ['Importing patterns no longer changes your own split patterns', null], ['Fixed \u201cnot a gzip file\u201d when updating a Linux or Raspberry Pi copy from the .tar.gz', null], ['A controller with dated timers and a pattern count that\u2019s off can be read over the home network', null]] },
     { v: '4.45.15', items: [['No change to your lights: fixes to the app\u2019s own tests on Windows and the Mac', null]] },

@@ -1,0 +1,20 @@
+# What the downloads (Windows, Mac, Linux) are built with: exact versions, so
+# a release is the same build whenever it is made. 4.45.29: brought up to
+# date. They had stood at late-2024 versions, and by December 2026 Pillow
+# 11.0.0 had 56 published security faults and cryptography 44.0.0 six.
+# Each version here was looked up on PyPI on 2026-12-23. The Docker image
+# pins the same ones in the Dockerfile; tests/test_pins44529.py keeps the two
+# in step.
+pyinstaller==6.11.1
+# The house photos. 13.0.0 has one fault still open (ImageMath dividing; this
+# app doesn't use ImageMath).
+pillow==13.0.0
+tzdata==2026.6
+certifi==2026.11.20
+# Secrets at rest, encrypted backups, the HTTPS certificate, signed updates.
+# 50.0.1 has no published fault. From 49.0.0 there is no ready-made build for
+# Intel Macs, so that one download is built with the last version that has
+# one; its three published faults are in parts this app doesn't use (PKCS7
+# decryption, and checking a chain of certificates).
+cryptography==50.0.1; sys_platform != "darwin" or platform_machine != "x86_64"
+cryptography==48.0.1; sys_platform == "darwin" and platform_machine == "x86_64"

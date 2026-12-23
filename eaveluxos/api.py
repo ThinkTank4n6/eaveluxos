@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.request
 
+from . import newer
 from .catalog import cloud_safe
 from .trust import CERT_HELP, client_context, is_cert_failure
 from .version import VERSION
@@ -126,6 +127,14 @@ def trimlight_date(now_local) -> dict:
     }
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """4.45.23: Trimlight's cloud has never answered with "go to another
+    address". Following one would have sent this account's signed headers
+    to wherever it pointed; a redirect is now an error like any other."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 RECORDER = None      # 4.15: (device, path, ms, ok, error=None, code=None) for controller health
 
 
@@ -138,20 +147,22 @@ class TrimlightAPI:
         self.clock_offset_min = 0  # user-chosen difference for the controller's clock
 
     def _request(self, method: str, path: str, body=None):
-        """One request; when it names a controller, how it went is counted
-        for the Health page (4.15: health.py, set as RECORDER by the app)."""
+        """One request; how it went is reported to the app (RECORDER), which
+        counts the ones that name a controller for the Health page (4.15)
+        and watches them all for a network that has gone (4.45.18: a failed
+        request for the list of controllers names none, so it wasn't seen)."""
         dev = body.get("deviceId") if isinstance(body, dict) else None
         t0 = time.monotonic()
         try:
             out = self._request_once(method, path, body)
         except TrimlightError as e:
-            if dev and RECORDER:
+            if RECORDER:
                 try:
                     RECORDER(dev, path, (time.monotonic() - t0) * 1000, False, str(e), e.code)
                 except Exception:
                     pass
             raise
-        if dev and RECORDER:
+        if RECORDER:
             try:
                 RECORDER(dev, path, (time.monotonic() - t0) * 1000, True)
             except Exception:
@@ -171,7 +182,8 @@ class TrimlightAPI:
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(self.base_url + path, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout, context=client_context()) as resp:
+            opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=client_context()), _NoRedirect)
+            with opener.open(req, timeout=self.timeout) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as e:
             detail = e.read()[:200].decode(errors="replace")
@@ -206,7 +218,7 @@ class TrimlightAPI:
         except TrimlightError as e:
             if e.kind != "network" or "certificate" in str(e).lower():
                 raise
-        time.sleep(self.read_retry_wait)
+        newer.wait(self.read_retry_wait)      # 4.45.21: gives way to something newer
         return self._request(method, path, body)
 
     read_retry_wait = 1.0   # seconds; tests set 0
@@ -253,7 +265,7 @@ class TrimlightAPI:
         except TrimlightError:
             pass
         if self.resync_wait:
-            time.sleep(self.resync_wait)
+            newer.wait(self.resync_wait)     # 4.45.21: gives way to something newer
 
     def notify_shadow(self, device_id: str, now_local):
         body = {"deviceId": device_id, "currentDate": self._controller_time(now_local)}

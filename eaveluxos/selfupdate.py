@@ -310,6 +310,7 @@ class Updater:
         work.mkdir(exist_ok=True)
         sums = work / "SHA256SUMS.txt"
         download(assets["SHA256SUMS.txt"], sums, self.opener)
+        self._signed(release, assets, work, sums)
         want = expected_hash(sums.read_text(encoding="utf-8", errors="replace"), asset)
         archive = work / asset
         got = download(assets[asset], archive, self.opener)
@@ -319,6 +320,26 @@ class Updater:
         new = unpack(archive, work / "new", self.plan["kind"], self.plan["files"])
         self._write(stage="ready", to=release["version"], sha256=got)
         return new
+
+    def _signed(self, release: dict, assets: dict, work: Path, sums: Path):
+        """4.45.23: when this copy carries the project's release keys, the
+        list must be signed by one of them, for this version, before
+        anything it lists is downloaded (see releasesig)."""
+        from . import releasesig
+        if not releasesig.required():
+            return
+        if releasesig.SIG_NAME not in assets:
+            raise UpdateError("This release isn't signed yet, so it wasn't installed. The project signs each release "
+                              "shortly after it is published; it will be tried again.")
+        sig = work / releasesig.SIG_NAME
+        download(assets[releasesig.SIG_NAME], sig, self.opener)
+        try:
+            if sig.stat().st_size > releasesig.MAX_SIG:
+                raise releasesig.BadSignature("The release's signature isn't in a form this version knows.")
+            releasesig.verify(release.get("version", ""), sums.read_bytes(), sig.read_text(encoding="ascii", errors="replace"))
+        except releasesig.BadSignature as e:
+            sums.unlink(missing_ok=True)
+            raise UpdateError(str(e)) from None
 
     def install(self, new: dict, frm: str, to: str):
         """Swap in, hand over to the new copy, and go back if it doesn't

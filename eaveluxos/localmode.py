@@ -28,6 +28,7 @@ import time
 from datetime import datetime
 
 from . import lanlink as L
+from . import newer
 
 log = logging.getLogger("eaveluxos.localmode")
 GAP = 1.0                     # seconds for the controller to store a change before it's read back
@@ -619,10 +620,16 @@ class Commands:
                     if attempt == 2:
                         raise
                     link.close()
-                    time.sleep(RECONNECT_WAIT)
+                    # 4.45.21: when something newer was asked for meanwhile,
+                    # this gives way (newer.Newer) in place of waiting the 12
+                    # seconds out and sending the older order once more. Only
+                    # here, between two whole tries: never part-way through one.
+                    newer.wait(RECONNECT_WAIT)
                     continue
                 finally:
                     link.close()
+        except newer.Newer:
+            raise                       # dropped for something newer: not a failure, and not the cloud's to send
         except Exception as e:          # never keep the cloud from doing it instead (4.4.1)
             self.failed_at[dev] = time.monotonic()
             if not isinstance(e, (L.LinkError, ValueError)):

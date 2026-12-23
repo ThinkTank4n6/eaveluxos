@@ -17,7 +17,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     EAVELUXOS_CONTAINER=1 \
     EAVELUXOS_SUPERVISED=1
 
-RUN python -m pip install --no-cache-dir "cryptography==44.0.0" "tzdata==2024.2" "pillow==11.0.0" \
+# 4.45.29: brought up to date (see packaging/requirements-release.txt, which
+# says why each version; tests/test_pins44529.py keeps the two in step)
+RUN python -m pip install --no-cache-dir "cryptography==50.0.1" "tzdata==2026.6" "pillow==13.0.0" \
  && groupadd --system --gid 10001 eavelux \
  && useradd --system --uid 10001 --gid eavelux --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin eavelux \
  && mkdir -p /data && chown eavelux:eavelux /data && chmod 700 /data

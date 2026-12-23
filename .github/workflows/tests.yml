@@ -21,3 +21,19 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install tzdata cryptography certifi pillow
       - run: python -m unittest -v
+  # 4.45.21: the page tests need a browser, which the three jobs above don't
+  # have (they skip those tests). This job runs everything once more on Linux
+  # with one. It doesn't fail the run yet: until now the page tests have only
+  # run on the build machine, never on GitHub. A red mark here is worth a look,
+  # and it's no reason to hold a release back.
+  browser:
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install tzdata cryptography certifi pillow playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m unittest -v

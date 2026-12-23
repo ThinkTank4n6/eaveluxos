@@ -19,6 +19,7 @@ as a plain-text recovery copy.
 Installs from before 3.0 (settings.json / secrets.json / sessions.json, or
 config.toml / .env) are imported once; the old files are kept, renamed.
 """
+import contextlib
 import hashlib
 import sqlite3
 import hmac
@@ -114,8 +115,34 @@ def _atomic_write(path: Path, data: dict, private=False):
     os.replace(tmp, path)
 
 
+class Busy(Exception):
+    """Too many passwords are being checked at this moment (see KDF_AT_ONCE)."""
+
+
+# 4.45.26: checking a password takes 32 MB of memory for about a tenth of a
+# second, on purpose (it is what makes guessing slow). Nothing limited how
+# many ran at once: 18 sign-ins sent together from one address were all
+# checked together (576 MB), on a computer that may have 256. Two run at a
+# time now; the rest wait their turn for up to KDF_WAIT seconds, then are
+# told to try again (Busy).
+KDF_AT_ONCE = 2
+KDF_WAIT = 8.0
+_kdf_gate = threading.BoundedSemaphore(KDF_AT_ONCE)
+
+
+@contextlib.contextmanager
+def _kdf_slot():
+    if not _kdf_gate.acquire(timeout=KDF_WAIT):
+        raise Busy("Too many passwords are being checked at once. Try again in a moment.")
+    try:
+        yield
+    finally:
+        _kdf_gate.release()
+
+
 def _scrypt(pw: str, salt: bytes, n: int, r: int, p: int) -> bytes:
-    return hashlib.scrypt(pw.encode(), salt=salt, n=n, r=r, p=p, maxmem=128 * r * (n + p + 2) + 1024 * 1024, dklen=32)
+    with _kdf_slot():
+        return hashlib.scrypt(pw.encode(), salt=salt, n=n, r=r, p=p, maxmem=128 * r * (n + p + 2) + 1024 * 1024, dklen=32)
 
 
 def hash_password(pw: str, salt: bytes | None = None) -> str:
@@ -126,7 +153,8 @@ def hash_password(pw: str, salt: bytes | None = None) -> str:
 
 
 def _legacy_pbkdf2(pw: str, salt: bytes) -> str:
-    dk = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 240_000)
+    with _kdf_slot():
+        dk = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 240_000)
     return f"pbkdf2${salt.hex()}${dk.hex()}"
 
 
@@ -142,6 +170,33 @@ def check_password(pw: str, stored: str) -> bool:
             return hmac.compare_digest(dk.hex(), parts[5])
         if parts[0] == "pbkdf2" and len(parts) == 3:
             return hmac.compare_digest(_legacy_pbkdf2(pw, bytes.fromhex(parts[1])), stored)
+        return False
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
+HASH_MEMORY_MAX = 64 * 1024 * 1024      # this app's own take 32 MB
+
+
+def usable_hash(stored) -> bool:
+    """A stored password that check_password can check, at a cost this app
+    accepts (4.45.18): its own scrypt form, or the PBKDF2 one from before 3.3."""
+    try:
+        parts = stored.split("$")
+        # 4.45.26: the digest is exactly what a check produces: 32 bytes, in
+        # lowercase hex with nothing around it. A shorter one, or one in
+        # capitals, was taken as usable, and no password ever matched it:
+        # a backup could put back an Administrator nobody can sign in as.
+        whole = lambda h, n=None: h == h.strip() and bytes.fromhex(h).hex() == h and (n is None or len(h) == 2 * n)
+        if parts[0] == "scrypt" and len(parts) == 6:
+            if not all(x.isascii() and x.isdigit() for x in parts[1:4]):
+                return False
+            n, r, p = int(parts[1]), int(parts[2]), int(parts[3])
+            return (2 ** 10 <= n <= 2 ** 20 and n & (n - 1) == 0 and 1 <= r <= 32 and 1 <= p <= 16
+                    and 128 * n * r <= HASH_MEMORY_MAX and whole(parts[4]) and 8 <= len(parts[4]) // 2 <= 64
+                    and whole(parts[5], 32))
+        if parts[0] == "pbkdf2" and len(parts) == 3:
+            return whole(parts[1]) and 8 <= len(parts[1]) // 2 <= 64 and whole(parts[2], 32)
         return False
     except (ValueError, AttributeError, TypeError):
         return False
@@ -431,6 +486,25 @@ class Store:
             _atomic_write(self.last_good_path, self.settings)
         # one-time code for finishing setup from another device
         self.setup_code = f"{pysecrets.randbelow(10**6):06d}"
+        self._setup_wrong = 0
+
+    SETUP_CODE_TRIES = 20
+
+    def wrong_setup_code(self) -> bool:
+        """4.45.22 (audit): the setup code is six digits, and wrong tries
+        were only counted per address (10 in 10 minutes). Someone on the home
+        network using many addresses could have worked through all million
+        codes in a few days of a house left half set up, and a setup session
+        is an Administrator. Now 20 wrong tries in all, from anywhere, and
+        the code is replaced; the new one is in the log (and the window the
+        app was started in), where the owner reads it. True when it changed."""
+        with self.lock:
+            self._setup_wrong += 1
+            if self._setup_wrong < self.SETUP_CODE_TRIES:
+                return False
+            self._setup_wrong = 0
+            self.setup_code = f"{pysecrets.randbelow(10**6):06d}"
+            return True
 
     # ---------------------------------------------------------------- database
     def _connect(self):
@@ -603,7 +677,7 @@ class Store:
         return con.execute("SELECT count(*) FROM users WHERE role='admin' AND disabled=0").fetchone()[0]
 
     def save_user(self, uid: str | None, username: str, role: str, disabled: bool = False,
-                  password: str | None = None, keep_token: str | None = None) -> dict:
+                  password: str | None = None, keep_token: str | None = None, checked_hash: str | None = None) -> dict:
         """Create (uid None) or change an account. Raises ValueError with a
         message for the person. At least one active Administrator always
         remains. Any change to an existing account signs it out everywhere
@@ -624,6 +698,10 @@ class Store:
                 old = con.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone() if uid else None
                 if uid and not old:
                     raise ValueError("That account no longer exists.")
+                if old and checked_hash is not None and not hmac.compare_digest(str(old[2]), str(checked_hash)):
+                    # 4.45.26: "my current password is..." was checked against
+                    # a password that has been changed since
+                    raise ValueError("Your password was changed somewhere else a moment ago. Sign in again.")
                 dup = con.execute("SELECT id FROM users WHERE username=?", (username,)).fetchone()
                 if dup and dup[0] != uid:
                     raise ValueError("That user name is taken.")
@@ -663,10 +741,16 @@ class Store:
                 con.execute("ROLLBACK")
                 raise
 
-    def set_password_hash(self, uid: str, new_hash: str):
-        """Silent upgrade of an older hash at sign-in (no sign-outs)."""
+    def set_password_hash(self, uid: str, new_hash: str, was: str | None = None) -> bool:
+        """Silent upgrade of an older hash at sign-in (no sign-outs).
+        4.45.26: only over the hash that was checked (`was`). A password
+        changed while the old one was being checked is not written over
+        with the old one again. True when it was stored."""
         with self.lock:
-            self.con.execute("UPDATE users SET password_hash=? WHERE id=?", (new_hash, uid))
+            if was is None:
+                return bool(self.con.execute("UPDATE users SET password_hash=? WHERE id=?", (new_hash, uid)).rowcount)
+            return bool(self.con.execute("UPDATE users SET password_hash=? WHERE id=? AND password_hash=?",
+                                         (new_hash, uid, was)).rowcount)
 
     def end_user_sessions(self, uid: str, keep_token: str | None = None):
         keep = hashlib.sha256(keep_token.encode()).hexdigest() if keep_token else None
@@ -872,29 +956,46 @@ class Store:
             logging.getLogger("eaveluxos").warning("Couldn't update %s (%s); the settings were saved.",
                                                    self.last_good_path.name, e)
 
+    def stamp(self) -> str:
+        """Changes whenever the settings, a secret or an account does
+        (4.45.19): what a look at a backup was made against."""
+        with self.lock:
+            users = json.dumps(self.export_users(), sort_keys=True)
+            text = f"{self._get_meta('rev')}|{self._get_meta('secrets_rev')}|{users}"
+        return hashlib.sha256(text.encode()).hexdigest()[:24]
+
     def restore_all(self, settings: dict, secrets: dict | None = None, users: list | None = None,
-                    before_commit=None, on_rollback=None) -> int:
+                    before_commit=None, on_rollback=None, expect_stamp: str | None = None) -> int:
         """4.45.16: a backup's settings, secrets and accounts in ONE database
         transaction, so a backup that is refused part-way (an account list
         with no Administrator) changes nothing. They used to be three saves:
         the settings and secrets were already replaced when the accounts
         were refused. users None: the accounts here are kept.
-        before_commit (4.45.17): called with everything written and not yet
-        committed (the photos are swapped in there); if it or the commit
-        fails, on_rollback is called after the database is put back."""
+        before_commit (4.45.17): called with the revision about to be
+        committed, everything written and not yet committed (the photos are
+        swapped in there); if it or the commit fails, on_rollback is called
+        after the database is put back."""
         clean = self.check_users(users) if users is not None else None
         with self.lock:
             con = self.con
             con.execute("BEGIN IMMEDIATE")
             try:
                 cur = int(self._get_meta("rev") or 0)
+                # 4.45.18: a restore is made from the settings as they were
+                # when it began (it keeps this computer's address and port);
+                # a save that came in since is not written over
+                held = settings.get("_rev")
+                if isinstance(held, int) and not isinstance(held, bool) and held != cur:
+                    raise Conflict()
+                if expect_stamp is not None and expect_stamp != self.stamp():
+                    raise Conflict()                 # a secret or an account changed since the look
                 data = self._settings_in(con, settings, cur)
                 if secrets:
                     self._secrets_in(con, secrets)
                 if clean is not None:
                     self._users_in(con, clean)
                 if before_commit is not None:
-                    before_commit()
+                    before_commit(cur + 1)
                 con.execute("COMMIT")
             except BaseException:
                 try:
@@ -997,6 +1098,25 @@ class Store:
                              (hashlib.sha256(token.encode()).hexdigest(), label[:80], now, now + idle, user_id))
         return token
 
+    def new_session_for(self, label: str, user_id: str, checked_hash: str) -> str | None:
+        """4.45.26: a sign-in's session, made only if the account is still
+        there, still turned on, and still has the password that was just
+        checked. Checking a password takes a moment and is done outside the
+        lock; a sign-in begun with the old password could finish after the
+        password was changed (or the account turned off or deleted) and be
+        given a session all the same. None when it no longer holds."""
+        token = pysecrets.token_urlsafe(32)
+        now = time.time()
+        idle = self.session_idle_hours() * 3600
+        with self.lock:
+            row = self.con.execute("SELECT password_hash, disabled FROM users WHERE id=?", (user_id,)).fetchone()
+            if not row or row[1] or not hmac.compare_digest(str(row[0]), str(checked_hash)):
+                return None
+            self.con.execute("DELETE FROM sessions WHERE expires <= ?", (now,))
+            self.con.execute("INSERT INTO sessions(hash, label, created, expires, user_id) VALUES(?, ?, ?, ?, ?)",
+                             (hashlib.sha256(token.encode()).hexdigest(), label[:80], now, now + idle, user_id))
+        return token
+
     SETUP_USER = {"id": None, "username": "setup", "role": "admin", "disabled": False, "setup": True}
 
     def session_user(self, token: str | None) -> dict | None:
@@ -1067,6 +1187,20 @@ class Store:
                 created = float(u.get("created") or time.time())
             except (TypeError, ValueError):
                 raise ValueError("An account in the backup is malformed.") from None
+            # 4.45.26: refused, not cut to fit. An empty id was taken (its
+            # sign-in then led nowhere), and a name or password longer than
+            # the app keeps was cut short and stored as something else.
+            name = u["username"].strip().lower()
+            if not (1 <= len(u["id"]) <= 64 and u["id"] == u["id"].strip() and u["id"].isprintable()
+                    and 1 <= len(name) <= 64 and name.isprintable() and not any(ch.isspace() for ch in name)
+                    and len(u["password_hash"]) <= 400 and created == created and abs(created) != float("inf")
+                    and isinstance(u.get("disabled", False), (bool, int))):
+                raise ValueError("An account in the backup is malformed.")
+            if not usable_hash(u["password_hash"]):
+                # 4.45.18: any text was taken as a password, so a damaged
+                # backup could put back an Administrator nobody can sign in
+                # as, or one whose sign-in asks for gigabytes of memory
+                raise ValueError("An account in the backup has a password that can't be used.")
             clean.append((u["id"][:64], u["username"].strip().lower()[:64], u["password_hash"][:400], u["role"],
                           1 if u.get("disabled") else 0, created))
         if clean and not any(r[3] == "admin" and not r[4] for r in clean):

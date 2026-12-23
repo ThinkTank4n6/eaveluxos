@@ -237,9 +237,14 @@ class Effect:
         """gamma: correct custom colors for the LEDs (see gamma_correct),
         unless the pattern asks for exact colors (for example one brought
         over from the Trimlight app, whose values were tuned on the lights)."""
+        if not isinstance(c, dict):
+            raise ConfigError(f"effects.{key}: a pattern must be an object")
         if c.get("exact_colors"):
             gamma = None
-        label = c.get("label", key.replace("_", " ").capitalize())
+        label = c.get("label")
+        if label is None:                             # (a pattern saved with no label keeps working)
+            label = key.replace("_", " ").capitalize()
+        label = _text(label, f"effects.{key}", "label")
         speed = int(c.get("speed", 100))
         bright = int(c.get("brightness", 200))
         for name, v, lo, hi in (("speed", speed, 0, 255), ("brightness", bright, 0, 255)):
@@ -270,6 +275,8 @@ class Effect:
                 "pixelLen": pl, "reverse": bool(c.get("reverse", False))})
         if "colors" in c:
             colors = c["colors"]
+            if not isinstance(colors, list):          # 4.45.23: "x" or {"x": 1} was read as one color
+                raise ConfigError(f"effects.{key}: colors must be a list")
             if not 1 <= len(colors) <= 30:
                 raise ConfigError(f"effects.{key}: give 1-30 colors")
             counts = c.get("counts") or [3] * len(colors)
@@ -367,6 +374,32 @@ MAX_WINDOW_HOURS = 20
 DEFAULT_PRIORITY_DATED = 200
 DEFAULT_PRIORITY_DAILY = 100
 DEFAULT_PRIORITY_WEATHER = 150
+
+
+NAME_MAX = 200
+
+
+def _pattern_key(k) -> None:
+    """4.45.25: a pattern's key (what rules and buttons call it by) is 1 to
+    200 characters of text with no control characters, and not "__proto__",
+    which a browser reads as something else. The pages make keys from a
+    pattern's name (letters, digits and _), so none of theirs is refused;
+    an empty or 5,000-character one sent by a program was taken and saved."""
+    if not isinstance(k, str) or not 1 <= len(k) <= NAME_MAX or k == "__proto__" or any(ord(ch) < 32 or ord(ch) == 127 for ch in k):
+        raise ConfigError("A pattern's key is 1 to 200 characters of text.")
+
+
+def _text(v, where: str, what: str = "name") -> str:
+    """4.45.23: a name or label is text. Anything else was taken (a list, a
+    number, 5,000 characters), saved, and shown on every screen; two rules
+    named 3 and "x" stopped the scheduler on a house with two controllers
+    (their names are sorted). Nothing the app's own pages send is refused:
+    they only ever send text, far shorter than this."""
+    if not isinstance(v, str):
+        raise ConfigError(f"{where}: the {what} must be text")
+    if len(v) > NAME_MAX:
+        raise ConfigError(f"{where}: the {what} is too long (up to {NAME_MAX} characters)")
+    return v
 
 
 def _levels(c: dict, where: str) -> dict:
@@ -551,7 +584,9 @@ class Rule:
 
     @classmethod
     def from_config(cls, i: int, c: dict, effects: dict) -> "Rule":
-        name = c.get("name") or f"Rule {i + 1}"
+        if not isinstance(c, dict):
+            raise ConfigError(f"Rule {i + 1} must be an object")
+        name = _text(c.get("name", "") if c.get("name") is not None else "", f"Rule {i + 1}") or f"Rule {i + 1}"
         where = f"rule '{name}'"
         for k in ("on", "off", "effect"):
             if k not in c:
@@ -843,7 +878,9 @@ class WeatherRule:
 
     @classmethod
     def from_config(cls, i: int, c: dict, effects: dict) -> "WeatherRule":
-        name = c.get("name") or f"Weather {i + 1}"
+        if not isinstance(c, dict):
+            raise ConfigError(f"Weather rule {i + 1} must be an object")
+        name = _text(c.get("name", "") if c.get("name") is not None else "", f"Weather rule {i + 1}") or f"Weather {i + 1}"
         where = f"weather rule '{name}'"
         when = c.get("when", [])
         when = [when] if isinstance(when, str) else list(when)
@@ -1336,6 +1373,13 @@ def build_config(raw: dict, secrets: dict, need_secrets: bool = True, gamedates:
     """raw: the settings document (same shape as config.toml).
     secrets: client_id, client_secret, ui_password, webhook_token."""
     loc_c = raw.get("location", {})
+    for part in ("location", "effects", "weather", "security", "service", "safety"):
+        if raw.get(part) is not None and not isinstance(raw[part], dict):     # 4.45.23: was an error page, not a message
+            raise ConfigError(f"The {part} settings must be an object.")
+    for part in ("rules", "weather_rules"):
+        if raw.get(part) is not None and not isinstance(raw[part], list):
+            raise ConfigError(f"The {part.replace('_', ' ')} must be a list.")
+    loc_c = loc_c or {}
     try:
         lat, lon = float(loc_c.get("latitude", 0)), float(loc_c.get("longitude", 0))
     except (TypeError, ValueError):
@@ -1358,6 +1402,8 @@ def build_config(raw: dict, secrets: dict, need_secrets: bool = True, gamedates:
     if not eff_c:
         raise SetupNeeded("Create at least one pattern.")
     gamma = color_gamma(raw)
+    for k in eff_c:
+        _pattern_key(k)
     effects = {k: Effect.from_config(k, v, gamma) for k, v in eff_c.items()}
     link_splits(effects)
 
@@ -1380,7 +1426,7 @@ def build_config(raw: dict, secrets: dict, need_secrets: bool = True, gamedates:
     if use not in ("observed", "forecast", "either"):
         raise ConfigError("Weather 'use' must be observed, forecast or either")
     weather = {"enabled": bool(wc.get("enabled", bool(wrules))) and bool(wrules), "use": use,
-               "check_minutes": max(5, int(wc.get("check_minutes", 15))),
+               "check_minutes": max(5, min(1440, int(wc.get("check_minutes", 15)))),
                "contact": str(wc.get("contact", "")).strip()}
 
     sc = raw.get("security", {})
@@ -1417,7 +1463,16 @@ def build_config(raw: dict, secrets: dict, need_secrets: bool = True, gamedates:
     safety = {"enabled": bool(sf.get("enabled", False)) and not PAUSED, "wanted": bool(sf.get("enabled", False)),
               "days": max(1, min(14, int(sf.get("days", 7))))}
 
-    svc = raw.get("service", {})
+    svc = raw.get("service") or {}
+    # 4.45.23: what a backup or a hand-edited file could carry in, and the
+    # app then couldn't start with (a port of -1, an address that isn't
+    # text). The app's own pages never send these: it keeps its own.
+    port = svc.get("web_port", 8787)
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ConfigError("The web port must be a whole number from 1 to 65535.")
+    host = svc.get("web_host", "0.0.0.0")
+    if not isinstance(host, str) or not re.fullmatch(r"[A-Za-z0-9.:\-]{0,253}", host):
+        raise ConfigError("The address the app listens on must be an address like 0.0.0.0 or 127.0.0.1.")
     cid = (os.environ.get("TRIMLIGHT_CLIENT_ID") or secrets.get("client_id") or "").strip()
     secret = (os.environ.get("TRIMLIGHT_CLIENT_SECRET") or secrets.get("client_secret") or "").strip()
     if need_secrets and not (cid and secret):
@@ -1456,7 +1511,8 @@ def build_config(raw: dict, secrets: dict, need_secrets: bool = True, gamedates:
         devices=[str(d) for d in svc.get("devices", [])],
         web_host=str(svc.get("web_host", "0.0.0.0")),
         web_port=int(svc.get("web_port", 8787)),
-        interval=max(5, int(svc.get("check_interval_seconds", 20))),
+        # 4.45.23: no upper end; a huge number meant the schedule was looked at about never
+        interval=max(5, min(300, int(svc.get("check_interval_seconds", 20)))),
         client_id=cid, client_secret=secret,
         ui_password=os.environ.get("TRIMLIGHT_UI_PASSWORD") or None,
         webhook_token=hook,

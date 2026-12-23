@@ -820,6 +820,8 @@ class Link:
                 if not chunk:
                     raise LinkError("The controller closed the connection.")
                 self.buf += chunk
+                if len(self.buf) > 4 * MAX_FRAME:      # 4.45.23: as _wait has it; this one had no end
+                    raise LinkError("The controller sent too much.")
         except (BlockingIOError, socket.timeout):
             pass
         except OSError as e:

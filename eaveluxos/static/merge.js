@@ -18,6 +18,7 @@
   function diff(base, next, path = [], out = []) {
     for (const k of new Set([...Object.keys(base || {}), ...Object.keys(next || {})])) {
       if (!path.length && k === '_rev') continue;
+      if (k === '__proto__') continue;        // 4.45.25: never a path into Object.prototype
       const a = base ? base[k] : undefined, b = next ? next[k] : undefined;
       if (isObj(a) && isObj(b)) diff(a, b, [...path, k], out);
       else if (JSON.stringify(a) !== JSON.stringify(b)) out.push([[...path, k], b === undefined ? DELETED : copy(b)]);
@@ -27,6 +28,7 @@
 
   function apply(doc, changes) {
     for (const [path, v] of changes) {
+      if (path.includes('__proto__')) continue;
       let o = doc;
       for (const k of path.slice(0, -1)) { if (!isObj(o[k])) o[k] = {}; o = o[k]; }
       const last = path[path.length - 1];

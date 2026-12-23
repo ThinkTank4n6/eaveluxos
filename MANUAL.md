@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.17 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.29 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,106 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.29: the packages the app is built with**
+- The downloads and the Docker image are built with current versions of
+  the image and encryption libraries; the ones they had stood at since
+  late 2024 have published security faults.
+- An uploaded house photo is read on this computer only if it is a JPEG,
+  PNG or WebP. Any other kind is shrunk by the browser, as a photo this
+  computer couldn't read always was.
+
+**4.45.28: privacy, and what the app takes from the network**
+- While an automation started by someone arriving or leaving runs, a
+  Viewer sees "An automation", not its name or its pattern.
+- The report for support also leaves out the longer kind of internet
+  address, network adapters' own addresses, and this computer's folders
+  and user name. It says which names it keeps (patterns, rules,
+  automations and zones).
+- The camera check goes straight to the camera, never through a proxy.
+
+**4.45.27: putting a backup back (a second audit's findings)**
+- If a backup can't be put back and a house photo from before can't be
+  put back either (a full disk), the app says so and puts the photo back
+  at the next start. It used to say "Nothing was changed".
+- A house photo added or replaced after you looked at what a backup would
+  replace is no longer written over; the app asks you to look again.
+
+**4.45.26: signing in (a second audit's findings)**
+- A sign-in started with an old password, a moment before the password
+  was changed, is no longer let in.
+- Two passwords are checked at a time (each takes 32 MB of memory on
+  purpose). Many sign-ins sent together wait their turn; if the wait is
+  long the app says to try again.
+- A backup whose Administrator could never sign in (a damaged password,
+  or no id) is refused before anything is changed.
+
+**4.45.25: the pages and every dialog**
+- In Create, the moving preview of a Solid fade pattern could stay blank.
+  It runs now.
+- "Is that the right controller?" shows a controller's name as text,
+  whatever characters are in it.
+- A share code or a community pattern with a number no program can hold
+  gets a message, not an error page.
+- On a phone, this manual fits the screen; a wide table scrolls sideways
+  in its own box.
+
+**4.45.24: the rest of the server read line by line**
+- With the backup timer paused, "Turn them off" no longer sets the
+  Trimlight app's daily timers through Trimlight's cloud; it says to do
+  it in the Trimlight Edge app.
+- In a container, the times of the last update check, the audit log's
+  download and an export are the home's, not UTC.
+
+**4.45.23: signed updates; the scheduler read line by line**
+- An update can now be checked against the project's own signature, made
+  with a key that isn't kept on GitHub. It starts once the project has
+  made its key; until then updates are checked as before.
+- A request or backup holding a number that isn't one (NaN) is refused;
+  one used to be saved, and no screen would open after it.
+- Names and labels must be text.
+
+**4.45.22: an audit of the whole program**
+- Another website's page, open on the app computer, can no longer ask
+  this app anything.
+- The setup code is replaced after 20 wrong tries.
+- Viewer accounts are no longer shown the names under Who's home on
+  Setup › This phone.
+
+**4.45.21: a button doesn't wait out the controller's 12 seconds**
+- When the controller ignores a request, the app waits 12 seconds and
+  asks again. A button pressed during that wait now goes out at once; it
+  used to wait, and the older order was sent again first.
+- A screen that was slow to load can no longer appear over the one you
+  opened after it, and a screen that can't be opened says so, with
+  **Try again**.
+- With a keyboard, the first Tab offers **Skip to the main content**.
+
+**4.45.20: quick changes are saved as shown**
+- A box ticked and unticked quickly is saved the way it shows.
+- A button pressed while a fade is being tried, or while another
+  controller is still being sent to, wins at once.
+- Home's **All patterns** and **Activity** stay open when the page
+  refreshes.
+
+**4.45.19: buttons first, a look before a backup goes back**
+- **A button press no longer waits** behind a send that's failing or
+  behind the scheduler's read-back.
+- **Put it back** (an encrypted backup) first shows what the backup holds
+  and what it replaces; nothing is changed until you confirm.
+- **Download a report for support** on Setup › Controller health: what
+  someone helping needs, with keys, passwords, addresses and names left out.
+- Esc on a "Continue?" box means Cancel; "Who wins tonight" shows the
+  lights' own time wherever you look from.
+
+**4.45.18: a second review of the network check and of backups**
+- The network check also starts when the app can't get the list of
+  controllers (as at start-up with no network), never runs twice at once,
+  and says what it saw as clues, not blame. **Setup › Controller health**
+  shows it first, with **Checking…** while it runs.
+- **Putting a backup back**: a save made meanwhile isn't written over; an
+  account whose password can't be used is refused; a restore cut off by a
+  power failure is finished or undone at the next start.
 
 **4.45.17: a network self-check**
 - When requests keep timing out, the app works out whether it's this
@@ -3635,7 +3735,8 @@ commands on, and two or more controllers showing EaveLuxOS's patterns.
 and its firmware (from Trimlight's cloud); how many requests this app sent
 it today and how many worked, its typical answer time, and how many worked
 this week; a bar for each of the last 14 days (failed ones in red); the last
-problem and when; and its answer time on your home network. **Check now**
+problem and when; and its answer time on your home network. **Check controllers**
+(**Check now** before 4.45.18)
 asks the cloud again, reads each controller and greets it on your home
 network. Kept in the data folder (`health.json`).
 
@@ -3649,25 +3750,45 @@ same rule as the cloud check, and the lights are set again. Each
 controller's card here shows the last answer and when. A controller whose
 answer is cut short (a long pattern list) still tells its switch.
 
+**Download a report for support (4.45.19, Administrators).** A file to
+send to whoever is helping you: the app's version and the system it runs
+on, each controller's firmware and how it has been answering, the last
+network check and the recent events. It leaves out keys and passwords,
+every address, controller names and numbers, the names of the people who
+live here, every event about who's home, and (4.45.28) this computer's
+folders and user name; settings appear as counts and yes or no. The names
+you gave patterns, rules, automations and zones stay where an event
+mentions one: change the name first if it says something private. Open it in any text editor to see exactly what you're sending.
+
 **This computer's network (4.45.17).** When two requests to Trimlight's
 cloud in a row end in a network error, the app checks for itself what's
 wrong, once and then at most every half hour, and writes the answer here
 and in the log ("Network check: …"). **Check the network now** does it
 when you ask. It can take half a minute. What it says:
 
-| It says | What it found |
+| It says | What it saw, and what that usually means |
 |---|---|
 | This computer has no network connection | The computer has no address: Wi-Fi off, cable out, adapter asleep. |
-| Can't reach its own router | It has an address but the router doesn't answer: the computer's connection. |
-| Reaches its router, but neither Trimlight nor GitHub answered | The internet connection behind the router looks down. |
-| The computer is online but none of this app's connections get through | The computer's own `ping` gets answers and this app doesn't. Restart EaveLuxOS, not the computer; if that cures it, send the log. |
-| The internet works but Trimlight's cloud didn't | Trimlight's end. Nothing to do here. |
-| Works right now | The failures were at the other end, or have passed. |
+| Got no answer from its own router | It has an address, the router didn't answer a ping and nothing connected: usually the computer's own connection. A few routers are set not to answer a ping. |
+| Reaches its router, but neither Trimlight nor GitHub connected | The internet connection behind the router looks down. |
+| The computer's own ping reached Trimlight, but none of this app's connections opened | Restart EaveLuxOS, not the computer; if that cures it, send the log. If it doesn't, look at firewall or security software. |
+| GitHub connected but Trimlight's cloud didn't | Most likely Trimlight's end. A filter that blocks only Trimlight would look the same. |
+| The internet works, but a controller didn't answer a ping (4.45.18) | That controller: its power, its Wi-Fi, or a saved address that's no longer its own. |
+| Works right now | The failures were at the other end, or have passed. It checks that connections open, not that Trimlight's service answers properly. |
 
-It also says when a controller is saved at an address on a different
-network from this computer's (the computer at 10.140.1.129, the controller
-saved at 192.168.1.134): one can't reach the other until both are on the
-same network or the controller's current address is saved.
+These are clues, not proof (4.45.18): a ping can be switched off, and a
+connection that opens says nothing about the service behind it. A check
+asked for with the button and one the app starts by itself never run
+together; while one runs the button says **Checking…**, and you can leave
+the page. In Docker the check runs inside the container: it sees the
+container's own network, and `ping` may not be there.
+
+When a controller doesn't answer and is saved at an address that looks
+like a different network from this computer's (the computer at
+10.140.1.129, the controller saved at 192.168.1.134), it says so: put both
+on the same network, or save the controller's current address. It isn't
+said for a controller that answers, since some homes join two networks
+through the router.
 
 What it does: asks the system which address this computer uses; looks up
 Trimlight's name and opens a connection to Trimlight and to GitHub (the
@@ -4171,7 +4292,12 @@ EaveLuxOS up again on another computer, locked with a passphrase of at least
 accounts (with their passwords, still hashed) and, if you tick it, the house
 photos (up to 50 MB). Keep the passphrase safe: a backup can't be opened
 without it, by you or anyone else. To use it, open **Put a backup back**,
-choose the file and type the passphrase. The settings are replaced (the
+choose the file and type the passphrase. **Put it back** first shows what
+the backup holds (4.45.19): when it was made, how many patterns, rules and
+automations it has and how many are here now, whether its accounts and its
+Trimlight keys replace yours, and its photos. Nothing is changed until you
+choose **Put it back** there; if the settings here change in between, it
+asks you to look again. The settings are replaced (the
 current ones stay in Version history); only the app's own address and port
 stay as they are on this computer. Which controllers this app runs
 (**Controlled by this app**) comes from the backup (4.45.14; before, a
@@ -4179,7 +4305,9 @@ backup put back on a new computer ran every controller in the account). With
 the accounts, everyone signs in again. A wrong passphrase, or a file that was
 changed, is refused. A backup that's refused for any reason (its accounts
 have no Administrator that's turned on, a photo is damaged) changes nothing
-on this computer (4.45.16). In the container (Docker), a backup can be at
+on this computer (4.45.16). If the app stops in the middle of one (the
+power goes), the next start finishes it or puts the house photos from
+before back, and the log says which (4.45.18). In the container (Docker), a backup can be at
 most 24 MB, so leave the photos out there if it says it's too big (4.45.17).
 
 **Away from home** (4.27): use EaveLuxOS from anywhere, without opening it to

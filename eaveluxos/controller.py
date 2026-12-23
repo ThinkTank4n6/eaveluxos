@@ -147,6 +147,18 @@ class Target:
     part_keys: dict | None = None  # 4.8: deviceId -> what that controller shows, as a key (unchanged: not sent again)
 
 
+from . import newer  # noqa: E402
+from .commandgate import BUTTON, HOUSEKEEPING, SCHEDULE, CommandGate  # noqa: E402
+
+
+class Superseded(newer.Newer):
+    """An order to the lights was replaced by a newer one while it went out (4.45.20)."""
+
+
+class Yield(Exception):
+    """The read-back gave way to a button press; it's done again soon (4.45.20)."""
+
+
 class Controller:
     def __init__(self, cfg, api: TrimlightAPI, weather: WeatherService | None = None, safety=None, data_dir=None):
         self.cfg = cfg
@@ -195,7 +207,8 @@ class Controller:
         self.safety = safety                  # SafetyNet or None
         self.weather_match = None             # name of the matching weather rule, for display
         self.known_on = False                 # True once we've switched the controller on
-        self.apply_lock = threading.Lock()    # serializes commands to the cloud
+        self.apply_lock = CommandGate()       # one thing at a time for the controllers, buttons first (4.45.19)
+        self.change_gen = 0                   # counts every new wish for the lights (_kick)
         self.last_verify = 0.0
         self.mismatches = 0
         # 4.36: the home-network check while the cloud can't be read
@@ -456,8 +469,13 @@ class Controller:
         if self.devices:
             return
         cache = self._devices_cache()
+        api = self.api
+        # 4.45.20: which Trimlight account the list is from, kept with it.
+        # A list kept before the keys were changed belonged to the other
+        # account's controllers; with the cloud down it was still used.
+        account = hashlib.sha256(str(getattr(self.cfg, "client_id", "") or "").encode()).hexdigest()[:16]
         try:
-            found = self.api.list_devices()
+            found = api.list_devices()
         except TrimlightError as e:
             # 4.17: no internet (or Trimlight's cloud down) when the app starts:
             # with Local mode on, the controllers listed last time are enough to
@@ -466,7 +484,9 @@ class Controller:
             if self.lan is not None and cache and os.path.isfile(cache):
                 try:
                     with open(cache, encoding="utf-8") as f:
-                        found = [d for d in json.load(f) if isinstance(d, dict) and isinstance(d.get("deviceId"), str)]
+                        found = [d for d in json.load(f) if isinstance(d, dict) and isinstance(d.get("deviceId"), str)
+                                 # (one kept by a version before 4.45.20 names no account: used as before)
+                                 and d.get("account") in (None, account)]
                 except (OSError, ValueError):
                     found = None
             if not found:
@@ -481,13 +501,19 @@ class Controller:
             self._cache_noted = False
             if cache:
                 try:
-                    keep = [{k: d.get(k) for k in ("deviceId", "name", "fwVersionName") if k in d} for d in found]
+                    keep = [{**{k: d.get(k) for k in ("deviceId", "name", "fwVersionName") if k in d}, "account": account}
+                            for d in found]
                     tmp = cache + f".{os.getpid()}.tmp"
                     with open(tmp, "w", encoding="utf-8") as f:
                         json.dump(keep, f)
                     os.replace(tmp, cache)
                 except OSError:
                     pass
+        if api is not self.api:
+            # 4.45.20: the Trimlight keys were changed while this list was on
+            # its way; it's the other account's. Listed again on the next pass
+            # (as a failure, so nothing is taken as sent to controllers not listed).
+            raise TrimlightError("The Trimlight keys changed while the controllers were being listed; listing them again.")
         self.account = list(found)
         if self.cfg.devices:
             wanted = set(self.cfg.devices)
@@ -629,6 +655,8 @@ class Controller:
             gen = getattr(self, "change_gen", 0)
             try:
                 self.lan.fade(dev, fr, 1 / transitions.FPS, cancel=lambda: getattr(self, "change_gen", 0) != gen)
+            except newer.Newer:
+                raise                       # 4.45.21: dropped for something newer, not a fade that failed
             except Exception as e:          # a fade never stops the change itself
                 log.warning("Fade on %s failed: %s", dev, e)
 
@@ -655,13 +683,17 @@ class Controller:
                     if stop.is_set():
                         return
                     if prev is not None and fade and self.lan is not None:
-                        with self.apply_lock:
+                        with self.apply_lock.turn(SCHEDULE, "a fade"):
                             for d in self.devices:
                                 self._fade(d["deviceId"], prev, dict(e.payload), fade)
-                    if stop.is_set() or (mine is not None and getattr(self, "change_gen", 0) != mine):
-                        return          # Review #1 (4.20): a button pressed during the fade wins
-                    self.manual(True, obj=e, expires_min=10)          # (it sends it)
-                    mine = getattr(self, "change_gen", 0)
+                    if stop.is_set():
+                        return
+                    # Review #1 (4.20): a button pressed during the fade wins.
+                    # 4.45.20: checked and acted on in one step (manual), not
+                    # looked at here and acted on a moment later.
+                    mine = self.manual(True, obj=e, expires_min=10, unless_newer_than=mine)      # (it sends it)
+                    if mine is None:
+                        return
                     self.show_state = {**(self.show_state or {}), "step": i + 1}
                     prev = dict(e.payload)
                     if i < len(effs) - 1:
@@ -708,17 +740,21 @@ class Controller:
             raise ValueError("Choose one of your own patterns: only they can fade.")
         if self.lan is None:
             raise ValueError("Fades go over the home network: turn on Local mode commands first.")
+        with self.lock:
+            wish = self.change_gen
         with self.apply_lock:
             self._ensure_devices()
             for d in self.devices:
                 dev = d["deviceId"]
                 self._fade(dev, self.sent_effect.get(dev) if self.known_on else None, dict(eff.payload), seconds)
-        self.manual(True, key, expires_min=15)
-        self.tick(maintenance=False)
+        # 4.45.20: a button pressed while it faded (Off, another pattern) ended
+        # the fade, and then this showed the pattern being tried over that choice
+        if self.manual(True, key, expires_min=15, unless_newer_than=wish) is None:
+            return {"ok": False, "superseded": True}
         return {"ok": True}
 
     def _apply(self, on: bool, effect, levels: dict | None = None, timer_off: bool = False, delegated: bool = False,
-               skip=frozenset(), fade: float = 0):
+               skip=frozenset(), fade: float = 0, wish=None):
         """timer_off: when off, use Timer mode (safety net) instead of Off.
         delegated: lights on, run by the controller's own timer (Timer mode).
         Returns whether the controllers are now switched on by this app; the
@@ -732,7 +768,13 @@ class Controller:
             self.status_cache["at"] = 0.0
             return False
         some_off = False
-        for d in self.devices:
+        for i, d in enumerate(self.devices):
+            # 4.45.20: with more than one controller, a button pressed while
+            # the first was being sent to waited for the rest of an order it
+            # had replaced. Between controllers (never part-way through one)
+            # the older order stops, and the newer one is sent to them all.
+            if i and wish is not None and (self.apply_gen, self.change_gen) != wish:
+                raise Superseded()
             dev = d["deviceId"]
             if dev in skip:
                 # 4.8: this controller already shows its part (only another
@@ -1055,7 +1097,8 @@ class Controller:
                 eff, _ = self._own_part(eff, dev, {})
                 parts[dev], levels_of[dev] = eff, {}
                 info[dev] = {"on": eff is not None, "effect": eff.label if eff else None, "rule": None,
-                             "manual": True, "until": wd.end if wd else None}
+                             "manual": True, "until": wd.end if wd else None,
+                             **({"private": True} if o.get("private") else {})}
                 keys.append(f"{dev}=manual|{o['on']}|{o.get('effect')}|{o['since'].isoformat()}|{o.get('n', 0)}")
                 reasons.add("manual")
                 if wd:
@@ -1131,7 +1174,7 @@ class Controller:
         the read-back and safety-net copy (a dozen cloud calls) are left to
         the scheduler's own pass a few seconds later, so a button press never
         waits on them."""
-        with self.apply_lock:
+        with self.apply_lock.turn(SCHEDULE if maintenance else BUTTON, "the schedule" if maintenance else "a change"):
             if not self.devices and time.time() >= self.next_try:
                 # 4.8: each controller's own rules need to know them first. Not
                 # while waiting out a failure (review #1): that asked the cloud
@@ -1144,6 +1187,7 @@ class Controller:
                 t = self._target()
                 due = t.key != self.applied_key and time.time() >= self.next_try
                 gen = self.apply_gen
+                wish = self.change_gen
                 skip = frozenset(dev for dev, k in (t.part_keys or {}).items()
                                  if self.applied_key is not None and self.applied_parts.get(dev) == k)
             if t.hands_off and self.safety:
@@ -1178,8 +1222,12 @@ class Controller:
                         # on/off itself, not just the pattern: the lights may
                         # have been turned off (or on) outside this app since
                         self.known_on = False
-                    switched_on = self._apply(t.on, t.effect, t.levels, timer_off=t.key == "off|timer",
-                                              delegated=t.delegated, skip=skip, fade=fade)
+                    # 4.45.21: a wait before a second try (12 s when the
+                    # controller ignored the first) ends at once when a newer
+                    # order is asked for, in place of holding it up
+                    with newer.scope(lambda: (self.apply_gen, self.change_gen) != (gen, wish)):
+                        switched_on = self._apply(t.on, t.effect, t.levels, timer_off=t.key == "off|timer",
+                                                  delegated=t.delegated, skip=skip, fade=fade, wish=(gen, wish))
                     with self.lock:
                         if self.apply_gen == gen:
                             self.applied_key = t.key
@@ -1202,17 +1250,53 @@ class Controller:
                         self.note(f"Lights {what} [{t.source or t.reason}]")
                         if t.reason == "flash" and self.flash is not None:
                             self.flash["noted"] = True
+                except newer.Newer:              # Superseded too: between controllers, or in a wait before a second try
+                    with self.lock:                  # part of an older order went out: the newer one in full, now
+                        self.applied_key, self.applied_parts, self.known_on = None, {}, False
+                    self.wake.set()
                 except TrimlightError as e:
+                    with self.lock:
+                        self.known_on = False
+                        replaced = self.change_gen != wish or self.apply_gen != gen
+                        if not replaced:
+                            self.fail_count += 1
+                            wait = min(300, 30 * 2 ** (self.fail_count - 1))
+                            self.next_try = time.time() + wait
+                        self.last_error = str(e)
+                    # 4.45.19: a button pressed while this send was failing
+                    # had cleared the wait; the failure then set it again, so
+                    # the new choice waited 30 seconds or more behind a send
+                    # it had replaced (tests/repro_min_stale_failure_delay.py)
+                    self.note(f"Couldn't reach the lights: {e}. " + ("A newer change is sent next." if replaced
+                                                                    else f"Retrying in {wait}s."), logging.WARNING)
+                except Exception as e:
+                    # 4.45.23: anything else that went wrong while sending (a
+                    # saved pattern Trimlight listed without a number, say)
+                    # left the scheduler trying again every few seconds with
+                    # a page of error in the log each time, and nothing on
+                    # Home. It now waits like any other failure and says so.
+                    # A button's own press still gets the error itself.
                     with self.lock:
                         self.known_on = False
                         self.fail_count += 1
                         wait = min(300, 30 * 2 ** (self.fail_count - 1))
                         self.next_try = time.time() + wait
-                        self.last_error = str(e)
-                    self.note(f"Couldn't reach the lights: {e}. Retrying in {wait}s.", logging.WARNING)
-            if maintenance:
-                self._maintenance(t)
-                self._holiday_morning()
+                        self.last_error = f"Something unexpected went wrong sending to the lights: {e}"
+                    log.exception("Unexpected trouble sending to the lights")
+                    self.note(f"{self.last_error}. Retrying in {wait}s.", logging.WARNING)
+                    if not maintenance:
+                        raise
+        if maintenance:
+            # 4.45.19: its own turn, after anyone waiting with a button or the
+            # schedule. It used to run inside the turn above, so a button
+            # press waited behind the read-back. What the lights should be
+            # is worked out again: never the read-back of a target since replaced.
+            with self.apply_lock.turn(HOUSEKEEPING, "the read-back"):
+                with self.lock:
+                    t = self._target(commit=False)
+                if not t.hands_off:
+                    self._maintenance(t)
+                    self._holiday_morning()
 
     HOLIDAY_MORNING = 6      # o'clock: the holiday's playlist is announced (3.19)
 
@@ -1293,7 +1377,11 @@ class Controller:
     def _read_devices(self) -> list[dict]:
         """Ask every controller for its state (this also sends it today's time)."""
         out, gone = [], None
-        for d in self.devices:
+        for i, d in enumerate(self.devices):
+            # 4.45.20: between controllers, a button press waiting goes first.
+            # Only reading here, so nothing is left half-done.
+            if i and self.apply_lock.button_waiting():
+                raise Yield()
             try:
                 det = self.api.get_device(d["deviceId"], self.cfg.loc.now())
             except TrimlightError as e:
@@ -1335,20 +1423,39 @@ class Controller:
         flapping."""
         now = time.time()
         today = self.cfg.loc.now().date()
+        with self.lock:
+            wish = (self.apply_gen, self.change_gen)
         self._safety_step(now)
         # 4.15: while a controller is offline (a power cut), look every minute
         every = OFFLINE_VERIFY_EVERY if self.offline else VERIFY_EVERY
         if not self.devices or (now - self.last_verify < every and self.last_clock_sync == today):
             return
+        before = self.last_verify
         self.last_verify = now
+        # 4.45.21: the read-back only reads, so its waits before a second
+        # try give way to a button press or any newer order (it used to give
+        # way only between controllers: with one controller, never)
+        def give_way():
+            return self.apply_lock.button_waiting() or (self.apply_gen, self.change_gen) != wish
         try:
-            snap = self._read_devices()
+            with newer.scope(give_way):
+                snap = self._read_devices()
+        except (Yield, newer.Newer):
+            self.last_verify = before            # not read: due again on the next pass
+            self.wake.set()
+            return
         except TrimlightError as e:
             log.debug("controller check failed: %s", e)
             self.read_error = str(e)
             self._lan_watch(t, now)
             return
         with self.lock:
+            if (self.apply_gen, self.change_gen) != wish:
+                # 4.45.19: the lights were asked for something else while this
+                # was read: it's a picture of before, even if the same
+                # choice has come round again. Kept for the page, not judged.
+                self.status_cache = {"at": now, "data": snap}
+                return
             self.lan_wrong = 0
         self.read_error = None
         if getattr(self, "devices_from_cache", False):
@@ -1365,7 +1472,13 @@ class Controller:
         for d in snap:
             if ("switch" in self.lan_sent.get(d["id"], ()) and self.lan is not None
                     and d["switch_raw"] != self.lan_state.get(d["id"])):
-                sw = self.lan.switch(d["id"])
+                try:
+                    with newer.scope(give_way):
+                        sw = self.lan.switch(d["id"])
+                except newer.Newer:
+                    self.last_verify = before    # 4.45.21: as above; all of it again on the next pass
+                    self.wake.set()
+                    return
                 d["lan_switch_raw"] = sw          # 4.34.1: for the log (None: it didn't answer)
                 if sw in (0, 1, 2):           # 4.16.6: 2 is its own Timer mode (Nov 21 capture)
                     d["switch_raw"], d["switch"] = sw, ("off", "on", "timer")[sw]     # Home shows it too (4.4.1)
@@ -1484,22 +1597,31 @@ class Controller:
         with self.lock:
             if t.key != self.applied_key or t.delegated or getattr(t, "music", None) or t.key == "off|timer":
                 return                      # not settled, or the controller's own timers run it
+            wish = (self.apply_gen, self.change_gen)
         self.lan_watch_at = now
         # Review (4.36): on its own thread. A controller that connects but
         # doesn't answer holds a read about 9 seconds; on the scheduler's
         # thread, two of them held the 11:00 PM off ~18 seconds
         # (tests/repro_min_lanwatch_stall.py).
-        self.lan_watch_thread = threading.Thread(target=self._lan_watch_run, args=(t, now), name="lan-watch", daemon=True)
+        self.lan_watch_thread = threading.Thread(target=self._lan_watch_run, args=(t, now, wish), name="lan-watch", daemon=True)
         self.lan_watch_thread.start()
 
-    def _lan_watch_run(self, t, now: float):
+    def _lan_watch_run(self, t, now: float, wish=None):
         try:
-            self._lan_watch_ask(t, now)
+            # 4.45.21: it holds the one connection to the controller while it
+            # waits to ask again; a newer order ends that wait (its answer
+            # would be dropped as stale anyway)
+            with newer.scope(lambda: wish is not None and (self.apply_gen, self.change_gen) != wish):
+                self._lan_watch_ask(t, now, wish)
+        except newer.Newer:
+            pass
         except Exception:                   # (a thread of its own: never silently)
             log.exception("The home-network check failed")
 
-    def _lan_watch_ask(self, t, now: float):
+    def _lan_watch_ask(self, t, now: float, wish=None):
         wrong = []
+        with self.lock:
+            wish = (self.apply_gen, self.change_gen) if wish is None else wish
         for d in list(self.devices):
             dev = d["deviceId"]
             want = 1 if t.on else 0
@@ -1510,8 +1632,8 @@ class Controller:
             if sw is not None and sw != want:
                 wrong.append((d.get("name") or dev, sw, want))
         with self.lock:
-            if t.key != self.applied_key:
-                return                      # the lights moved on while it asked: the answers are stale
+            if t.key != self.applied_key or (self.apply_gen, self.change_gen) != wish:
+                return                      # the lights moved on while it asked (4.45.19: even if they came back): stale
             # review (4.36): counted per target, so a wrong answer before the
             # lights changed doesn't make the first one after it the second
             if self.lan_wrong_key != t.key:
@@ -1703,12 +1825,12 @@ class Controller:
         return ", ".join(f"{d['name']}'s pattern" for d in wrong)
 
     def _kick(self):
-        self.change_gen = getattr(self, "change_gen", 0) + 1    # 4.19: ends a fade under way
+        self.change_gen += 1                                    # 4.19: ends a fade under way; 4.45.19: marks a newer wish
         self.next_try = 0.0
         self.fail_count = 0
 
     def manual(self, on: bool, effect_key: str | None = None, obj=None, expires_min: int | None = None,
-               device: str | None = None):
+               device: str | None = None, unless_newer_than: int | None = None):
         """obj: an unsaved Effect to try out (pattern designer, built-in
         browser, bulb finder). expires_min: previews end by themselves, so a
         forgotten bulb-finder highlight can't replace the lights all night.
@@ -1719,6 +1841,12 @@ class Controller:
         with self.lock:
             if on and obj is None and effect_key not in self.cfg.effects:
                 raise ValueError(f"Unknown pattern '{effect_key}'")
+            # 4.45.20 (a show's next step, a fade's pattern): only if nothing
+            # has been asked of the lights since unless_newer_than was read.
+            # Looked at and acted on under the one lock, so a button pressed
+            # in between can't be written over. None: it wasn't done.
+            if unless_newer_than is not None and self.change_gen != unless_newer_than:
+                return None
             if not expires_min:
                 # Review #3 (4.8): a preview (Try, the bulb finder) ends by
                 # itself and leaves each controller's own choice as it was.
@@ -1753,7 +1881,9 @@ class Controller:
             # lights didn't go off the first time)
             self.applied_key = None
             self._kick()
+            wish = self.change_gen
         self.tick(maintenance=False)
+        return wish
 
     def manual_one(self, dev: str, on: bool | None, effect_key: str | None = None, obj=None,
                    expires_min: int | None = None):
@@ -1807,7 +1937,7 @@ class Controller:
             self._kick()
         self.tick(maintenance=False)
 
-    def flash_one(self, dev: str, obj, seconds: int):
+    def flash_one(self, dev: str, obj, seconds: int, private: bool = False):
         """4.11: an automation's flash on one controller. Like the finder's
         preview, it ends by itself; then that controller goes back to the
         choice it covered (its own, or one made for all of them), or to the
@@ -1828,8 +1958,11 @@ class Controller:
         self.manual_one(dev, True, obj=obj, expires_min=seconds / 60)     # sends; not under the lock
         with self.lock:
             e = self.dev_override.get(dev)
-            if e is not None and prev is not None and e.get("obj") is obj:
-                e["restore"] = prev
+            if e is not None and e.get("obj") is obj:
+                if prev is not None:
+                    e["restore"] = prev
+                if private:
+                    e["private"] = True       # 4.45.28: see start_flash
 
     def end_preview(self, dev: str | None = None):
         """4.16: end a preview now (calibration done, the finder closed): back
@@ -2060,8 +2193,11 @@ class Controller:
         self.tick(maintenance=False)
 
     def start_flash(self, minutes: int | None = None, seconds: int | None = None, effect=None,
-                    label: str | None = None, kind: str = "security", only_if_on: bool = False, quiet: bool = False) -> bool:
+                    label: str | None = None, kind: str = "security", only_if_on: bool = False, quiet: bool = False,
+                    private: bool = False) -> bool:
         """Flash a pattern for a while, then everything returns to normal.
+        private (4.45.28): started by someone arriving or leaving; its name
+        and pattern are not sent to a Viewer (server.viewer_view).
         effect: an Effect (a webhook's pattern, color or zone; a score
         celebration), or None for the security flash pattern. only_if_on:
         skip it when the lights are off (score celebrations in daylight) or a
@@ -2104,6 +2240,7 @@ class Controller:
                 held.append(cur)            # resumes when this shorter one ends
             self.flash_held = held[-MAX_HELD:]
             self.flash = {"until": until, "eff": effect, "label": label, "kind": kind, "rank": rank, "since": time.time(),
+                          **({"private": True} if private else {}),
                           **({"noted": True} if extended and cur.get("noted") else {})}
             self._kick()
             took = f"{secs // 60} min" if secs % 60 == 0 else f"{secs} s"
@@ -2383,7 +2520,8 @@ class Controller:
             "rotation": rot, "weather": wx,
             "flash": {"available": bool(self.cfg.security["effect"]), "minutes": self.cfg.security["minutes"],
                       "active": t.reason == "flash", "until": fmt(t.until) if t.reason == "flash" else None,
-                      "label": t.source if t.reason == "flash" else None},
+                      "label": t.source if t.reason == "flash" else None,
+                      "private": bool(t.reason == "flash" and (self.flash or {}).get("private"))},
             "alert": self._alert_status(now, fmt, t),
             "holiday": self.holiday_today(now),
             "override": override,

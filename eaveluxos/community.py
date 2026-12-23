@@ -21,6 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import jsonin
 from .schedule import ConfigError, Effect
 from .trust import CERT_HELP, client_context, is_cert_failure
 from .version import VERSION
@@ -95,7 +96,7 @@ def _fetch_json(url: str, limit: int, opener=None):
     if len(raw) > limit:
         raise CommunityError("The community library sent more data than expected, so it was ignored.")
     try:
-        return json.loads(raw.decode("utf-8"))
+        return jsonin.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         raise CommunityError("The community library sent something that isn't a pattern list.") from None
 
@@ -136,7 +137,7 @@ def clean_pattern(pid: str, data) -> dict:
     p["label"] = _text(p.get("label") or data.get("name") or pid, 60)
     try:
         Effect.from_config("community", p)      # the same check as a pattern saved by hand
-    except (ConfigError, ValueError, TypeError, KeyError) as e:
+    except (ConfigError, ValueError, TypeError, KeyError, OverflowError) as e:
         raise CommunityError(f"That community pattern isn't valid ({e}).") from None
     if "colors" in p:
         p["colors"] = [str(c).upper() for c in p["colors"]]
@@ -164,7 +165,7 @@ def share_file(pattern: dict, name: str, author: str = "", description: str = ""
     p = {"label": name, **{k: v for k, v in pattern.items() if k in PATTERN_KEYS and k != "label" and v is not None}}
     try:
         Effect.from_config("community", p)
-    except (ConfigError, ValueError, TypeError, KeyError) as e:
+    except (ConfigError, ValueError, TypeError, KeyError, OverflowError) as e:
         raise CommunityError(f"That pattern can't be shared ({e}).") from None
     if "colors" in p:
         p["colors"] = [str(c).upper() for c in p["colors"]]

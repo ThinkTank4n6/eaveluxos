@@ -15,6 +15,7 @@ Security model
 - Webhooks use their own token and nothing else.
 """
 import base64
+import contextlib
 import copy
 import hashlib
 import hmac
@@ -46,7 +47,7 @@ from . import safety
 from .safety import SafetyNet
 from .schedule import (CELEBRATE_POINTS, ConfigError, Effect, SetupNeeded, add_real, build_config, calendar_settings, color_gamma,
                        find_look, gamma_correct, tz_info, ts)
-from .store import Conflict, Store, check_password, hash_password, needs_rehash
+from .store import Busy, Conflict, Store, check_password, hash_password, needs_rehash
 
 _DUMMY_HASH = hash_password("timing-equalizer-not-a-password")
 
@@ -72,6 +73,7 @@ def doc_path(name: str) -> Path | None:
 from .version import VERSION  # noqa: E402  (kept importable from here)
 COOKIE = "tls_session"
 MAX_BODY = 2_000_000
+UNSIGNED_BODY_MAX = 64_000      # 4.45.28: from someone not signed in (see _read_raw)
 RESTORE_MAX = 100 * 1024 * 1024        # 4.17: an encrypted backup with photos (at most 50 MB of them, 4.45.16)
 PHOTO_UPLOAD_MAX = 30_000_000   # an original phone photo, sent as is (/api/photo/upload)
 PHOTO_SIDE = 1600
@@ -89,6 +91,16 @@ class PhotoUnreadable(Exception):
         self.code = code
 
 
+# 4.45.29: the kinds of picture this computer reads itself. The image library
+# also reads some forty older and rarer kinds (PSD, TIFF, BMP, FITS, fonts...),
+# and nearly all of its published security faults are in those readers; an
+# uploaded file was handed to whichever one claimed it. Anything else now gets
+# the same answer as a picture it can't read, and the browser shrinks it.
+# (MPO, the two-picture JPEG some phones save, is found by the JPEG reader;
+# naming it here fails, because its reader isn't loaded until then.)
+PHOTO_FORMATS = ("JPEG", "PNG", "WEBP")
+
+
 def shrink_photo(raw: bytes, max_side: int = PHOTO_SIDE) -> bytes:
     """An uploaded photo, turned upright (EXIF), fitted inside max_side and
     saved as JPEG, on this computer's processor. Browsers did this on the
@@ -100,7 +112,7 @@ def shrink_photo(raw: bytes, max_side: int = PHOTO_SIDE) -> bytes:
         raise PhotoUnreadable("This computer has no image library (Pillow).", 501) from None
     Image.MAX_IMAGE_PIXELS = 250_000_000      # 200-megapixel phone photos; the file size is capped too
     try:
-        with Image.open(io.BytesIO(raw)) as im:     # reads only the header so far
+        with Image.open(io.BytesIO(raw), formats=PHOTO_FORMATS) as im:     # reads only the header so far
             if im.format in ("JPEG", "MPO"):           # MPO: the JPEG variant some phones save
                 im.draft("RGB", (max_side, max_side))
             elif im.size[0] * im.size[1] > PHOTO_MAX_PIXELS_FULL_DECODE:
@@ -199,6 +211,7 @@ SENSITIVE = {"/api/credentials", "/api/webhook", "/api/port", "/api/autostart", 
              "/api/ai/settings",      # a paid key: swapping or removing it needs the password (3.18.2)
              "/api/update/install", "/api/update/rollback", "/api/update/auto",   # 4.15: replacing the program
              "/api/tokens", "/api/tokens/revoke", "/api/backup/encrypted", "/api/backup/restore",   # 4.17
+             "/api/backup/preview",   # 4.45.19: it opens the backup, so it asks for the password as restoring does
              "/api/invites",   # 4.29: an invite link makes an account
              "/api/calendar/settings",   # 4.31: the calendar's private address
              "/api/homeassistant/settings",   # 4.37: the MQTT broker's password
@@ -236,7 +249,8 @@ ADMIN_GETS = {"/api/remote", "/api/users", "/api/safety/backup", "/api/backups",
               "/api/invites",                                    # 4.29
               "/api/homeassistant",                              # 4.37
               "/api/camera",                                     # 4.38
-              "/api/safety/timers"}                              # 4.45
+              "/api/safety/timers",                              # 4.45
+              "/api/health/report"}                              # 4.45.19: the report for support
 # Household settings only an Administrator may change. "community" is the
 # address the app computer fetches the pattern library from: anyone who could
 # set it could make this computer request any address on the home network.
@@ -278,6 +292,21 @@ def viewer_view(path: str, out):
         # must be remembered at every new line is the wrong kind of lock
         # (from a second review's version of the fix, which sent none).
         out = {**out, "events": []}
+        # 4.45.28: nor what someone arriving or leaving started. While
+        # "Welcome home" ran, its name and its pattern ("Welcome home ·
+        # Porch") were in what a Viewer was sent: the same news as the
+        # events above. What the lights are doing is said without them.
+        hidden = "An automation"
+        fl, tg = out.get("flash"), out.get("target")
+        if isinstance(fl, dict) and fl.get("private"):
+            out["flash"] = {**fl, "label": hidden}
+            if isinstance(tg, dict):
+                tg = out["target"] = {**tg, "effect": hidden, "effect_key": None, "source": hidden}
+        if isinstance(tg, dict) and isinstance(tg.get("parts"), dict) and any(
+                isinstance(p, dict) and p.get("private") for p in tg["parts"].values()):
+            out["target"] = {**tg, "effect": hidden, "effect_key": None,
+                             "parts": {d: ({**p, "effect": hidden} if isinstance(p, dict) and p.get("private") else p)
+                                       for d, p in tg["parts"].items()}}
     elif path == "/api/export" and isinstance(out, dict) and isinstance(out.get("settings"), dict) \
             and isinstance(out["settings"].get("automations"), list):
         # 4.45.17: missed in 4.45.16 (found in the second version): the
@@ -295,7 +324,8 @@ AUDIT_SKIP = {"/api/mood", "/api/musiclink", "/api/musiczones", "/api/rulecheck"
               "/api/conflicts", "/api/upcoming", "/api/house/tonight", "/api/catalog", "/api/status", "/api/session",
               "/api/devices", "/api/history", "/api/photos", "/api/backups", "/api/backups/patterns", "/api/export",
               "/api/runtime", "/api/timezones", "/api/tzinfo", "/api/health", "/api/triggers", "/api/hook/status",
-              "/api/audit", "/api/studio/compose", "/api/studio/describe"}
+              "/api/audit", "/api/studio/compose", "/api/studio/describe",
+              "/api/backup/preview"}      # 4.45.19: looks, changes nothing
 # Sent many times while a slider moves or a pattern is edited: not each one
 AUDIT_QUIET_ACTIONS = {"levels", "end_preview", "try"}
 AUDIT_NAMES = {"/api/settings": "Changed settings", "/api/import": "Imported settings", "/api/history/restore": "Restored an earlier version",
@@ -316,6 +346,7 @@ AUDIT_NAMES = {"/api/settings": "Changed settings", "/api/import": "Imported set
 # 4.17: never with an API token, whatever its role: accounts, tokens and the app itself
 TOKEN_NEVER = {"/api/users", "/api/users/delete", "/api/password", "/api/tokens", "/api/tokens/revoke", "/api/quit",
                "/api/update/install", "/api/update/rollback", "/api/backup/encrypted", "/api/backup/restore",
+               "/api/backup/preview",
                "/api/sessions/end_all", "/api/session_policy", "/api/import", "/api/history/restore",
                "/api/invites", "/api/invites/cancel"}
 _AUDIT_KEYS = ("action", "effect", "on", "device", "name", "username", "role", "id", "mode", "file", "team", "side",
@@ -579,11 +610,14 @@ class App:
         # 4.45.17: when requests keep timing out, find out whether it's this
         # computer's network, the internet, Trimlight or this app (netcheck.py)
         self.netwatch = netcheck.Watch(self._netcheck_controllers, netcheck.cloud_host(_api.BASE_URL))
-        self._netcheck_lock = threading.Lock()
+        # 4.45.18: one backup, restore or photo change at a time (a restore
+        # swaps the photos in; another one, or an upload, in the middle of
+        # that could leave a mix)
+        self._backup_lock = threading.RLock()
 
         def recorded(dev, path, ms, ok, error=None, code=None):
-            self.health.record(dev, path, ms, ok, error, code)
             self.netwatch.record(ok, error, code)
+            self.health.record(dev, path, ms, ok, error, code)     # (counts only the ones that name a controller)
         _api.RECORDER = recorded
         self.zoneshows = {}           # 4.13: a controller id -> its musicsync.ZoneStreamer while zones follow the music
         self.lan_seen = {}                  # address -> {"ok", "at", "checking", "gen"}: answering there? (4.1.2; 4.5: each address)
@@ -606,6 +640,7 @@ class App:
         self.problem_is_setup = True
         self.thread = None
         self.fails: dict[str, list] = {}
+        self.trying: dict[str, int] = {}       # 4.45.26: password checks under way, by address
         self.fails_lock = threading.Lock()
         self.reauth = _Reauth()              # session hash -> password confirmed until
         self.community = community.Library()  # Patterns › Community (fetched on demand)
@@ -644,7 +679,9 @@ class App:
                 if self.ctrl is not None:
                     self.ctrl.set_stale(str(e))
                 return False
-            except (ConfigError, ValueError, TypeError) as e:
+            except (ConfigError, ValueError, TypeError, AttributeError, KeyError) as e:
+                # (4.45.24: AttributeError and KeyError too; with settings of
+                # the wrong shape already saved, the app couldn't start.)
                 # Not something the save checks let through: the settings held
                 # by the scheduler stay in use (the last ones that worked),
                 # so a fault here can't stop the lights' schedule. Said in the log.
@@ -680,6 +717,11 @@ class App:
         with self.lock:
             self.started = True
             self._start_thread()
+        # 4.45.19: only here, with the web port held, so it's certain no
+        # other copy of the app is in the middle of the restore this would
+        # undo (4.45.18 did it as soon as a copy began to start, port or not)
+        with self._backup_lock:
+            self._finish_restore()
         # not in a test (EAVELUXOS_BACKGROUND=0), where nothing outside is contacted
         self.netwatch.enabled = os.environ.get("EAVELUXOS_BACKGROUND", "1") != "0"
         self.awake.apply()
@@ -744,6 +786,8 @@ class App:
                     or (x.get("type") == "auto" and set(x) == {"type", "id"} and isinstance(x["id"], str) and 1 <= len(x["id"]) <= 40))
                 if not ok:
                     raise ApiError("A Quick button is malformed.")
+        if data.get("service") is not None and not isinstance(data["service"], dict):
+            raise ApiError("The service settings must be an object.")     # 4.45.23: was an error page
         for f in ("unused_ports", "ports_set"):
             up = (data.get("service") or {}).get(f)
             if up is not None and not (isinstance(up, dict) and all(
@@ -782,6 +826,8 @@ class App:
             raise ApiError(str(e))
         probe = copy.deepcopy(data)
         loc = probe.setdefault("location", {})
+        if not isinstance(loc, dict):                 # 4.45.23: was an error page, not a message
+            raise ApiError("The location settings must be an object.")
         try:
             unset = float(loc.get("latitude", 0) or 0) == 0 and float(loc.get("longitude", 0) or 0) == 0
         except (TypeError, ValueError):
@@ -869,7 +915,7 @@ class App:
         seen = set()
         for side in sides:
             if not (isinstance(side, dict) and sid.fullmatch(str(side.get("id", "")))
-                    and 1 <= len(str(side.get("name", ""))) <= 30) or side["id"] in seen:
+                    and isinstance(side.get("name"), str) and 1 <= len(side["name"]) <= 30) or side["id"] in seen:
                 raise ApiError("A house side has an invalid id or name.")
             seen.add(side["id"])
             if not device_ok(side):
@@ -893,9 +939,12 @@ class App:
                 raise ApiError("A version must belong to an elevation, not to another version.")
             if side.get("use") is not None and side["use"] != side["id"] and by_id.get(side["use"], {}).get("of") != side["id"]:
                 raise ApiError("An elevation shows one of its own versions.")
+        if not isinstance(m.get("landmarks", []) or [], list):     # 4.45.23: was an error page, not a message
+            raise ApiError("Landmarks must be a list.")
         for lm in m.get("landmarks", []) or []:
-            if not (isinstance(lm, dict) and isinstance(lm.get("bulb"), int) and 1 <= lm["bulb"] <= 10000
-                    and 1 <= len(str(lm.get("name", "")).strip()) <= 60):
+            if not (isinstance(lm, dict) and isinstance(lm.get("bulb"), int) and not isinstance(lm["bulb"], bool)
+                    and 1 <= lm["bulb"] <= 10000
+                    and isinstance(lm.get("name"), str) and 1 <= len(lm["name"].strip()) <= 60):
                 raise ApiError("Each landmark needs a name (up to 60 characters) and a bulb number.")
             if not device_ok(lm):
                 raise ApiError("A landmark names an invalid controller.")
@@ -941,9 +990,13 @@ class App:
                     if extra:
                         raise ApiError("A roofline section has unknown fields.")
         names = set()
+        if not isinstance(m.get("zones", []) or [], list):
+            raise ApiError("Zones must be a list.")
         for z in m.get("zones", []) or []:
             if not (isinstance(z, dict) and isinstance(z.get("start"), int) and isinstance(z.get("end"), int)
-                    and 1 <= z["start"] <= z["end"] <= 10000 and 1 <= len(str(z.get("name", "")).strip()) <= 60):
+                    and not isinstance(z["start"], bool) and not isinstance(z["end"], bool)
+                    and 1 <= z["start"] <= z["end"] <= 10000
+                    and isinstance(z.get("name"), str) and 1 <= len(z["name"].strip()) <= 60):
                 raise ApiError("Each zone needs a name and a first and last bulb (first not after last).")
             if not device_ok(z):
                 raise ApiError("A zone names an invalid controller.")
@@ -956,10 +1009,85 @@ class App:
             names.add(k)
 
     def save_photo(self, f: Path, jpeg: bytes):
-        f.parent.mkdir(exist_ok=True)
-        tmp = f.with_name(f".{f.name}.{os.urandom(4).hex()}.tmp")
-        tmp.write_bytes(jpeg)
-        os.replace(tmp, f)       # never a half-written photo for a reader
+        with self._backup_lock:
+            f.parent.mkdir(exist_ok=True)
+            if (f.parent / self.RESTORE_JOURNAL).is_file():
+                self._finish_restore()        # 4.45.27: a photo still to go back is put back before a new one is saved
+            tmp = f.with_name(f".{f.name}.{os.urandom(4).hex()}.tmp")
+            try:
+                tmp.write_bytes(jpeg)
+                os.replace(tmp, f)       # never a half-written photo for a reader
+            finally:
+                tmp.unlink(missing_ok=True)
+
+    RESTORE_JOURNAL = "restore.journal"
+
+    def restore_stamp(self, store_stamp: str | None = None) -> str:
+        """What a look at a backup was made against: the settings, secrets
+        and accounts (Store.stamp), and since 4.45.27 the house photos too.
+        A photo added or replaced after the look was written over by the
+        backup's without a word."""
+        return hashlib.sha256(f"{store_stamp or self.store.stamp()}|{self._photos_stamp()}".encode()).hexdigest()[:24]
+
+    def _photos_stamp(self) -> str:
+        """Changes whenever a house photo is added, replaced or removed
+        (4.45.27): each one's name, size and time of last change."""
+        d = self.store.dir / "photos"
+        rows = []
+        try:
+            for f in sorted(d.iterdir()) if d.is_dir() else ():
+                if f.suffix.lower() == ".jpg" and f.is_file():
+                    st = f.stat()
+                    rows.append(f"{f.name}:{st.st_size}:{st.st_mtime_ns}")
+        except OSError:
+            rows.append("unreadable")
+        return hashlib.sha256("|".join(rows).encode()).hexdigest()[:24]
+
+    def _finish_restore(self):
+        """4.45.18: a restore that was cut off (the power went) between
+        swapping the photos in and saving the settings left new photos with
+        the old settings. The restore now writes down what it is about to
+        do; this reads that at the next start and finishes the job one way
+        or the other: the photos from before go back if the settings never
+        made it, and the leftovers are cleared if they did."""
+        d = self.store.dir / "photos"
+        j = d / self.RESTORE_JOURNAL
+        if not j.is_file():
+            return
+        try:
+            plan = json.loads(j.read_text(encoding="utf-8"))
+            undo = plan.get("undo") is True       # 4.45.27: see swap_back in _restore_encrypted
+            rev, names = int(plan["rev"]), [(str(x["name"]), bool(x["existed"])) for x in plan["photos"]]
+            if not all(re.fullmatch(r"[A-Za-z0-9_.-]{1,80}\.jpg", n) for n, _ in names):
+                raise ValueError("name")
+        except (OSError, ValueError, KeyError, TypeError):
+            log.warning("A restore was cut off, and its record can't be read; the house photos are left as they are.")
+            j.unlink(missing_ok=True)
+            return
+        # 4.45.27: a restore that was undone, with a photo that couldn't be put
+        # back then, is never taken for one that went through, however many
+        # saves have been made since
+        done = not undo and int(self.store.settings.get("_rev") or 0) >= rev
+        try:
+            for name, existed in names:
+                final, old, new = d / name, d / (name + ".before"), d / (name + ".restoring")
+                if done:
+                    old.unlink(missing_ok=True)
+                elif old.exists():
+                    os.replace(old, final)                # swapped: the one from before goes back
+                elif not existed and final.exists() and not new.exists():
+                    final.unlink()                        # swapped in where there was none
+                new.unlink(missing_ok=True)
+            j.unlink(missing_ok=True)
+        except OSError:
+            log.exception("Couldn't finish clearing up after a restore that was cut off")
+            return
+        if undo:
+            log.warning("A backup that couldn't be put back had left a house photo out of place. The photo from before is back.")
+            return
+        log.warning("A backup was being put back when the app stopped. %s", "Its settings were saved; the leftovers "
+                    "are cleared." if done else "Its settings weren't saved, so the house photos from before are back. "
+                    "Put the backup back again.")
 
     def photo_path(self, side: str) -> Path:
         if not re.fullmatch(r"[a-z0-9_-]{1,40}", side or ""):
@@ -1422,7 +1550,7 @@ class App:
             if (what == "pause") != paused:
                 s = copy.deepcopy(self.store.settings)
                 if what == "pause":
-                    s["paused"] = {"since": datetime.now().isoformat(timespec="seconds")}
+                    s["paused"] = {"since": self.now().replace(tzinfo=None).isoformat(timespec="seconds")}
                 else:
                     s.pop("paused", None)
                 self.save_settings(s)
@@ -1804,13 +1932,26 @@ class App:
         return "" if len(self._account()) <= 1 else legacy
 
     def _netcheck_controllers(self) -> dict:
-        """{name: home-network address} of the controllers this app runs."""
+        """{name: home-network address} of the controllers this app runs.
+        4.45.18: from what is saved, never a request to the cloud, and not
+        only the scheduler's live list: that list is empty when the app
+        started during the very outage this is for."""
+        c = self.ctrl
+        lan = self.store.settings.get("lan") or {}
+        chosen = set((self.store.settings.get("service") or {}).get("devices") or [])
+        known = list(c.devices if c else []) or [d for d in list((c.account if c else None) or self._acct or [])
+                                                 if not chosen or d.get("deviceId") in chosen]
         out = {}
-        for d in list(self.ctrl.devices if self.ctrl else []):
+        for d in known:
             dev = d.get("deviceId")
             addr = self._lan_address(dev) if dev else ""
             if addr:
                 out[d.get("name") or dev] = addr
+        for dev, addr in (lan.get("devices") or {}).items():       # saved for a controller not listed yet
+            if addr and addr not in out.values() and (not chosen or dev in chosen):
+                out[str(dev)] = addr
+        if not out and lan.get("address"):
+            out["Controller"] = str(lan["address"])
         return out
 
     def _name_of(self, dev: str) -> str:
@@ -2274,10 +2415,15 @@ class App:
     def encrypted_backup(self, passphrase, photos: bool = False) -> dict:
         """Administrators (4.17): settings, secrets and accounts (and the house
         photos if asked), sealed with a passphrase (vault.py)."""
+        with self._backup_lock:
+            return self._encrypted_backup(passphrase, photos)
+
+    def _encrypted_backup(self, passphrase, photos: bool) -> dict:
         from . import vault
-        sec = {k: v for k, v in self.store.secrets.items()}
-        body = {"app": "EaveLuxOS", "version": VERSION, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "settings": copy.deepcopy(self.store.settings), "secrets": sec, "users": self.store.export_users(), "photos": {}}
+        with self.store.lock:        # 4.45.18: settings, secrets and accounts from the same moment
+            sec = {k: v for k, v in self.store.secrets.items()}
+            body = {"app": "EaveLuxOS", "version": VERSION, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "settings": copy.deepcopy(self.store.settings), "secrets": sec, "users": self.store.export_users(), "photos": {}}
         body["settings"].pop("_rev", None)
         if photos:
             d = self.store.dir / "photos"
@@ -2304,9 +2450,23 @@ class App:
                  len(body["settings"]), len(body["users"]), len(body["photos"]))
         return out
 
-    def restore_encrypted(self, blob, passphrase, accounts: bool = True) -> dict:
+    def restore_encrypted(self, blob, passphrase, accounts: bool = True, preview: bool = False, expect_rev=None) -> dict:
         """Administrators (4.17): put an encrypted backup back. Everything is
-        replaced except where this app runs (its port and address)."""
+        replaced except where this app runs (its port and address).
+        preview (4.45.19): everything is checked exactly as for the real
+        thing and nothing is changed; what would be replaced comes back as
+        counts (never a secret, a name or a photo). expect_rev: the
+        stamp the preview came back with ("rev"); if the settings, a
+        secret or an account has changed since, the restore is refused so
+        the preview is looked at again."""
+        if not self._backup_lock.acquire(blocking=False):
+            raise ApiError("A backup, a restore or a photo change is under way. Try again in a moment.", 409)
+        try:
+            return self._restore_encrypted(blob, passphrase, accounts, preview, expect_rev)
+        finally:
+            self._backup_lock.release()
+
+    def _restore_encrypted(self, blob, passphrase, accounts: bool, preview: bool = False, expect_rev=None) -> dict:
         from . import vault
         try:
             body = vault.open_(blob, passphrase)
@@ -2314,7 +2474,22 @@ class App:
             raise ApiError(str(e)) from None
         if not (isinstance(body, dict) and isinstance(body.get("settings"), dict)):
             raise ApiError("That backup has no settings in it.")
-        cur = self.store.settings
+        d = self.store.dir / "photos"
+        if not preview and (d / self.RESTORE_JOURNAL).is_file():
+            # 4.45.27: a restore that failed earlier still has a photo to put
+            # back; a new restore would write over the record of it
+            self._finish_restore()
+            if (d / self.RESTORE_JOURNAL).is_file():
+                raise ApiError("A restore that failed earlier left a house photo to be put back, and it still can't be. "
+                               "Free some disk space, restart EaveLuxOS, then try again.", 409)
+        with self.store.lock:
+            cur, sstamp = self.store.settings, self.store.stamp()
+        stamp = self.restore_stamp(sstamp)
+        if expect_rev is not None and expect_rev != stamp:
+            # the settings, a secret (a password, a key) or an account: the
+            # second program's own review of its version found the last two
+            raise ApiError("Something here changed since you looked at what this backup would replace "
+                           "(the settings, a password or key, an account or a house photo). Look again.", 409)
         new = copy.deepcopy(body["settings"])
         if "_rev" in cur:
             new["_rev"] = cur["_rev"]
@@ -2341,7 +2516,8 @@ class App:
             new["music_zones"]["tested"] = copy.deepcopy((cur.get("music_zones") or {}).get("tested") or {})
         # 4.45.17 (from a second review's version of these fixes): the
         # backup's secrets are checked too, and with the settings they go with
-        sec = body.get("secrets") or {}
+        sec = body.get("secrets")
+        sec = {} if sec is None else sec            # 4.45.18: [] or "" used to pass as "none"
         if not isinstance(sec, dict):
             raise ApiError("The secrets in that backup are malformed. Nothing was changed.")
         sec = {k: v for k, v in sec.items() if k in self.BACKUP_SECRETS}
@@ -2361,26 +2537,50 @@ class App:
                 self.store.check_users(users)
         except ValueError as e:
             raise ApiError(str(e)) from None
-        ph = body.get("photos") or {}
+        ph = body.get("photos")
+        ph = {} if ph is None else ph
         if not isinstance(ph, dict):
             raise ApiError("The photos in that backup are malformed. Nothing was changed.")
         photos, total = {}, 0
         for name, b64 in ph.items():
-            if not (isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}\.jpg", name) and isinstance(b64, str)):
-                continue
+            if not (isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}\.jpg", name)):
+                continue                           # never a path outside the photos folder
             try:
+                if not isinstance(b64, str):
+                    raise ValueError("data")
                 photos[name] = base64.b64decode(b64, validate=True)
+                if not photos[name].startswith(b"\xff\xd8"):      # 4.45.18: a JPEG, as it will be served
+                    raise ValueError("not a JPEG")
             except ValueError:
                 raise ApiError(f"A photo in that backup ({name}) is damaged. Nothing was changed.") from None
             total += len(photos[name])
             if total > self.BACKUP_PHOTOS_MAX + 10 * 1024 * 1024:      # (backups before 4.45.16 held up to 60 MB)
                 raise ApiError("The photos in that backup are too big. Nothing was changed.")
-        d = self.store.dir / "photos"
+        if len({n.casefold() for n in photos}) != len(photos):      # 4.45.19: Front.jpg and front.jpg are one file on Windows and Macs
+            raise ApiError("Two photos in that backup have the same name. Nothing was changed.")
+        if preview:
+            n = lambda x, k: len(x.get(k) or ())
+            return {"preview": True, "created": str(body.get("created") or "")[:40], "version": str(body.get("version") or "")[:20],
+                    "rev": stamp,
+                    "now": {k: n(cur, k) for k in ("effects", "rules", "automations")},
+                    "then": {k: n(new, k) for k in ("effects", "rules", "automations")},
+                    "accounts": len(users or ()), "accounts_now": len(self.store.export_users()),
+                    "photos": len(photos), "photos_replaced": sum(1 for name in photos if (d / name).exists()),
+                    "trimlight_keys": bool({"client_id", "client_secret"} & {k for k, v in sec.items() if v}),
+                    "controllers": len((new.get("service") or {}).get("devices") or [])}
         staged, swapped = [], []
 
-        def swap_in():
+        journal = d / self.RESTORE_JOURNAL
+
+        def swap_in(rev):
             # the last step before the database commits: a photo that can't
-            # be put in place undoes the whole restore
+            # be put in place undoes the whole restore. 4.45.18: what is
+            # about to happen is written down first (see _finish_restore).
+            if staged:
+                with open(journal, "w", encoding="utf-8") as jf:
+                    json.dump({"rev": rev, "photos": [{"name": f.name, "existed": f.exists()} for _, f in staged]}, jf)
+                    jf.flush()
+                    os.fsync(jf.fileno())            # 4.45.19: on the disk before a photo moves
             for tmp, final in staged:
                 old = final.with_name(final.name + ".before")
                 existed = final.exists()
@@ -2388,6 +2588,8 @@ class App:
                     os.replace(final, old)
                 swapped.append((final, old, existed))
                 os.replace(tmp, final)
+
+        stuck = []
 
         def swap_back():
             for final, old, existed in reversed(swapped):
@@ -2398,26 +2600,63 @@ class App:
                         final.unlink(missing_ok=True)
                 except OSError:
                     log.exception("Couldn't put the photo %s back", final.name)
+                    stuck.append({"name": final.name, "existed": existed})
+            if not stuck:
+                journal.unlink(missing_ok=True)
+                return
+            # 4.45.27: a photo that couldn't be put back (the disk is full,
+            # the file is held open). The record used to be removed all the
+            # same and the answer was "Nothing was changed", with the
+            # backup's photo left in place and nothing to say so at the next
+            # start. The record now stays, naming just those photos, and the
+            # next start (or the next photo saved) puts them back.
+            try:
+                with open(journal, "w", encoding="utf-8") as jf:
+                    json.dump({"rev": 0, "undo": True, "photos": stuck}, jf)
+                    jf.flush()
+                    os.fsync(jf.fileno())
+            except OSError:
+                log.exception("Couldn't write down which photos are still to be put back")
+
+        def clear(f):
+            # 4.45.18: by now the restore has succeeded or been undone;
+            # a leftover that can't be removed must not turn that into a failure
+            try:
+                f.unlink(missing_ok=True)
+            except OSError:
+                log.warning("Couldn't remove %s after a restore.", f.name, exc_info=True)
 
         try:
             if photos:
                 d.mkdir(exist_ok=True)
             for name, raw in photos.items():          # written beside the old ones first
                 tmp = d / (name + ".restoring")
+                staged.append((tmp, d / name))        # (listed first: a half-written one is cleared too)
                 tmp.write_bytes(raw)
-                staged.append((tmp, d / name))
             try:
-                self.store.restore_all(new, sec, users, before_commit=swap_in, on_rollback=swap_back)
+                self.store.restore_all(new, sec, users, before_commit=swap_in, on_rollback=swap_back,
+                                       expect_stamp=sstamp if expect_rev is not None else None)
             except ValueError as e:
                 raise ApiError(str(e)) from None
             except OSError as e:
+                if stuck:
+                    raise ApiError(f"A photo couldn't be put in place ({e}), and {len(stuck)} house "
+                                   f"photo{'' if len(stuck) == 1 else 's'} from before couldn't be put back either. The settings, "
+                                   "passwords and accounts were not changed. Restart EaveLuxOS to put the "
+                                   f"photo{'' if len(stuck) == 1 else 's'} back, then look at the House tab.", 500) from None
                 raise ApiError(f"A photo couldn't be put in place ({e}). Nothing was changed.", 500) from None
+            except BaseException:
+                if stuck:
+                    log.error("A restore was refused, and %d house photo(s) from before couldn't be put back. "
+                              "Restart EaveLuxOS to put them back.", len(stuck))
+                raise
         finally:
             for tmp, _ in staged:
-                tmp.unlink(missing_ok=True)
+                clear(tmp)
         for _, old, existed in swapped:
             if existed:
-                old.unlink(missing_ok=True)
+                clear(old)
+        clear(journal)
         if users:
             self.reauth.clear()                   # confirmations made by the accounts before
         n_users, n_photos = len(users or ()), len(staged)
@@ -2909,8 +3148,9 @@ class App:
         eff = flash_effect(cfg.effects, cfg.gamma, effect=x.get("effect"), color=x.get("color"), zone=x.get("zone"),
                            zones=self._auto_zones(dev), total=self.address_space() if x.get("zone") else None)
         if dev:
-            c.flash_one(dev, eff, x["seconds"])      # Review #3: then back to what it showed
-        elif not c.start_flash(seconds=x["seconds"], effect=eff, label=a["name"], kind="automation"):
+            c.flash_one(dev, eff, x["seconds"], private=automations.is_private(a))      # Review #3: then back to what it showed
+        elif not c.start_flash(seconds=x["seconds"], effect=eff, label=a["name"], kind="automation",
+                               private=automations.is_private(a)):
             raise RuntimeError("something more important is showing")
 
     def auto_welcome(self, x: dict, a: dict, ev: dict):
@@ -2941,8 +3181,9 @@ class App:
                      payload=welcome_payload(base, start, end, int(total), gamma_correct(_hex_to_int(x["color"]), c.cfg.gamma),
                                              rest_off=not t.on or (dev is not None and cur is None)))
         if dev:
-            c.flash_one(dev, eff, x["seconds"])          # then back to what that controller showed
-        elif not c.start_flash(seconds=x["seconds"], effect=eff, label=a["name"], kind="automation"):
+            c.flash_one(dev, eff, x["seconds"], private=automations.is_private(a))          # then back to what that controller showed
+        elif not c.start_flash(seconds=x["seconds"], effect=eff, label=a["name"], kind="automation",
+                               private=automations.is_private(a)):
             raise RuntimeError("something more important is showing")
 
     def auto_show(self, x: dict, a: dict, ev: dict):
@@ -3150,12 +3391,16 @@ class App:
             return {"pem": pem, "sha256": hashlib.sha256(der).hexdigest().upper() if der else "", "where": str(f)}
         return None
 
-    def phone_info(self, port: int | None = None) -> dict:
+    def phone_info(self, port: int | None = None, viewer: bool = False) -> dict:
         ca = self.phone_ca()
         https = getattr(self, "scheme", "http") == "https"
         port = port or int((self.store.settings.get("service") or {}).get("web_port", 8787))
         addrs = [a for a in lan_addresses() if ":" not in a]
         people = presence.check_people(self.store.settings.get("presence")) if self.store.settings.get("presence") else []
+        if viewer:
+            # 4.45.22 (audit): who lives here is kept from Viewers everywhere
+            # else (the settings they get, /api/presence); this still listed the names
+            people = []
         fp = ca["sha256"] if ca else ""
         return {"https": https, "ca": bool(ca), "ca_sha256": ":".join(fp[i:i + 2] for i in range(0, len(fp), 2)),
                 "addresses": addrs, "port": port, "people": people}
@@ -3198,11 +3443,11 @@ class App:
         return {"ok": True, "person": who, "state": state, "changed": r["changed"], "settling": r["settling"],
                 "home": r["home"], "automations": done}
 
-    def health_status(self) -> dict:
+    def health_status(self, fetch: bool = True) -> dict:
         """4.15: each controller: what the cloud says (online, firmware), how
         its requests went (today and 14 days), and the home-network check."""
         listed = (self.ctrl.account if self.ctrl else None) or self._acct or (self.ctrl.devices if self.ctrl else None) or []
-        if not listed:
+        if not listed and fetch:           # 4.45.18: not when the page only opens, so it opens during an outage
             self._account(fetch=True)
             listed = (self.ctrl.account if self.ctrl else None) or self._acct or []
         run = {d["deviceId"] for d in (self.ctrl.devices if self.ctrl else [])}
@@ -3219,8 +3464,9 @@ class App:
                         "watch": (self.ctrl.lan_watch.get(dev) if self.ctrl else None),
                         # 4.45 review #3: its own daily timers, when on (not for the hand-off)
                         "own_timers": self._own_timer_lines(dev)})
-        nc = self.netwatch.last
-        return {"devices": out, "now": time.time(),
+        with self.netwatch.lock:
+            nc, running = self.netwatch.last, self.netwatch.busy
+        return {"devices": out, "now": time.time(), "network_check_running": running, "container": IN_CONTAINER,
                 "network_check": {"at": nc["at"], "kind": nc["kind"], "text": nc["text"]} if nc else None}   # 4.45.17
 
     def _own_timer_lines(self, dev: str):
@@ -3231,16 +3477,124 @@ class App:
         return [f"timer {t['id'] + 1}, {t['start']}\u2013{t['end']}" + (f" ({t['pattern']})" if t.get("pattern") else "")
                 for t in on] or None
 
+    def support_report(self) -> dict:
+        """Administrators (4.45.19): what someone helping would ask for
+        first, as a file to send them, with the private parts left out: no
+        keys or passwords, no addresses, no controller names or numbers, no
+        names of the people who live here, and none of the events about
+        who's home. Counts and yes/no for the settings, not the settings."""
+        s, c = self.store.settings, self.ctrl
+        names, hide = {}, []           # every list a controller's name can come from, not just the first
+        for d in list(c.devices if c else []) + list((c.account if c else None) or []) + list(self._acct or []):
+            if isinstance(d, dict) and d.get("deviceId"):
+                label = names.setdefault(d["deviceId"], f"Controller {len(names) + 1}")
+                if d.get("name") and str(d["name"]).strip().lower() != "trimlight":
+                    hide.append((str(d["name"]), label))      # (one left as "Trimlight" names nobody, and is in every line)
+        people = [p for p in ((s.get("presence") or {}).get("people") or []) if isinstance(p, str)]
+
+        # 4.45.28: this computer's own folders and its user's name, which
+        # an error about a file carries ("C:\\Users\\chris\\..."), longest first
+        folders = sorted({str(p) for p in (self.store.dir, self.base, Path.home()) if len(str(p)) > 3}, key=len, reverse=True)
+        try:
+            import getpass
+            login = getpass.getuser()
+        except Exception:
+            login = ""
+
+        def v6(m):
+            try:
+                ipaddress.IPv6Address(m.group(0).split("%")[0].split("/")[0])
+            except ValueError:
+                return m.group(0)                 # a time of day, or anything else with colons in it
+            return "[address]"
+
+        def scrub(text) -> str:
+            t = str(text or "")
+            for dev, label in names.items():
+                t = t.replace(dev, f"[{label}]")
+            for f in folders:
+                t = t.replace(f, "[folder]").replace(f.replace("\\", "/"), "[folder]").replace(f.replace("\\", "\\\\"), "[folder]")
+            if len(login) >= 3:
+                t = re.sub(r"(?<![A-Za-z0-9])" + re.escape(login) + r"(?![A-Za-z0-9])", "[user]", t, flags=re.I)
+            # 4.45.28: "every address" covered the 1.2.3.4 kind only. A
+            # network adapter's own address, and the longer kind of
+            # internet address (fd12:3456::99), went out as they were.
+            t = re.sub(r"(?<![0-9A-Fa-f:.-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])", "[hardware address]", t)
+            t = re.sub(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[0-9A-Fa-f]{1,4})?(?:%[\w.-]+)?(?:/\d{1,3})?(?![\w:])", v6, t)
+            t = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "[address]", t)
+            t = re.sub(r"\b[0-9a-fA-F]{24,}\b", "[id]", t)
+            t = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "[email]", t)
+            t = re.sub(r"https?://\S+", "[link]", t)
+            for name, label in sorted(hide, key=lambda x: -len(x[0])):
+                if len(name) >= 3:
+                    t = re.sub(re.escape(name), label, t, flags=re.I)
+            for name in people:
+                if len(name) >= 2:
+                    t = re.sub(r"\b" + re.escape(name) + r"\b", "[someone]", t, flags=re.I)
+            return t[:400]
+        on = lambda k: bool((s.get(k) or {}).get("enabled")) if isinstance(s.get(k), dict) else False
+        health = self.health_status(fetch=False)
+        ctl = []
+        for d in health["devices"]:
+            err, last = d.get("error"), d.get("last")
+            ctl.append({"name": names.get(d["id"], "Controller"), "run_by_this_app": d["run"], "online": d["online"],
+                        "firmware": d["firmware"], "home_network_address_saved": bool(d["address"]),
+                        "worked_today_percent": d.get("success"), "worked_this_week_percent": (d.get("week") or {}).get("success"),
+                        "requests_today": (d.get("today") or {}).get("ok", 0) + (d.get("today") or {}).get("fail", 0),
+                        "last_request": {"worked": last["ok"], "ms": last["ms"], "what": last["what"]} if last else None,
+                        "last_problem": {"what": err.get("what"), "code": err.get("code"), "text": scrub(err.get("error")),
+                                         "hours_ago": round((time.time() - err["at"]) / 3600, 1)} if err else None,
+                        "home_network": ({"answered": d["lan"]["ms"] is not None, "problem": scrub(d["lan"].get("error"))}
+                                         if d.get("lan") else None)})
+        nc = self.netwatch.last
+        up = self._updater()
+        st = up.state() or {}
+        with (c.lock if c else contextlib.nullcontext()):
+            sched = None if c is None else {
+                "showing_what_it_should": c.applied_key is not None, "failures_in_a_row": c.fail_count,
+                "last_error": scrub(c.last_error), "cant_read_controllers": scrub(c.read_error),
+                "waiting_on_setup": bool(c.stale), "controllers_run": len(c.devices)}
+            events = [] if c is None else [{"at": e.get("label"), "level": e.get("level"), "text": scrub(e.get("msg"))}
+                                           for e in list(c.events)[:120] if not e.get("private")]
+        return {"report": "EaveLuxOS support report", "made": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "left_out": "keys, passwords, addresses, controller names and numbers, people's names, who's home, "
+                            "this computer's folders and user name",
+                "kept": "the names you gave patterns, rules, automations and zones, where an event mentions one",
+                "app": {"version": VERSION, "python": platform.python_version(), "system": platform.system(),
+                        "release": platform.release()[:40], "machine": platform.machine(),
+                        "downloaded_program": bool(getattr(sys, "frozen", False)), "docker": IN_CONTAINER,
+                        "started_by_its_service": "1" in (os.environ.get("EAVELUXOS_SUPERVISED"),)},
+                "setup": {**{k: v for k, v in self.setup_state().items() if isinstance(v, bool)},
+                          "problem": scrub(self.problem)},
+                "settings": {"patterns": len(s.get("effects") or {}), "rules": len(s.get("rules") or []),
+                             "weather_rules": len(s.get("weather_rules") or []), "automations": len(s.get("automations") or []),
+                             "teams": len((s.get("gameday") or {}).get("teams") or []),
+                             "controllers_chosen": len((s.get("service") or {}).get("devices") or []),
+                             "home_network_commands": bool((s.get("lan") or {}).get("commands")),
+                             "hand_over_on_quit": bool((s.get("lan") or {}).get("timer_on_quit")),
+                             "weather": on("weather"), "game_days": on("gameday"), "calendar": on("calendar"),
+                             "home_assistant": on("homeassistant"), "camera": on("camera"), "away_mode": on("away"),
+                             "schedule_paused": bool(s.get("paused"))},
+                "controllers": ctl, "scheduler": sched,
+                "network_check": {"result": nc["kind"], "hours_ago": round((time.time() - nc["at"]) / 3600, 1),
+                                  "this_computer_has_an_address": bool(nc.get("address")), "router_found": bool(nc.get("router")),
+                                  "router_answered": nc.get("ping_router"), "trimlight_name_found": nc.get("dns") is not None,
+                                  "trimlight_connected": bool(nc.get("cloud")), "github_connected": bool(nc.get("other")),
+                                  "controllers_answered": [x.get("ping") for x in nc.get("controllers", [])]} if nc else None,
+                "updates": {"can_install_from_the_app": bool(up.plan.get("ok")), "why_not": scrub(up.plan.get("why")),
+                            "last": {k: scrub(st.get(k)) for k in ("stage", "frm", "to", "why")} if st else None},
+                "recent_events": events}
+
     def network_check(self) -> dict:
         """Editors (4.45.17): run the network self-check now and show it on
         Controller health. Up to about half a minute when nothing answers."""
-        if not self._netcheck_lock.acquire(blocking=False):
-            raise ApiError("A network check is already running.", 409)
         try:
-            self.netwatch.run()
-        finally:
-            self._netcheck_lock.release()
-        return self.health_status()
+            r = self.netwatch.run_now()
+        except netcheck.Busy:
+            raise ApiError("A network check is already running.", 409) from None
+        if r is None:                # 4.45.18: not the result from before, shown as if it were this one
+            raise ApiError("The network check couldn't finish. The reason is in the log.", 503)
+        return self.health_status(fetch=False)
 
     def health_check(self, dev: str | None = None) -> dict:
         """List the controllers again (online, firmware), read each one's
@@ -3333,6 +3687,9 @@ class App:
 
     def update_summary(self) -> dict:
         u = self.updates.summary()
+        checked = (self.updates.state or {}).get("checked")
+        if u.get("checked_label") and checked and self.cfg:   # 4.45.24: in the home's time (a container's clock is UTC)
+            u["checked_label"] = datetime.fromtimestamp(checked, self.cfg.loc.tz).strftime("%b %d, %I:%M %p").replace(" 0", " ")
         up = self._updater()
         st = up.state()
         return {**u, "install": {"ok": up.plan["ok"], "why": up.plan["why"], "can_roll_back": up.can_roll_back(),
@@ -3913,8 +4270,11 @@ class App:
             payload["colorOrder"] = body["colorOrder"]
         if "ports" in body:
             ports = []
-            for p in body["ports"]:
-                pid, st, en = int(p["id"]), int(p["start"]), int(p["end"])
+            try:
+                given = [(int(p["id"]), int(p["start"]), int(p["end"])) for p in body["ports"]]
+            except (TypeError, KeyError, ValueError):       # 4.45.24: was an error page, not a message
+                raise ApiError("Each port needs its number, first bulb and last bulb.") from None
+            for pid, st, en in given:
                 if pid not in range(4):
                     raise ApiError("Port must be 1-4.")
                 off = st == 0 and en == 0
@@ -4272,7 +4632,8 @@ class App:
 
     def import_settings(self, body: dict):
         incoming = body.get("settings")
-        if not isinstance(incoming, dict):
+        if not isinstance(incoming, dict) or not isinstance(incoming.get("effects") or {}, dict) \
+                or not all(isinstance(incoming.get(k) or [], list) for k in ("rules", "weather_rules")):
             raise ApiError("That file isn't a EaveLuxOS export.")
         # Never taken from a file: this home's own setup, and where the
         # community library is fetched from (a shared file could otherwise
@@ -4482,7 +4843,14 @@ def make_server(app: App, host: str, port: int):
                     self.close_connection = True  # client went away; nothing to do
 
         def _json(self, code, obj, extra=None):
-            self._send(code, json.dumps(obj, default=str).encode(), "application/json", extra)
+            try:
+                body = json.dumps(obj, default=str, allow_nan=False)
+            except ValueError:
+                # 4.45.23: a NaN or infinity saved by an older version (see
+                # jsonin): sent as null, so the page can still be opened
+                from . import jsonin
+                body = json.dumps(jsonin.clean(obj), default=str, allow_nan=False)
+            self._send(code, body.encode(), "application/json", extra)
 
         def _read_raw(self) -> bytes:
             """Read the whole body exactly once per request. Bad lengths close
@@ -4495,7 +4863,10 @@ def make_server(app: App, host: str, port: int):
                 self.close_connection = True
                 raise ApiError("Chunked requests aren't supported.", 411)
             cl = self.headers.get("Content-Length", "0") or "0"
-            if not cl.isdigit():
+            # 4.45.28: one length, in plain digits. Two lengths that differ
+            # are how one request is passed off as two to whatever sits in
+            # front (a reverse proxy); "+5" and "٥" passed isdigit or int().
+            if len(self.headers.get_all("Content-Length") or []) > 1 or not (cl.isascii() and cl.isdigit()):
                 self.close_connection = True
                 raise ApiError("Bad Content-Length.", 400)
             n = int(cl)
@@ -4506,14 +4877,24 @@ def make_server(app: App, host: str, port: int):
                 if u and u.get("role") in ("admin", "editor"):
                     # only people who may save photos (and sounds, 4.9) send a big body
                     limit = PHOTO_UPLOAD_MAX if up == "/api/photo/upload" else sound.UPLOAD_MAX
-            elif up == "/api/backup/restore":
+            elif up in ("/api/backup/restore", "/api/backup/preview"):
                 u = self._user()
                 if u and u.get("role") == "admin" and not u.get("token"):
                     limit = restore_max()            # 4.17: an encrypted backup with the house photos
+            if n > UNSIGNED_BODY_MAX and self._user() is None:
+                # 4.45.28: someone not signed in sends a name and a password,
+                # an invite link or a webhook: a few hundred bytes. 2 MB was
+                # read from anyone, 128 at a time: 256 MB.
+                limit = UNSIGNED_BODY_MAX
             if n > limit:
                 self.close_connection = True
                 raise ApiError("Request is too large.", 413)
             self._raw = self.rfile.read(n) if n else b""
+            if len(self._raw) != n:
+                # 4.45.28: the connection ended before all of it came
+                self.close_connection = True
+                self._raw = b""
+                raise ApiError("The request was cut short.", 400)
             return self._raw
 
         def _body(self) -> dict:
@@ -4521,7 +4902,8 @@ def make_server(app: App, host: str, port: int):
             if not raw.strip():
                 return {}
             try:
-                data = json.loads(raw)
+                from . import jsonin
+                data = jsonin.loads(raw)          # 4.45.23: no NaN, Infinity or 1e999
             except ValueError:
                 raise ApiError("Request body isn't valid JSON.")
             if not isinstance(data, dict):
@@ -4577,6 +4959,34 @@ def make_server(app: App, host: str, port: int):
                 app.fails[ip] = hist
                 return len(hist) >= 10
 
+        @contextlib.contextmanager
+        def _trying(self, ip):
+            """4.45.26: one try at a password (or an invite link) from this
+            address, counted from the moment it starts. Wrong tries were
+            counted only once each had been checked, so any number sent
+            together were all let in before the first was counted (18 of 24
+            in a test; ten is the limit). Tries under way count toward the
+            ten now. Gives False when there are too many."""
+            now = time.time()
+            with app.fails_lock:
+                for k in [k for k, v in app.fails.items() if (not v or now - v[-1] > 600) and not app.trying.get(k)]:
+                    app.fails.pop(k, None)
+                hist = [t for t in app.fails.get(ip, []) if now - t < 600]
+                app.fails[ip] = hist
+                ok = len(hist) + app.trying.get(ip, 0) < 10
+                if ok:
+                    app.trying[ip] = app.trying.get(ip, 0) + 1
+            try:
+                yield ok
+            finally:
+                if ok:
+                    with app.fails_lock:
+                        left = app.trying.get(ip, 1) - 1
+                        if left > 0:
+                            app.trying[ip] = left
+                        else:
+                            app.trying.pop(ip, None)
+
         def _failed(self, ip):
             with app.fails_lock:
                 app.fails.setdefault(ip, []).append(time.time())
@@ -4599,13 +5009,16 @@ def make_server(app: App, host: str, port: int):
             if app.reauth.valid(key, now):
                 return
             ip = self._client_key()
-            if self._too_many(ip):
-                raise ApiError("Too many tries. Wait 10 minutes.", 429)
             if given is None:
+                if self._too_many(ip):
+                    raise ApiError("Too many tries. Wait 10 minutes.", 429)
                 raise ApiError("Enter the app password to make this change.", 403, reauth=True)
-            if not check_password(str(given), ph):
-                self._failed(ip)
-                raise ApiError("That password isn't right.", 403, reauth=True)
+            with self._trying(ip) as go:
+                if not go:
+                    raise ApiError("Too many tries. Wait 10 minutes.", 429)
+                if not check_password(str(given), ph):
+                    self._failed(ip)
+                    raise ApiError("That password isn't right.", 403, reauth=True)
             app.reauth.grant(key, now + REAUTH_SECONDS)
 
         # -------------------------------------------------------- GET
@@ -4629,6 +5042,27 @@ def make_server(app: App, host: str, port: int):
 
         _raw = None
 
+        def _from_another_site(self, path) -> bool:
+            """4.45.22 (audit): a page of another website, open in a browser on
+            the app computer, could ask this app things: with "this computer"
+            trusted (the default), its requests need no sign-in. It couldn't
+            read the answers, and changes were already refused (they need a
+            header such a page can't send). But asking is enough for
+            /api/local?fresh=1 and /api/safety/timers?fresh=1, which read the
+            controller over the home network each time: a page could have
+            kept it busy for as long as it stayed open. Browsers say where a
+            request comes from (Sec-Fetch-Site); only this app's own page, or
+            an address typed or bookmarked ("none"), is answered. Programs
+            that aren't browsers (Home Assistant, curl) send no such header
+            and are unaffected, as are webhooks."""
+            if not path.startswith("/api/") or path.startswith("/api/hook/"):
+                return False
+            if (self.headers.get("Sec-Fetch-Site") or "").strip().lower() not in ("cross-site", "same-site"):
+                return False
+            log.warning("Refused %s %s asked by a page of another website (from %s).", self.command, path, self.client_address[0])
+            self._json(403, {"error": "This was asked by a page of another website, so it wasn't answered."})
+            return True
+
         def do_GET(self):
             self._raw = None
             self._u = _UNSET
@@ -4651,6 +5085,8 @@ def make_server(app: App, host: str, port: int):
                 return self._json(e.code, {"error": str(e)})
             url = urllib.parse.urlparse(self.path)
             path, q = url.path, {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+            if self._from_another_site(path):
+                return
             if path in DOCS:
                 name, ctype = DOCS[path]
                 f = doc_path(name)
@@ -4692,8 +5128,10 @@ def make_server(app: App, host: str, port: int):
                     return self._json(401, {"error": "Sign in first."})
                 if path in ADMIN_GETS and not self._is_admin():
                     return self._json(403, {"error": "Only an Administrator can see that."})
+                if path == "/api/health/report":          # 4.45.19: Administrators (ADMIN_GETS)
+                    return self._json(200, app.support_report())
                 if path == "/api/health":                 # 4.15: controller health
-                    return self._json(200, app.health_status())
+                    return self._json(200, app.health_status(fetch=False))
                 if path == "/api/conflicts":              # 4.15: who wins a night
                     return self._json(200, app.conflicts(q.get("date")))
                 if path == "/api/house/tonight":          # 4.12: the whole-house timeline
@@ -4701,7 +5139,8 @@ def make_server(app: App, host: str, port: int):
                 if path == "/api/studio/state":           # 4.20: a Studio show playing
                     return self._json(200, {"playing": (app.ctrl.show_state if app.ctrl else None)})
                 if path == "/api/phone":                  # 4.18.2: Set up this phone
-                    return self._json(200, app.phone_info(self.server.server_address[1]))
+                    return self._json(200, app.phone_info(self.server.server_address[1],
+                                                          viewer=(self._user() or {}).get("role") == "viewer"))
                 if path == "/api/presence":               # 4.18: who's home
                     # Review #4 (4.18.1): when nobody's home is as private as
                     # away mode: not for Viewer accounts or Viewer tokens
@@ -4844,8 +5283,10 @@ def make_server(app: App, host: str, port: int):
                     buf = io.StringIO()
                     w = csv.writer(buf)
                     w.writerow(["when", "who", "role", "from", "what", "detail", "ok"])
+                    tz = app.cfg.loc.tz if app.cfg else None      # 4.45.24: the home's time; a container's clock is UTC
                     for r in rows:
-                        w.writerow([datetime.fromtimestamp(r["at"]).isoformat(timespec="seconds"), r["who"], r["role"] or "",
+                        w.writerow([datetime.fromtimestamp(r["at"], tz).replace(tzinfo=None).isoformat(timespec="seconds"),
+                                    r["who"], r["role"] or "",
                                     r["via"] or "", r["what"], r["detail"] or "", "yes" if r["ok"] else "refused"])
                     self._send(200, buf.getvalue().encode("utf-8-sig"), "text/csv; charset=utf-8",
                                {"Content-Disposition": 'attachment; filename="eaveluxos-audit.csv"'})
@@ -4932,7 +5373,7 @@ def make_server(app: App, host: str, port: int):
                 for k in ("location", "service", "setup_done", "_rev", "controller", "map", "safety", "community", *PRIVATE_KEYS):
                     data.pop(k, None)
                 return {"format": "eaveluxos", "version": VERSION,
-                        "exported": datetime.now().isoformat(timespec="seconds"), "settings": data}
+                        "exported": app.now().replace(tzinfo=None).isoformat(timespec="seconds"), "settings": data}
             raise ApiError("not found", 404)
 
         # -------------------------------------------------------- POST/PUT
@@ -4951,6 +5392,8 @@ def make_server(app: App, host: str, port: int):
                 self._read_raw()  # always consume the body, even for early refusals
                 if path.startswith("/api/hook/"):
                     return self._hook(url)
+                if self._from_another_site(path):
+                    return
                 if self.headers.get("X-Requested-With") != "eaveluxos" and self._bearer() is None:
                     return self._json(403, {"error": "Missing request header."})
                 if path == "/api/login":
@@ -4986,6 +5429,8 @@ def make_server(app: App, host: str, port: int):
                 return self._json(e.code, {"error": str(e), **e.extra})
             except PhotoUnreadable as e:
                 return self._json(e.code, {"error": str(e)})
+            except Busy as e:                      # 4.45.26: too many passwords being checked at once
+                return self._json(503, {"error": str(e)}, {"Retry-After": "5"})
             except Conflict:                       # 4.45.16: a save overtaken by another (store.save_settings)
                 return self._json(409, {"error": "The settings were changed somewhere else at the same moment. "
                                                  "Nothing was lost: make your change again."})
@@ -5014,29 +5459,44 @@ def make_server(app: App, host: str, port: int):
                 log.debug("audit failed", exc_info=True)
 
         def _login(self, ip):
-            if self._too_many(ip):
-                return self._json(429, {"error": "Too many tries. Wait 10 minutes."})
+            with self._trying(ip) as go:
+                if not go:
+                    return self._json(429, {"error": "Too many tries. Wait 10 minutes."})
+                return self._login_try(ip)
+
+        def _login_try(self, ip):
             b = self._body()
             label = str(b.get("device", self.headers.get("User-Agent", "device")))[:80]
             accounts = app.store.has_users()
-            uid = None
+            uid = checked = None
             if accounts:
                 pw = str(b.get("password", ""))
                 found = app.store.user_by_name(str(b.get("username") or "admin"))
                 # Unknown names cost the same time as wrong passwords.
                 ok = check_password(pw, found[1] if found else _DUMMY_HASH) and bool(found) and not found[0]["disabled"]
                 if ok:
-                    uid = found[0]["id"]
-                    if needs_rehash(found[1]):   # upgrade an older (PBKDF2) hash to scrypt
-                        app.store.set_password_hash(uid, hash_password(pw))
+                    uid, checked = found[0]["id"], found[1]
+                    if needs_rehash(checked):   # upgrade an older (PBKDF2) hash to scrypt
+                        newer_hash = hash_password(pw)
+                        if app.store.set_password_hash(uid, newer_hash, was=checked):
+                            checked = newer_hash
             elif app.store.settings.get("setup_done"):
                 return self._json(403, {"error": "Create an account on the main computer (Settings \u203a Accounts) to use other devices."})
             else:
                 ok = hmac.compare_digest(str(b.get("code", "")).encode(), app.store.setup_code.encode())
             if not ok:
                 self._failed(ip)
+                if not accounts and app.store.wrong_setup_code():
+                    # 4.45.22 (audit): see Store.wrong_setup_code
+                    log.warning("The setup code was tried wrong %d times, so it has been changed. "
+                                "Setup code for finishing setup from a phone: %s", app.store.SETUP_CODE_TRIES, app.store.setup_code)
                 return self._json(403, {"error": "That user name or password isn't right." if accounts else "That setup code isn't right."})
-            tok = app.store.new_session(label, uid)
+            # 4.45.26: only if the password that was checked is still the
+            # account's (see Store.new_session_for)
+            tok = app.store.new_session(label, None) if uid is None else app.store.new_session_for(label, uid, checked)
+            if tok is None:
+                self._failed(ip)
+                return self._json(403, {"error": "That user name or password isn't right."})
             # Also clear the cookie older versions set, so it stops being sent to other ports.
             return self._json(200, {"ok": True, "token": tok},
                               {"Set-Cookie": f"{COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict"})
@@ -5046,8 +5506,12 @@ def make_server(app: App, host: str, port: int):
             own account (they choose the name and password) and a sign-in.
             Wrong or used links count as failed sign-ins (10 in 10 minutes
             per address, then a wait)."""
-            if self._too_many(ip):
-                return self._json(429, {"error": "Too many tries. Wait 10 minutes."})
+            with self._trying(ip) as go:
+                if not go:
+                    return self._json(429, {"error": "Too many tries. Wait 10 minutes."})
+                return self._invite_try(path, ip)
+
+        def _invite_try(self, path, ip):
             b = self._body()
             tok = b.get("invite")
             if path == "/api/invite/check":
@@ -5360,8 +5824,9 @@ def make_server(app: App, host: str, port: int):
                 return app.store.new_token(name, role, days)
             if path == "/api/backup/encrypted":       # Administrators (4.17)
                 return app.encrypted_backup(b.get("passphrase"), bool(b.get("photos")))
-            if path == "/api/backup/restore":
-                return app.restore_encrypted(b.get("backup"), b.get("passphrase"), b.get("accounts", True) is not False)
+            if path in ("/api/backup/restore", "/api/backup/preview"):
+                return app.restore_encrypted(b.get("backup"), b.get("passphrase"), b.get("accounts", True) is not False,
+                                             preview=path == "/api/backup/preview", expect_rev=b.get("expect_rev"))
             if path == "/api/invites":                # Administrators (4.29): an invite link
                 days = b.get("days", 2)
                 if isinstance(days, bool) or not isinstance(days, int):
@@ -5382,7 +5847,11 @@ def make_server(app: App, host: str, port: int):
                     raise ApiError("No such token.", 404)
                 return {"ok": True}
             if path == "/api/session_policy":
-                app.store.set_session_idle_hours(int(b.get("idle_hours", 0)))
+                try:
+                    hours = int(b.get("idle_hours", 0))
+                except (TypeError, ValueError):
+                    raise ApiError("Hours must be a whole number.") from None
+                app.store.set_session_idle_hours(hours)
                 return {"ok": True, "idle_hours": app.store.session_idle_hours()}
             if path == "/api/history/restore":
                 old = app.store.history_version(int(b.get("rev", 0)))
@@ -5492,7 +5961,8 @@ def make_server(app: App, host: str, port: int):
                 return app.sound_test(str(b.get("team", "")))
             if path == "/api/photo/delete":
                 f = app.photo_path(str(b.get("side", "")))
-                f.unlink(missing_ok=True)
+                with app._backup_lock:
+                    f.unlink(missing_ok=True)
                 return {"ok": True}
             if path == "/api/safety/sync":
                 if not app.ctrl:
@@ -5504,8 +5974,17 @@ def make_server(app: App, host: str, port: int):
                 app.ctrl.tick()
                 return app.safety_status()
             if path == "/api/safety/daily_off":
+                if safety.PAUSED:
+                    # 4.45.24 (pass 2): the backup timer has written nothing
+                    # through Trimlight's cloud since 4.3.9, because each
+                    # "can't read the controller" (12006) came minutes after
+                    # it did. This button still did: it set the Trimlight
+                    # app's daily timers through the same cloud. It shows
+                    # only where an older version left its note that they
+                    # are on, which is on the houses that used it then.
+                    raise ApiError("The backup timer is paused, so this app doesn't change timers through Trimlight's "
+                                   "cloud. Turn the daily timers off in the Trimlight Edge app.", 409)
                 api = app.client()
-                import contextlib
                 # Same lock as the scheduler's own cloud writes (and its safety
                 # sync), so the two never write to a controller at once.
                 with (app.ctrl.apply_lock if app.ctrl else contextlib.nullcontext()):
@@ -5572,13 +6051,17 @@ def make_server(app: App, host: str, port: int):
                 tok = self._first_account_token(created["id"])
                 return {"ok": True, **({"token": tok} if tok else {})}
             ip = self._client_key()
-            if self._too_many(ip):
-                raise ApiError("Too many tries. Wait 10 minutes.", 429)
-            if not check_password(str(b.get("current", "")), app.store.password_hash_of(u["id"]) or _DUMMY_HASH):
-                self._failed(ip)
-                raise ApiError("Your current password isn't right.", 403)
+            with self._trying(ip) as go:
+                if not go:
+                    raise ApiError("Too many tries. Wait 10 minutes.", 429)
+                had = app.store.password_hash_of(u["id"])
+                if not check_password(str(b.get("current", "")), had or _DUMMY_HASH):
+                    self._failed(ip)
+                    raise ApiError("Your current password isn't right.", 403)
             # A new password signs this account out everywhere except here.
-            app.store.save_user(u["id"], u["username"], u["role"], u["disabled"], password=new, keep_token=self._token())
+            # 4.45.26: and only over the password that was just checked.
+            app.store.save_user(u["id"], u["username"], u["role"], u["disabled"], password=new, keep_token=self._token(),
+                                checked_hash=had)
             app.reauth.clear()
             return {"ok": True}
 

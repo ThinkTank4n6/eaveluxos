@@ -46,6 +46,7 @@ class Verdicts(unittest.TestCase):
         dead = {"10.0.0.1": False, "10.0.0.5": False, "cloud.example": False}
         cases = {
             "ok_now": check(),
+            "controller": check(pings={"10.0.0.5": False}),           # 4.45.18
             "no_address": check(address=None),
             "no_router": check(dns=None, cloud=False, other=False, pings=dead),
             "nothing": check(dns=None, cloud=False, other=False, router=None, pings=dead),
@@ -79,8 +80,11 @@ class Verdicts(unittest.TestCase):
     def test_a_controller_saved_on_another_network_is_said(self):
         """Jeff, Dec 22: the computer at 10.140.1.129, the controllers saved at 192.168.1.134."""
         r = check(address="10.140.1.129", ctl={"Deck": "192.168.1.134"}, router="10.140.1.1", pings={"192.168.1.134": False})
-        self.assertIn("Deck is saved at 192.168.1.134 and this computer is at 10.140.1.129: those are different networks", r["text"])
+        self.assertIn("Deck is saved at 192.168.1.134 and this computer is at 10.140.1.129: those look like different networks", r["text"])
+        self.assertEqual(r["kind"], "controller")
         self.assertNotIn("different networks", check()["text"])
+        # 4.45.18: a home whose router joins two networks reaches across them; not said for one that answers
+        self.assertNotIn("different networks", check(address="10.140.1.129", ctl={"Deck": "192.168.1.134"})["text"])
         self.assertTrue(netcheck.other_network("192.168.1.5", "10.0.0.5"))
         self.assertFalse(netcheck.other_network("192.168.1.5", "192.168.0.5"), "could be one network: not claimed")
         self.assertFalse(netcheck.other_network("10.168.168.155", "10.168.168.35"))
@@ -190,7 +194,18 @@ class InTheApp(ServerBase):
         self.assertEqual(self.app.health.summary(self.dev["deviceId"])["today"]["fail"], 4, "still counted for Controller health")
 
     def test_the_controllers_it_would_ping(self):
-        self.assertEqual(self.app._netcheck_controllers(), {self.dev["name"]: "127.0.0.1"} if self.app.ctrl.devices else {})
+        # 4.45.18: from what is saved, with no live list (the app started during the outage) and no request made
+        self.assertEqual(self.app.ctrl.devices, [])
+        self.F.STATE["log"].clear()
+        self.assertEqual(self.app._netcheck_controllers(), {"Controller": "127.0.0.1"})
+        s = copy.deepcopy(self.app.store.settings)
+        s["lan"] = {"devices": {"dev-a": "10.0.0.5", "dev-b": "10.0.0.6", "dev-c": ""}}
+        s["service"] = {**s.get("service", {}), "devices": ["dev-a"]}
+        self.app.store.save_settings(s)
+        self.assertEqual(self.app._netcheck_controllers(), {"dev-a": "10.0.0.5"}, "only the ones this app runs")
+        self.app._acct = [{"deviceId": "dev-a", "name": "Front"}, {"deviceId": "dev-b", "name": "Deck"}]
+        self.assertEqual(self.app._netcheck_controllers(), {"Front": "10.0.0.5"})
+        self.assertEqual(self.F.STATE["log"], [], "Trimlight's cloud isn't asked")
 
     def test_check_now_and_what_health_shows(self):
         self.assertIsNone(self.app.health_status()["network_check"])
@@ -199,13 +214,17 @@ class InTheApp(ServerBase):
         self.assertEqual(got["network_check"], {"at": 5.0, "kind": "ok_now", "text": "All well."})
         self.assertIn("/api/health/network", server.EDITOR_POSTS)
         self.assertIn("/api/health/network", server.AUDIT_SKIP)
-        self.app._netcheck_lock.acquire()
-        try:
+        self.app.netwatch.busy = True              # 4.45.18: one by itself is running: the same place
+        with self.assertRaises(server.ApiError) as e:
+            self.app.network_check()
+        self.assertEqual(e.exception.code, 409)
+        self.app.netwatch.busy = False
+        self.app.netwatch.checker = mock.Mock(side_effect=RuntimeError("boom"))
+        with self.assertLogs("eaveluxos", "ERROR"):
             with self.assertRaises(server.ApiError) as e:
                 self.app.network_check()
-            self.assertEqual(e.exception.code, 409)
-        finally:
-            self.app._netcheck_lock.release()
+        self.assertEqual(e.exception.code, 503, "not the answer from before shown as this one's")
+        self.assertFalse(self.app.netwatch.busy)
 
 
 @unittest.skipIf(sync_playwright is None, "Playwright isn't installed")
@@ -242,7 +261,7 @@ class Pages(ServerBase):
         self.assertIn("Not checked since the app started", pg.inner_text("#netcheck"))
         pg.click("[data-ncheck]")
         pg.wait_for_selector("#netcheck .callout.warn", timeout=20000)
-        self.assertIn("can't reach its own router", pg.inner_text("#netcheck"))
+        self.assertIn("got no answer from its own router", pg.inner_text("#netcheck"))
         pg.screenshot(path="/tmp/netcheck-health.png", full_page=True)
         self.assertEqual(self.errs, [])
 

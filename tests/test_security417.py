@@ -227,7 +227,7 @@ class Backup(Live):
 
     def test_odd_photo_names_are_skipped(self):
         body = {"settings": copy.deepcopy(self.app.store.settings), "secrets": {}, "users": [],
-                "photos": {"../../evil.jpg": base64.b64encode(b"x").decode(), "ok.jpg": base64.b64encode(b"y").decode()}}
+                "photos": {"../../evil.jpg": base64.b64encode(b"x").decode(), "ok.jpg": base64.b64encode(b"\xff\xd8y").decode()}}   # 4.45.18: a JPEG
         body["settings"].pop("_rev", None)
         st, r = self.call("/api/backup/restore", {"backup": vault.seal(body, "a long passphrase"), "passphrase": "a long passphrase"})
         self.assertEqual((st, r.get("photos")), (200, 1), r)

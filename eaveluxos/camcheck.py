@@ -88,7 +88,10 @@ def fetch(url: str, user: str | None = None, password: str | None = None, timeou
     p = urllib.parse.urlsplit(url)
     if opener is None:
         _home_host(p.hostname, p.port or (443 if p.scheme == "https" else 80))
-        handlers = [_NoRedirect()]
+        # 4.45.28: straight to the camera, never through a proxy set for this
+        # computer (HTTP_PROXY): the camera is on the home network, and a
+        # proxy would be sent its user name and password
+        handlers = [_NoRedirect(), urllib.request.ProxyHandler({})]
         if user:
             mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
             mgr.add_password(None, url, user, password or "")
@@ -169,7 +172,7 @@ def look(image: bytes, path, expected=(), bulbs=(1, 100)) -> dict:
     from PIL import Image, ImageStat
     if not path or len(path) < 2:
         raise CameraError("Trace the line of lights on the picture first.")
-    with Image.open(io.BytesIO(image)) as im:
+    with Image.open(io.BytesIO(image), formats=("JPEG", "PNG")) as im:   # 4.45.29: the two kinds fetch() lets through
         im = im.convert("RGB")
         if max(im.size) > 1600:
             im.thumbnail((1600, 1600))

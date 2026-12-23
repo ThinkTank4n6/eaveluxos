@@ -16,6 +16,7 @@ import json
 import re
 import zlib
 
+from . import jsonin
 from .community import PATTERN_KEYS, CommunityError, clean_pattern
 
 PREFIX = "ELX1:"
@@ -107,7 +108,7 @@ def _unpack(body: str):
         raise ShareError("That share code holds too much.")
     if not d.eof or d.unused_data:
         raise ValueError("not a whole code")
-    return json.loads(data.decode("utf-8"))
+    return jsonin.loads(data.decode("utf-8"))    # 4.45.25: no NaN or Infinity (a ValueError: a damaged code)
 
 
 def decode(text) -> dict:

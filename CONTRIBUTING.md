@@ -119,6 +119,35 @@ These are not negotiable, because a mistake here breaks someone's lights:
   English, written for someone who isn't a programmer: "over the home
   network", not "via LAN".
 
+## Signing a release (the project's owner)
+
+Since 4.45.23 the app can check an update against a signature made with a
+key that is kept off GitHub (`eaveluxos/releasesig.py` has the why). It
+does so once a public key is listed in `KEYS` there; with none listed,
+updates are checked against `SHA256SUMS.txt` only, as before.
+
+Once, on the owner's own computer (it asks for a passphrase, twice):
+
+```
+EaveLuxOS-cli.exe release-key new
+```
+
+That writes `eaveluxos-release-key.pem` to the home folder and prints the
+public key, which goes into `KEYS`. Keep a copy of the file somewhere that
+isn't GitHub. A lost key can't be replaced by an update.
+
+For each release, after **Build executables** has made it and
+`SHA256SUMS.txt` is downloaded:
+
+```
+EaveLuxOS-cli.exe release-sign 4.45.23 %USERPROFILE%\Downloads\SHA256SUMS.txt
+```
+
+It writes `SHA256SUMS.txt.sig` beside the list. Add that file to the
+release on GitHub (Edit the release, drop the file in, Update release).
+Copies of the app that carry the key install the update only once that
+file is there and checks out, for that version.
+
 ## Code adapted from others
 
 `eaveluxos/static/roofline.js` and the bulb-painting approach in
