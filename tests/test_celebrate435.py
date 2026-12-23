@@ -59,6 +59,7 @@ class Switches(unittest.TestCase):
             s["gameday"]["enabled"] = True
             app.store.save_settings(s)
             self.assertEqual([t["name"] for t in app.game_teams()], ["Flyers", "Eagles"])
+            s = copy.deepcopy(app.store.settings)      # 4.45.16: a copy from before the last save is refused
             s["gameday"].update(enabled=False, celebrate_enabled=False)
             app.store.save_settings(s)
             self.assertEqual(app.game_teams(), [])

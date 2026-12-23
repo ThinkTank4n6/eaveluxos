@@ -640,6 +640,27 @@ def read_effects(d: bytes):
 REPEAT = {0: "today only", 1: "every day", 2: "weekdays", 3: "weekends"}
 
 
+CALENDAR_ENTRY = 10                     # one dated timer in the controller's answer (4.45.16)
+CALENDAR_MOST = 30
+
+
+def _calendar_end(tail: bytes, at: int, count: int):
+    """Where `count` dated timers starting at `at` end, or None when they
+    aren't laid out as seen (4.45.16, one controller, Dec 21, 2026): each is
+    its number (1, 2, 3...), a pattern number, start month and day, end month
+    and day, start hour and minute, end hour and minute. That controller's
+    four matched its pattern names: its Thanksgiving pattern Nov 15 to Nov 27,
+    its Halloween one Oct 12 to Oct 31. Only read, to find what follows."""
+    if count > CALENDAR_MOST or at + CALENDAR_ENTRY * count > len(tail):
+        return None
+    for i in range(count):
+        num, _pat, m1, d1, m2, d2, sh, sm, eh, em = tail[at + CALENDAR_ENTRY * i:at + CALENDAR_ENTRY * (i + 1)]
+        if num != i + 1 or not (1 <= m1 <= 12 and 1 <= m2 <= 12 and 1 <= d1 <= 31 and 1 <= d2 <= 31) \
+                or sh > 24 or eh > 24 or sm > 59 or em > 59:
+            return None
+    return at + CALENDAR_ENTRY * count
+
+
 def read_daily(tail: bytes):
     """The controller's two daily timers, from the part of its state after the
     saved patterns (4.6, read only). Laid out as seen Nov 16-17, 2026, and
@@ -648,12 +669,20 @@ def read_daily(tail: bytes):
     as on/off, pattern number, repeat, start hour, minute, end hour, minute;
     then the pattern showing now, starting with its kind (1 or 2). The Trimlight
     app sets one with sub 0x13: number, the same seven bytes, then the date.
-    None when it doesn't look like that (nothing is guessed)."""
+    None when it doesn't look like that (nothing is guessed).
+
+    4.45.16: the "one more byte" is how many dated (calendar) timers follow
+    it, ten bytes each. It was 0 in the captures this was worked out from
+    (Nov 16-17); on Dec 21 a controller with four came in. With any, the daily timers used to read as None,
+    and a controller whose count is also one over (4.45.3) couldn't be read
+    at all. They're stepped over only when each is laid out as that one's."""
     try:
         n = tail[0]
         if not 1 <= n <= 30:
             return None
-        at = 2 + n + 1
+        at = _calendar_end(tail, 2 + n + 1, tail[2 + n])
+        if at is None:
+            return None
         out = []
         for i in range(2):
             en, eff, rep, sh, sm, eh, em = tail[at + 7 * i:at + 7 * i + 7]

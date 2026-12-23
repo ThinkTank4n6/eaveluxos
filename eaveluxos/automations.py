@@ -40,6 +40,18 @@ EVENTS = ("score", "game_start", "game_end", "weather", "webhook", "time", "ligh
 CONDS = ("dark", "between", "before", "after", "days", "dates", "lights", "rule", "pattern",
          "home", "away", "winning", "losing", "someone_home", "nobody_home")
 PRESENCE_EVENTS = ("arrive", "leave")
+PRESENCE_CONDITIONS = ("someone_home", "nobody_home")
+
+
+def is_private(a) -> bool:
+    """An automation that starts when someone arrives or leaves, or depends
+    on who's home (4.45.16). Works on one as saved and as built; anything
+    malformed counts as private."""
+    try:
+        return (a.get("when") or {}).get("type") in PRESENCE_EVENTS or \
+            any((c or {}).get("type") in PRESENCE_CONDITIONS for c in a.get("if") or [])
+    except (AttributeError, TypeError):
+        return True
 ACTIONS = ("flash", "show", "off", "sound", "welcome")
 GAME_EVENTS = ("score", "game_start", "game_end")
 TIME_WINDOW = 120            # seconds after a time event that it may still fire (the engine looks every 15)
@@ -495,7 +507,8 @@ class Engine:
 
     def _note(self, a, what) -> str:
         line = f"Automation “{a['name']}” {what}."
-        self.history.appendleft({"at": self.now(), "id": a["id"], "text": line})
+        private = is_private(a)              # 4.45.16: about who's home: not for Viewers
+        self.history.appendleft({"at": self.now(), "id": a["id"], "text": line, "private": private})
         try:                                 # 4.17: in the audit log too
             self.app.store.audit(f"automation: {a['name']}", "Automation " + what.split(" (")[0], what, role="automation",
                                  ok="(" not in what)
@@ -503,7 +516,7 @@ class Engine:
             pass
         c = self.app.ctrl
         if c is not None:
-            c.note(line)
+            c.note(line, private=private)
         return line
 
     def try_now(self, a: dict) -> str:

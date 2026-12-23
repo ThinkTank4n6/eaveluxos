@@ -57,9 +57,20 @@ def _ours(url) -> str | None:
     return url if url.startswith(PAGE_PREFIX) and not any(c in url for c in '"<> \n\r\t') else None
 
 
-def asset_for_this_computer(names) -> str | None:
+def packaged(exe=None) -> bool:
+    """This copy was installed from the Linux package (.deb): it lives under
+    /opt or /usr. Read the same way on any computer (as_posix, 4.45.15)."""
+    return Path(exe or sys.executable).as_posix().startswith(("/opt/", "/usr/"))
+
+
+def asset_for_this_computer(names, exe=None) -> str | None:
     """Which download fits the computer this copy runs on. None when it runs
-    from source (then the release page is the link)."""
+    from source (then the release page is the link).
+
+    4.45.16: on Linux, the kind this copy was installed from comes first. The
+    .deb always did, so a copy from the .tar.gz was offered the .deb, and
+    Install now downloaded it and failed with "not a gzip file" (a Pi, Dec
+    22). In-app updates on Linux never worked for that reason."""
     if not getattr(sys, "frozen", False):
         return None
     sysname, machine = platform.system(), platform.machine().lower()
@@ -74,6 +85,8 @@ def asset_for_this_computer(names) -> str | None:
         arm = machine in ("aarch64", "arm64")
         want = [lambda n: n.endswith("_arm64.deb" if arm else "_amd64.deb"),
                 lambda n: n == ("EaveLuxOS-Linux-aarch64.tar.gz" if arm else "EaveLuxOS-Linux-x86_64.tar.gz")]
+        if not packaged(exe):
+            want.reverse()
     for test in want:
         for n in names:
             if test(n):

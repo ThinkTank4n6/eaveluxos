@@ -19,7 +19,9 @@ FORMAT = "eaveluxos-encrypted-backup"
 VERSION = 1
 N, R, P = 2 ** 15, 8, 1            # about a tenth of a second on a mini PC, 32 MB
 MIN_PASSPHRASE = 10
+MAX_PASSPHRASE = 256
 MAX_FILE = 200 * 1024 * 1024
+MAX_KDF_MEMORY = 64 * 1024 * 1024      # twice what this app's own backups take (4.45.16)
 
 try:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -44,6 +46,8 @@ def seal(obj, passphrase: str) -> dict:
         raise VaultError("Encrypted backups need the \"cryptography\" package, which isn't installed here.")
     if not isinstance(passphrase, str) or len(passphrase) < MIN_PASSPHRASE:
         raise VaultError(f"Use a passphrase of at least {MIN_PASSPHRASE} characters.")
+    if len(passphrase) > MAX_PASSPHRASE:                 # 4.45.17
+        raise VaultError(f"Use a passphrase of at most {MAX_PASSPHRASE} characters.")
     salt, nonce = os.urandom(16), os.urandom(12)
     head = {"format": FORMAT, "v": VERSION, "kdf": {"name": "scrypt", "n": N, "r": R, "p": P,
                                                     "salt": base64.b64encode(salt).decode()},
@@ -65,6 +69,12 @@ def open_(blob, passphrase: str):
         n, r, p = int(k["n"]), int(k["r"]), int(k["p"])
         if k.get("name") != "scrypt" or not (2 ** 14 <= n <= 2 ** 20 and n & (n - 1) == 0 and 1 <= r <= 16 and 1 <= p <= 4):
             raise ValueError("kdf")
+        # 4.45.16: the file says how much memory unlocking it takes (128 x n
+        # x r bytes), and the limits above allowed 2 GB: a made-up file could
+        # stop a Raspberry Pi or a container with 256 MB. This app's own
+        # backups take 32 MB; nothing over MAX_KDF_MEMORY is tried.
+        if 128 * n * r > MAX_KDF_MEMORY:
+            raise VaultError("That backup asks for more memory to unlock than this app allows. It wasn't made by EaveLuxOS.")
         salt, nonce = base64.b64decode(k["salt"], validate=True), base64.b64decode(blob["nonce"], validate=True)
         data = base64.b64decode(blob["data"], validate=True)
     except (KeyError, TypeError, ValueError):

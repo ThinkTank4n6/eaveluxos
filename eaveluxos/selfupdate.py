@@ -300,6 +300,11 @@ class Updater:
         assets = release.get("assets") or {}
         if asset not in assets or "SHA256SUMS.txt" not in assets:
             raise UpdateError("This release doesn't have a download for this computer with its SHA256SUMS.txt.")
+        # 4.45.16: only the kind this copy can put in place, said before anything is downloaded
+        ending = {"windows": ".zip", "linux": ".tar.gz"}.get(self.plan["kind"])
+        if not ending or not asset.endswith(ending):
+            raise UpdateError(f"This copy updates from a {ending or 'different'} download, and this release offers "
+                              f"{asset} for this computer. Download the new version from the release page.")
         folder = Path(self.plan["dir"])
         work = folder / ".eaveluxos-update"
         work.mkdir(exist_ok=True)

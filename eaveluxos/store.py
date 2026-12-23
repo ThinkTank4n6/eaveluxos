@@ -818,36 +818,93 @@ class Store:
                 self._cache, self._cache_rev = self._assemble(), rev
             return self._cache
 
-    def save_settings(self, data: dict, expect_rev: int | None = None):
+    def save_settings(self, data: dict, expect_rev: int | None = None, secrets: dict | None = None):
         """expect_rev: the _rev the editor started from; a mismatch means
         another device or tool saved in between, so refuse instead of
-        overwriting. The check and the write are one database transaction."""
+        overwriting. The check and the write are one database transaction.
+        secrets (4.45.17): {name: value or None} saved in that same
+        transaction, so a panel's settings and its password go in together
+        or not at all."""
         with self.lock:
             con = self.con
             con.execute("BEGIN IMMEDIATE")
             try:
                 cur = int(self._get_meta("rev") or 0)
+                # 4.45.16: a copy of the settings carries the revision it was
+                # copied at. Saves made inside the app (a panel's own save)
+                # passed no expect_rev, so one made from a copy that another
+                # save had overtaken wrote the older settings back over it.
+                held = data.get("_rev") if isinstance(data, dict) else None
+                if expect_rev is None and isinstance(held, int) and not isinstance(held, bool):
+                    expect_rev = held
                 if expect_rev is not None and int(expect_rev) != cur:
                     raise Conflict()
-                data = dict(data)
-                data["_rev"] = cur + 1
-                self._write_settings(con, data, cur + 1)
-                con.execute("INSERT OR REPLACE INTO history(rev, saved_at, summary, json) VALUES(?, ?, ?, ?)",
-                            (cur + 1, time.strftime("%Y-%m-%dT%H:%M:%S"), _summary(data), json.dumps(data)))
-                con.execute("DELETE FROM history WHERE rev <= ?", (cur + 1 - HISTORY_KEEP,))
+                data = self._settings_in(con, data, cur)
+                if secrets:
+                    self._secrets_in(con, secrets)
                 con.execute("COMMIT")
             except BaseException:
                 con.execute("ROLLBACK")
                 raise
-            self._cache, self._cache_rev = data, cur + 1
+            if secrets:
+                self._sec_cache = None
+            self._settings_saved(data, cur + 1)
+            return cur + 1
+
+    def _settings_in(self, con, data: dict, cur: int) -> dict:
+        """The settings document written as revision cur + 1 (inside a transaction)."""
+        data = dict(data)
+        data["_rev"] = cur + 1
+        self._write_settings(con, data, cur + 1)
+        con.execute("INSERT OR REPLACE INTO history(rev, saved_at, summary, json) VALUES(?, ?, ?, ?)",
+                    (cur + 1, time.strftime("%Y-%m-%dT%H:%M:%S"), _summary(data), json.dumps(data)))
+        con.execute("DELETE FROM history WHERE rev <= ?", (cur + 1 - HISTORY_KEEP,))
+        return data
+
+    def _settings_saved(self, data: dict, rev: int):
+        self._cache, self._cache_rev = data, rev
+        try:
+            _atomic_write(self.last_good_path, data)  # plain-text recovery copy
+        except OSError as e:
+            # The save itself is committed; failing here would make the
+            # caller skip applying it. Report and carry on.
+            import logging
+            logging.getLogger("eaveluxos").warning("Couldn't update %s (%s); the settings were saved.",
+                                                   self.last_good_path.name, e)
+
+    def restore_all(self, settings: dict, secrets: dict | None = None, users: list | None = None,
+                    before_commit=None, on_rollback=None) -> int:
+        """4.45.16: a backup's settings, secrets and accounts in ONE database
+        transaction, so a backup that is refused part-way (an account list
+        with no Administrator) changes nothing. They used to be three saves:
+        the settings and secrets were already replaced when the accounts
+        were refused. users None: the accounts here are kept.
+        before_commit (4.45.17): called with everything written and not yet
+        committed (the photos are swapped in there); if it or the commit
+        fails, on_rollback is called after the database is put back."""
+        clean = self.check_users(users) if users is not None else None
+        with self.lock:
+            con = self.con
+            con.execute("BEGIN IMMEDIATE")
             try:
-                _atomic_write(self.last_good_path, data)  # plain-text recovery copy
-            except OSError as e:
-                # The save itself is committed; failing here would make the
-                # caller skip applying it. Report and carry on.
-                import logging
-                logging.getLogger("eaveluxos").warning("Couldn't update %s (%s); the settings were saved.",
-                                                       self.last_good_path.name, e)
+                cur = int(self._get_meta("rev") or 0)
+                data = self._settings_in(con, settings, cur)
+                if secrets:
+                    self._secrets_in(con, secrets)
+                if clean is not None:
+                    self._users_in(con, clean)
+                if before_commit is not None:
+                    before_commit()
+                con.execute("COMMIT")
+            except BaseException:
+                try:
+                    con.execute("ROLLBACK")
+                finally:
+                    if on_rollback is not None:
+                        on_rollback()
+                raise
+            self._sec_cache = None
+            self._settings_saved(data, cur + 1)
             return cur + 1
 
     # ---------------------------------------------------------------- history
@@ -911,18 +968,21 @@ class Store:
             con = self.con
             con.execute("BEGIN IMMEDIATE")
             try:
-                for k, v in changes.items():
-                    if v is None:
-                        con.execute("DELETE FROM secrets WHERE key=?", (k,))
-                    else:
-                        con.execute("INSERT OR REPLACE INTO secrets(key, value) VALUES(?, ?)",
-                                    (k, self.box.seal(k, json.dumps(v))))
-                self._set_meta("secrets_rev", pysecrets.token_hex(8), con)
+                self._secrets_in(con, changes)
                 con.execute("COMMIT")
             except BaseException:
                 con.execute("ROLLBACK")
                 raise
             self._sec_cache = None
+
+    def _secrets_in(self, con, changes: dict):
+        for k, v in changes.items():
+            if v is None:
+                con.execute("DELETE FROM secrets WHERE key=?", (k,))
+            else:
+                con.execute("INSERT OR REPLACE INTO secrets(key, value) VALUES(?, ?)",
+                            (k, self.box.seal(k, json.dumps(v))))
+        self._set_meta("secrets_rev", pysecrets.token_hex(8), con)
 
     # ---------------------------------------------------------------- sessions
     def new_session(self, label: str, user_id: str | None = None) -> str:
@@ -982,28 +1042,48 @@ class Store:
 
     def replace_users(self, rows: list[dict]):
         """All accounts from a backup, replacing these; everyone signs in again."""
+        clean = self.check_users(rows)
+        with self.lock:
+            con = self.con
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                self._users_in(con, clean)
+                con.execute("COMMIT")
+            except BaseException:
+                con.execute("ROLLBACK")
+                raise
+
+    @staticmethod
+    def check_users(rows: list) -> list:
+        """A backup's accounts as rows to store, or ValueError. Nothing is changed."""
+        if not isinstance(rows, list):
+            raise ValueError("An account in the backup is malformed.")
         clean = []
         for u in rows:
             if not (isinstance(u, dict) and isinstance(u.get("id"), str) and isinstance(u.get("username"), str)
                     and isinstance(u.get("password_hash"), str) and u.get("role") in ("viewer", "editor", "admin")):
                 raise ValueError("An account in the backup is malformed.")
+            try:
+                created = float(u.get("created") or time.time())
+            except (TypeError, ValueError):
+                raise ValueError("An account in the backup is malformed.") from None
             clean.append((u["id"][:64], u["username"].strip().lower()[:64], u["password_hash"][:400], u["role"],
-                          1 if u.get("disabled") else 0, float(u.get("created") or time.time())))
+                          1 if u.get("disabled") else 0, created))
         if clean and not any(r[3] == "admin" and not r[4] for r in clean):
             raise ValueError("The backup has no Administrator account that's turned on.")
-        with self.lock:
-            con = self.con
-            con.execute("BEGIN IMMEDIATE")
-            try:
-                con.execute("DELETE FROM sessions")
-                con.execute("DELETE FROM invites")      # Review #3 (4.29): links made for the accounts before
-                con.execute("DELETE FROM users")
-                con.executemany("INSERT INTO users (id, username, password_hash, role, disabled, created) VALUES (?,?,?,?,?,?)",
-                                clean)
-                con.execute("COMMIT")
-            except BaseException:
-                con.execute("ROLLBACK")
-                raise
+        # 4.45.17: said before anything is written (the database refused it
+        # too, with nothing changed, but as "Something went wrong")
+        if len({r[0] for r in clean}) != len(clean) or len({r[1] for r in clean}) != len(clean):
+            raise ValueError("The backup has the same account in it twice.")
+        return clean
+
+    @staticmethod
+    def _users_in(con, clean: list):
+        con.execute("DELETE FROM sessions")
+        con.execute("DELETE FROM invites")      # Review #3 (4.29): links made for the accounts before
+        con.execute("DELETE FROM users")
+        con.executemany("INSERT INTO users (id, username, password_hash, role, disabled, created) VALUES (?,?,?,?,?,?)",
+                        clean)
 
     # ---------------------------------------------------------------- audit log (4.17)
     def audit(self, who: str, what: str, detail: str = "", role: str | None = None, via: str | None = None,

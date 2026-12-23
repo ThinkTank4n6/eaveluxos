@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.15 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.17 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,35 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.17: a network self-check**
+- When requests keep timing out, the app works out whether it's this
+  computer's connection, the internet, Trimlight or the app itself, and
+  says so on **Setup › Controller health** and in the log.
+- Home no longer lists a schedule under "The schedule isn't running".
+- **Deleting your last pattern** while the schedule runs is refused, with
+  what to do: add the new one first. (4.45.16 let it through and left the
+  lights as they were.)
+- **Viewer accounts** are also sent none of the recent activity or the
+  automations' history, and their export leaves out automations about
+  who's home.
+- **Backups**: a photo that can't be put in place undoes the whole restore.
+  In the container, a backup is at most 24 MB.
+
+**4.45.16: privacy, backups and data safety**
+- **Viewer accounts** are no longer sent who lives here, away mode or who
+  arrived and left (section 19).
+- **Putting a backup back** is all or nothing: one that's refused changes
+  nothing, and the camera and Home Assistant passwords come back too.
+  House photos in a backup: up to 50 MB.
+- **Importing patterns** no longer changes your own split patterns.
+- **Deleting your last pattern** (or the Trimlight keys) stops the schedule
+  at once; the lights are left as they are until setup is finished again.
+- **Install now on Linux and the Raspberry Pi** (.tar.gz) no longer fails
+  with "not a gzip file". Copies on 4.45.15 or earlier update by hand this
+  once: see section 21.
+- **A controller with dated timers whose pattern count is off** (Trimlight's
+  cloud says "declared 37 and candidate 36") is read over the home network.
 
 **4.45.15: nothing changes for your lights**
 - Fixes to the app's own tests on Windows and the Mac. See the changelog.
@@ -3620,6 +3649,33 @@ same rule as the cloud check, and the lights are set again. Each
 controller's card here shows the last answer and when. A controller whose
 answer is cut short (a long pattern list) still tells its switch.
 
+**This computer's network (4.45.17).** When two requests to Trimlight's
+cloud in a row end in a network error, the app checks for itself what's
+wrong, once and then at most every half hour, and writes the answer here
+and in the log ("Network check: …"). **Check the network now** does it
+when you ask. It can take half a minute. What it says:
+
+| It says | What it found |
+|---|---|
+| This computer has no network connection | The computer has no address: Wi-Fi off, cable out, adapter asleep. |
+| Can't reach its own router | It has an address but the router doesn't answer: the computer's connection. |
+| Reaches its router, but neither Trimlight nor GitHub answered | The internet connection behind the router looks down. |
+| The computer is online but none of this app's connections get through | The computer's own `ping` gets answers and this app doesn't. Restart EaveLuxOS, not the computer; if that cures it, send the log. |
+| The internet works but Trimlight's cloud didn't | Trimlight's end. Nothing to do here. |
+| Works right now | The failures were at the other end, or have passed. |
+
+It also says when a controller is saved at an address on a different
+network from this computer's (the computer at 10.140.1.129, the controller
+saved at 192.168.1.134): one can't reach the other until both are on the
+same network or the controller's current address is saved.
+
+What it does: asks the system which address this computer uses; looks up
+Trimlight's name and opens a connection to Trimlight and to GitHub (the
+two services this app already uses), sending nothing; and has the system's
+own `ping` send one packet to your router, to each controller this app
+runs, and (only when something failed) to Trimlight. Nothing about your
+home is sent anywhere.
+
 ### Camera check (4.38)
 
 Does the house really show what EaveLuxOS sent? If one of your cameras
@@ -4005,7 +4061,7 @@ automatically, AI pattern ideas, version history and Setup and about.
   |---|---|
   | **Administrator** | Everything, including accounts, the Trimlight connection, location, controllers, webhooks and the app address. |
   | **Editor** | Create and change patterns, schedules and the house map, turn the lights on and off, run the bulb finder and import patterns ("Add to mine"). |
-  | **Viewer** | Look at everything except credentials and tokens. No changes and no light controls. |
+  | **Viewer** | Look at everything except credentials and tokens, and (4.45.16) anything that tells who's home: who lives here, away mode, arrivals and departures, the automations they start, and (4.45.17) the recent activity and the automations' history. No changes and no light controls. |
 
   **Invite someone** (4.29): instead of making up a password for someone,
   send them a link. Choose who it's for (optional, shown to them), what they
@@ -4113,7 +4169,7 @@ it for a spreadsheet.
 EaveLuxOS up again on another computer, locked with a passphrase of at least
 10 characters. That's the settings, the Trimlight account details, the
 accounts (with their passwords, still hashed) and, if you tick it, the house
-photos (up to 60 MB). Keep the passphrase safe: a backup can't be opened
+photos (up to 50 MB). Keep the passphrase safe: a backup can't be opened
 without it, by you or anyone else. To use it, open **Put a backup back**,
 choose the file and type the passphrase. The settings are replaced (the
 current ones stay in Version history); only the app's own address and port
@@ -4121,7 +4177,10 @@ stay as they are on this computer. Which controllers this app runs
 (**Controlled by this app**) comes from the backup (4.45.14; before, a
 backup put back on a new computer ran every controller in the account). With
 the accounts, everyone signs in again. A wrong passphrase, or a file that was
-changed, is refused.
+changed, is refused. A backup that's refused for any reason (its accounts
+have no Administrator that's turned on, a photo is damaged) changes nothing
+on this computer (4.45.16). In the container (Docker), a backup can be at
+most 24 MB, so leave the photos out there if it says it's too big (4.45.17).
 
 **Away from home** (4.27): use EaveLuxOS from anywhere, without opening it to
 the internet. The panel walks you through **Tailscale** (free for personal
@@ -4443,6 +4502,16 @@ Start `~/EaveLuxOS/eaveluxos`, turn **Start automatically** off and on
 again there (so it points at the new copy), and remove the package
 (`sudo apt remove eaveluxos`).
 
+**A Linux or Pi copy (.tar.gz) on 4.45.15 or earlier** can't install from
+the button: it says "not a gzip file" (fixed in 4.45.16). Update it by
+hand this once. Stop the app (`systemctl --user stop eaveluxos` if **Start
+automatically** is on), download the new .tar.gz from the release page,
+unpack it somewhere else (`tar xzf EaveLuxOS-Linux-aarch64.tar.gz -C /tmp`),
+copy the program `/tmp/EaveLuxOS/eaveluxos` over your own (it's in the
+folder that holds your `data` folder; **Setup › App** shows where), and
+start it again
+(`systemctl --user start eaveluxos`). Your `data` folder isn't touched.
+
 A Mac app, the Linux package (.deb), a service you set up yourself, and a
 copy run from the source code update as before, below; **Updates** says
 which applies.
@@ -4576,7 +4645,7 @@ Sharing it helps other Trimlight owners know what works on their firmware.
 | "Couldn't check these with Trimlight" during setup | The app couldn't reach Trimlight, so your keys weren't checked yet. Check the internet connection and try again. If the message also says the **certificate check failed**: on a Mac, update to version 3.11.1 or later, which fixes this. Otherwise check the computer's date and time, and whether antivirus or network filtering software checks secure (HTTPS) connections. |
 | "Trimlight didn't accept these" | Re-enter the Client ID and Secret. They're case-sensitive, so check for spaces. Also check the computer's clock is correct, because Trimlight's sign-in uses the time. |
 | "Trimlight's cloud can't read its copy of this controller" (code 12006, "Device data could not be parsed … declared 21 and scanned 20 effect records") | Trimlight's cloud copy of the controller is out of step, for example because two saved patterns got the same number. The lights keep running. The app first asks the controller to resend its data and tries again. Since 4.2.1 the backup timer never saves patterns and doesn't try to repair this itself: it removes its timers and stops itself until you turn it off and on again. Since 4.3 nothing in this app saves or deletes patterns through the cloud (Local mode does it over the home network), and with the controller's address set, Setup › Lights & controller still saves ports while the cloud can't read it. While it lasts, Setup › Lights & controller shows the error and turns saving off, so the port layout can't be overwritten. If it doesn't clear: tap **Resync with Trimlight's cloud** in Setup › Lights & controller (4.4), which asks the controller to send the cloud a fresh copy and changes nothing on it; give it a few minutes and try again. First tap **Back up now** in Local mode, which works without the cloud. **Don't unplug or reset the controller while this shows**: twice in November 2026 a restart then left it with only its factory patterns (put yours back with Pattern backups if that happens). |
-| "Can't reach lights" on Home | Check the controller is online in the Trimlight Edge app and the computer has internet. The app retries automatically. |
+| "Can't reach lights" on Home | Check the controller is online in the Trimlight Edge app and the computer has internet. The app retries automatically. **Setup › Controller health › This computer's network** says which it is (4.45.17). |
 | Lights are on or off at the wrong time | **Setup › Location & time:** check the location, time zone and Daylight saving (Automatic). Check the computer's own clock. Check **Schedule › Coming up**. |
 | A different pattern than expected is showing | Look at the Home headline. It names the rule, weather rule or manual change in charge. Check priorities on the Schedule tab. |
 | The lights turned back on after I switched them off in the Trimlight app | That's by design (section 6). Use **Turn off** in this app instead. |

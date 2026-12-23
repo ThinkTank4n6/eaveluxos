@@ -121,7 +121,7 @@ const SUMS = {
     const party = (g.celebrate_enabled ?? !!g.enabled) && (g.teams || []).some(t => t.celebrate);
     const what = [g.enabled ? 'lights' : '', party ? 'celebrations' : ''].filter(Boolean).join(' + ');
     return onOff((g.enabled || party) && (g.teams || []).length, `${what}${nx ? ` · next: ${nx.name}, ${shortDay(nx.date)}` : ''}`); },
-  away: () => { const a = S.settings.away || {}; return a.enabled ? `On until ${a.until || '…'}` : 'Off'; },
+  away: () => { if (role() === 'viewer') return 'Private'; const a = S.settings.away || {}; return a.enabled ? `On until ${a.until || '…'}` : 'Off'; },
   weather: () => { const w = S.settings.weather || {}, n = (S.settings.weather_rules || []).length; return onOff(w.enabled && n, plural(n, 'rule')); },
   wxalerts: () => { const w = S.settings.weather_alerts || {}; return onOff(w.enabled, plural((w.groups || []).length, 'kind') + ' of warning'); },
   security: () => { const c = S.settings.security || {}; return onOff(c.effect, `${effLabel(c.effect)} for ${c.minutes || 5} min`); },
@@ -1984,6 +1984,7 @@ function stateLine(st) {
   let head = t.on ? 'The lights are on' : 'The lights are off', sub;
   if (t.reason === 'flash') { head = st.flash.label || 'Security flash'; sub = `${t.effect} until ${st.flash.until}, then back to normal.`; }
   else if (t.reason === 'alert') { head = 'Severe weather alert'; sub = `${t.source}: ${t.effect}${st.alert && st.alert.until ? ' until ' + st.alert.until : ''}, then back to normal. Dismissing it, or turning the lights on or off by hand, puts them back now.`; }
+  else if (t.reason === 'paused' && st.setup?.problem) { head = 'The schedule isn\u2019t running'; sub = 'The saved settings are missing something (above), so EaveLuxOS leaves the lights as they are until that\u2019s fixed. On, Off and patterns by hand still work.'; }   // 4.45.16
   else if (t.reason === 'paused') { head = 'Schedule paused'; sub = 'EaveLuxOS leaves the lights as they are (no scheduled changes, weather rules or automations) until you resume the schedule. On, Off and patterns by hand still work.'; }
   else if (t.reason === 'music') { head = 'Music show'; sub = `${st.music.scheduled ? t.source + ': t' : 'T'}he controller\u2019s music mode runs the lights${st.music.until ? ' until ' + st.music.until : ' until the show is stopped'}. Stop it on the Music tab.`; }
   else if (t.parts) {
@@ -2013,6 +2014,10 @@ function awayActive() {
 function awayPanel(box) {
   if (!box) return;
   const a = S.settings.away || {}, on = awayActive(), ro = role() === 'viewer';
+  if (ro) {   // 4.45.16: the server doesn't send it to Viewers; say so in place of "off"
+    box.innerHTML = '<h2>Away mode</h2><p class="note">Away mode tells when nobody\u2019s home, so Viewer accounts can\u2019t see it. Ask an Editor or Administrator.</p>';
+    return;
+  }
   const d = new Date(); d.setDate(d.getDate() + 7);
   const def = localIso(d);
   box.innerHTML = `<h2>Away mode</h2>
@@ -4557,9 +4562,13 @@ VIEWS.health = async (fresh) => {
   m.innerHTML = `<div class="view"><div class="panel-head"><h2>Controller health</h2>${ro ? '' : '<button class="small" data-hcheck>Check now</button>'}</div>
     <p class="note">How each controller has been answering this app: every request to Trimlight\u2019s cloud is counted. <b>Check now</b> asks the cloud again (online, firmware), reads each controller and greets it on your home network.</p>
     <div class="cols">${r.devices.length ? r.devices.map(card).join('') : '<p class="muted">No controllers listed yet.</p>'}</div>
+    <div class="panel stack" style="margin-top:16px" id="netcheck"><div class="panel-head"><h2>This computer\u2019s network</h2>${ro ? '' : '<button class="small" data-ncheck>Check the network now</button>'}</div>
+      <p class="note">When requests keep timing out, EaveLuxOS checks by itself whether it\u2019s this computer\u2019s connection, the internet, Trimlight or this app, and writes the answer here and in the log. It can take half a minute.</p>
+      ${r.network_check ? `<p class="callout ${r.network_check.kind === 'ok_now' ? 'ok' : 'warn'}"><b>Checked ${ago(r.network_check.at)}.</b> ${esc(r.network_check.text)}</p>` : '<p class="muted small">Not checked since the app started.</p>'}</div>
     ${isAdmin() ? '<div class="panel stack" id="cambox" style="margin-top:16px"><p class="muted small">Loading\u2026</p></div>' : ''}</div>`;
   if (isAdmin()) camPanel($('#cambox'));                               // 4.38
-  m.onclick = e => { const b = e.target.closest('[data-hcheck]'); if (b) busy(b, () => api('health/check', { body: {} })).then(x => VIEWS.health(x)).catch(() => {}); };
+  m.onclick = e => { const b = e.target.closest('[data-hcheck]'); if (b) busy(b, () => api('health/check', { body: {} })).then(x => VIEWS.health(x)).catch(() => {});
+    const n = e.target.closest('[data-ncheck]'); if (n) busy(n, () => api('health/network', { body: {} })).then(x => VIEWS.health(x)).catch(() => {}); };
 };
 
 /* Schedule › Special days › Countdowns (4.41): the lights build up to a

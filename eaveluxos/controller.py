@@ -186,6 +186,7 @@ class Controller:
         self.last_clock_sync = None
         self.status_cache = {"at": 0.0, "data": []}
         self.events = deque(maxlen=150)
+        self.stale = None                # 4.45.16: see set_stale
         if weather is None and cfg.weather["enabled"]:
             w = cfg.weather
             weather = WeatherService(cfg.loc.lat, cfg.loc.lon, w["use"], w["check_minutes"], w["contact"])
@@ -437,11 +438,15 @@ class Controller:
             self._invalidate()
 
     # ------------------------------------------------------------ logging
-    def note(self, msg: str, level=logging.INFO):
+    def note(self, msg: str, level=logging.INFO, private: bool = False):
+        """private (4.45.16): says who is or isn't home; not shown to Viewers."""
         log.log(level, msg)
         now = self.cfg.loc.now()
-        self.events.appendleft({"t": now.isoformat(), "label": now.strftime("%b %d, %I:%M %p").replace(" 0", " "), "msg": msg,
-                                "level": logging.getLevelName(level).lower()})
+        ev = {"t": now.isoformat(), "label": now.strftime("%b %d, %I:%M %p").replace(" 0", " "), "msg": msg,
+              "level": logging.getLevelName(level).lower()}
+        if private:
+            ev["private"] = True
+        self.events.appendleft(ev)
 
     # ------------------------------------------------------------ devices
     def _devices_cache(self):
@@ -969,6 +974,14 @@ class Controller:
         if pz:
             return done(Target(f"paused|{pz.get('since')}", bool(self.known_on), None, {}, "paused",
                                "Schedule paused", hands_off=True))
+        # 4.45.16: the saved settings can't run a schedule any more (the last
+        # pattern was deleted, the Trimlight keys removed). The settings this
+        # scheduler holds are the ones from before, so it steps back as when
+        # paused, as it would after a restart, in place of running on with
+        # patterns and rules that were deleted. See set_stale.
+        if self.stale:
+            return done(Target(f"stale|{self.stale}", bool(self.known_on), None, {}, "paused",
+                               "Setup isn't finished", hands_off=True))
         if ws is not None and (dov or len({(x.key if x else "off") for x in ws.values()}) > 1):
             return done(self._each_own(ws, dov, now, adjust))
         if not w:
@@ -1146,7 +1159,9 @@ class Controller:
                     self.known_on = False
                     self.fail_count = 0
                     self.last_error = None
-                self.note("Schedule paused: this app leaves the lights as they are until the schedule is resumed."
+                self.note(f"The saved settings can't run the schedule ({t.key[6:]}): this app leaves the lights as "
+                          "they are until that's fixed." if t.key.startswith("stale|") else
+                          "Schedule paused: this app leaves the lights as they are until the schedule is resumed."
                           if t.reason == "paused" else
                           f"Music show: this app is leaving the lights to the controller's music mode [{t.source}]")
                 return
@@ -2120,11 +2135,20 @@ class Controller:
         self.tick(maintenance=False)
         return True
 
+    def set_stale(self, why: str | None):
+        """4.45.16: the saved settings no longer build (why), so the ones
+        held here are out of date; None when they build again (reload)."""
+        with self.lock:
+            if self.stale != why:
+                self.stale = why
+                self._invalidate()
+
     def reload(self, cfg, api=None):
         """Swap in new settings (and credentials) without restarting."""
         with self.lock:
             old = self.cfg
             self.cfg = cfg
+            self.stale = None
             self.cfg_gen += 1
             if api is not None:
                 self.api = api

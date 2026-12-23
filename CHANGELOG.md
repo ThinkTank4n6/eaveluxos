@@ -1,5 +1,175 @@
 # Changelog
 
+## 4.45.17: a network self-check, and a second set of the review's fixes compared
+
+- **New: the app says what's wrong when everything times out.** On Dec 18
+  and Dec 22 the controller on the home network, Trimlight's cloud and the
+  sports schedule all timed out together for hours on the author's mini
+  PC. Both times the computer was restarted, which cures a dropped network
+  and a stuck app alike, so the log couldn't say which it was. Now, after
+  two network errors in a row from Trimlight's cloud, the app checks (once,
+  then at most every half hour): this computer's address, its router,
+  Trimlight's name, a connection to Trimlight and to GitHub, and one
+  `ping` each to the router and the controllers. `ping` is another
+  program, so it shows what the computer can reach apart from this app.
+  The answer is one line in the log ("Network check: …") and a panel on
+  **Setup › Controller health**, with **Check the network now**
+  (`eaveluxos/netcheck.py`, `tests/repro_min_which_one_failed.py`).
+  **It finds out which it is; it doesn't fix it.** The cause of the two
+  outages is still not known. Every part is tested with stand-ins; the real
+  `ping` and `route` commands haven't been run on Windows from here.
+- **A controller saved on another network is said in plain words** (the
+  computer at 10.140.1.129, the controllers saved at 192.168.1.134, as on
+  a reader's computer on Dec 22), as part of the same check.
+- **Fixed: Home listed a schedule under "The schedule isn't running".**
+  When the settings can't run a schedule (4.45.16), "Lights off in 4 h 45
+  min" and the week's times from the settings before were still shown.
+  Found by opening the page in a browser, which 4.45.16 hadn't done; the
+  Viewer's Away mode panel and that Home screen are now opened by a test.
+
+### Compared with a second version of the 4.45.16 review fixes
+
+The same review was also given to another tool, which made its own
+4.45.16 from 4.45.15. The two were read side by side. They fix the same
+ten things and don't conflict, but that one doesn't have this 4.45.16's
+"not a gzip file" or dated-timers fixes, so it can't be used in place of
+it. Where its way was better, it is used here:
+
+- **Privacy, missed in 4.45.16: the export.** A Viewer can download an
+  export, and it still held automations such as "when Sam arrives". Those
+  are left out for a Viewer now.
+- **A Viewer is sent none of the recent events and none of the
+  automations' history.** 4.45.16 left out the lines marked private; an
+  arrival also shows in lines nobody marked ("Welcome home started"). All
+  or nothing can't be forgotten at the next new line.
+- **Deleting the last pattern is refused while the schedule runs**, with
+  what to do ("add the new pattern before deleting the last one").
+  4.45.16 let it through and then left the lights as they were. Stepping
+  back stays for the ways round it (the Trimlight keys removed, a backup
+  put back). Not taken as written: that version refused any save the
+  scheduler couldn't use, which would stop a home from repairing settings
+  that are already broken; here only what setup needs is refused, and only
+  when the settings in use work.
+- **A panel's password and its settings are one save.** Camera, Home
+  Assistant and calendar: 4.45.16 checked first but still saved the
+  password and the settings one after the other.
+- **A photo that can't be put in place undoes the whole restore.** The
+  photos are swapped in as the last step before the database commits; if
+  one fails, the database and the photos already swapped go back.
+- **More of a backup is checked first**: secrets of the wrong kind, the
+  same account twice, a photo list that isn't one.
+- **The container (256 MB) makes and takes backups up to 24 MB**, since a
+  backup is held several times over while it's opened.
+- A passphrase is at most 256 characters; "replace everything" on import
+  checks the revision.
+
+Kept from this 4.45.16 where it was the better of the two:
+
+- **128 requests at once**, not 32 (8 in the container). A browser keeps
+  up to six connections open to the app, each holding a place for up to 30
+  seconds; two phones and a laptop would be turned away at 8.
+- **The memory limit on unlocking a backup** (64 MB), not "exactly the
+  numbers this app writes today". Both stop the 2 GB file; an exact match
+  would also refuse the app's own older backups the day those numbers are
+  raised.
+- **Automations that have nothing to do with who's home** stay visible to
+  a Viewer; that version hid them all, and birthdays with them.
+- The revision check lives in the store, so the saves that don't go
+  through the app's own `save_settings` are covered too.
+
+## 4.45.16: privacy, backups and data safety; "not a gzip file" on Linux; dated timers
+
+Two reports from Dec 22, then ten fixes from an outside review of 4.45.15.
+Every finding in the review was checked against the code before anything
+was changed; all seven it called confirmed were real.
+
+- **Fixed: "The update couldn't be prepared: not a gzip file"** (a Raspberry
+  Pi copy from the .tar.gz). The download chosen for a Linux computer was
+  always the .deb first, whatever the copy was installed from, and
+  **Install now** then tried to open the .deb as a .tar.gz. So in-app
+  updates never worked on Linux, and the tests of 4.45.13 missed it: they
+  used stand-in programs and never asked which file would be downloaded.
+  Now a copy from the .tar.gz is given the .tar.gz (the **Download** button
+  too), a copy from the .deb the .deb, and a download this copy can't put
+  in place is refused before anything is fetched
+  (`tests/repro_min_wrong_download.py`). **Copies on 4.45.15 and earlier
+  have the fault in their own updater, so this one update is done by hand**
+  (Manual, section 21). Not yet tried on a real Pi.
+- **A controller with dated (calendar) timers that also says one pattern
+  more than it holds** ("declared 37 and candidate 36", code 12006 from
+  Trimlight's cloud) couldn't be read over the home network. After its
+  patterns a controller sends one byte that was 0 in the captures this app
+  was built from; on this controller it is 4, followed by four ten-byte
+  entries that match its dated timers (pattern number, start and end date,
+  start and end time). They are now stepped over, only when every entry is
+  laid out that way, so the daily timers after them are found and such a
+  controller is read as any other with its count off: shown and backed up,
+  on and off, nothing changed on it (4.45.3). Worked out from one
+  controller's answer (`tests/repro_min_dated_timers.py`). The count itself
+  is the controller's, and only Trimlight can put it right.
+
+### From the review, most serious first
+
+1. **Privacy: a Viewer account was sent who's home.** `/api/presence` has
+   been refused to Viewers since 4.18.1, but the same was in what every
+   signed-in account is sent: the settings (who lives here, away mode and
+   the day you're back), the recent events ("Sam left.") and the
+   automations' history. The server now leaves all of it out for a Viewer
+   account or Viewer token, with any automation that starts on an arrival
+   or depends on who's home. The Away mode panel says so in place of "Off"
+   (`tests/repro_min_viewer_sees_whos_home.py`).
+2. **A backup that was refused part-way had already changed things.**
+   Settings and secrets were saved before the accounts and photos were
+   looked at, so "The backup has no Administrator account that's turned
+   on" came after this copy's settings and secrets were replaced. Now
+   everything is checked first; settings, secrets and accounts go in as one
+   database transaction; photos are written beside the old ones and
+   swapped in after it. A refused backup changes nothing.
+3. **Importing patterns changed your own split patterns.** When an imported
+   pattern had the same key as one of yours, it was added as `mine_2`, and
+   then every split pattern was pointed at `mine_2`, yours included. Only
+   the patterns the import added are touched now.
+4. **A running scheduler kept using deleted patterns.** If a save left the
+   settings unable to run a schedule (the last pattern deleted, the
+   Trimlight keys removed), the scheduler carried on with the patterns and
+   rules from before until the next restart, and then ran nothing. Now it
+   steps back at once, as when paused: the lights are left as they are and
+   Home says why. A fault that isn't about setup keeps the last settings
+   that worked, and says so in the log once.
+5. **A backup's camera address, camera password and Home Assistant (MQTT)
+   password weren't put back**, though the screen said restored. A test now
+   reads the source for every secret name, so a new one can't be left off.
+6. **A save made from an overtaken copy wrote older settings back.** The
+   panels' own saves (camera, Home Assistant, home-network choices, and
+   others) didn't check the revision. They do now; the rare loser of two
+   saves at the same moment is told to make the change again.
+7. **Camera settings**: the address and password were saved before the
+   other fields were checked. Everything is checked first.
+8. **A backup could be made that this app wouldn't take back.** Photos are
+   encoded twice, so 60 MB of them made a 107 MB file against a 100 MB
+   limit. The photo limit is 50 MB, and the finished size is checked.
+9. **A made-up backup file could ask for 2 GB of memory to unlock**, enough
+   to stop a Raspberry Pi or the 256 MB container. Anything over 64 MB is
+   refused before it's tried (this app's own backups take 32 MB).
+10. **Requests at once** are limited to 128; there was no limit.
+
+### Looked at and not changed, and why
+
+- **Signed releases.** The SHA-256 list comes from the same GitHub release
+  as the download, so it guards against a damaged file, not against
+  someone who can publish a release. Signing needs a private key kept off
+  GitHub and a decision about where; that is the owner's call, not a code
+  change.
+- **Secrets when the `cryptography` package is missing.** The downloads
+  include it; a copy run from source without it has said so on Setup since
+  4.17. Refusing to save in that case would lock those copies out.
+- **Ruff, Bandit, pip-audit, coverage, Hypothesis in the test run.** Not
+  added blind: this build was made without access to install them, and a
+  checker that has never been run here would fail the test run on its
+  first findings. Each should be added on its own, its findings read.
+- **Splitting server.py and app.js.** Worth doing a part at a time with
+  the tests green after each; not in a release that changes ten behaviors.
+
 ## 4.45.15: the Windows and Mac test runs
 
 Nothing changes in how the app runs your lights. 4.45.14's tests passed on
