@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.32 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.33 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,15 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.33: the app asks the controller whether on and off worked**
+- After every on or off sent over your home network, EaveLuxOS asks the
+  controller a few seconds later what it has. If the controller says
+  something else, the command is sent again (twice), then through
+  Trimlight's cloud as well. Each step is in the log, and Home says
+  **Checking with the controller…** until it knows. Before, "lights on" in
+  the log only meant the command had been sent (see
+  [Local mode](#local-mode-home-network)).
 
 **4.45.32: lights that stayed off after starting the app again**
 - If you Quit (the lights go to the controller's own timers) and start
@@ -4040,6 +4049,18 @@ added to the account later shows up with an empty row.
    way during a music show from this computer. When Trimlight's cloud
    disagrees about whether the lights are on, the app asks the controller
    itself (4.5.1: only then, so the controller isn't read all night).
+   **Each on and off is checked (4.45.33).** The controller doesn't answer
+   an on or off, so about 5 seconds after one the app asks it what it has.
+   The log then says *confirmed its lights are on*. If it says something
+   else, the same command is sent again and it is asked again (11 seconds
+   after the first), then once more; if it still hasn't changed 20 seconds
+   after the first, or it doesn't answer at all, the on or off is sent
+   through Trimlight's cloud as well, and it is asked a last time 10
+   seconds later. When the lights came on late this way, the pattern is
+   sent again too. If nothing worked, Home says **A controller says
+   otherwise** and Activity has the line. That is one short read for each
+   on or off, not a read all night. Nothing is asked during a music show
+   from this computer.
    While a saved pattern was sent this way, the app can't yet tell if someone
    changed the pattern with the Trimlight app (on/off is still checked and
    put back).

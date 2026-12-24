@@ -97,6 +97,7 @@ class WhoseWord(ShortPowerCut):
         self.c.tick()
         self.check(2)
         self.F.STATE["dev"]["switchState"] = 1           # the cloud says on, and so does the controller itself
+        self.ctl.switch = 1                              # (4.45.33: the pretend controller keeps its own switch)
         with self.assertLogs(C.log, logging.INFO) as cm:
             self.check(2)
         line = next((r for r in cm.output if "What Trimlight's cloud reported" in r), None)

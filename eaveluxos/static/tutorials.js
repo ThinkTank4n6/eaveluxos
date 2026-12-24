@@ -32,6 +32,7 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.45.33', items: [['After every on or off over your home network, the app asks the controller whether it worked, and sends it again (then through Trimlight\u2019s cloud) if it didn\u2019t', null]] },
     { v: '4.45.32', items: [['After Quit and a later start, the scheduled lights come on and stay on (they could stay off until Run the schedule)', null]] },
     { v: '4.45.31', items: [['Updates are signed: Install now installs a release only if the project signed it with a key kept off GitHub', null]] },
     { v: '4.45.30', items: [['An error from Trimlight\u2019s cloud whose text can\u2019t be read is still reported as that error', null]] },

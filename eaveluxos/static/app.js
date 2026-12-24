@@ -2096,6 +2096,10 @@ function stateLine(st) {
   if (st.holiday && !t.on && !['flash', 'alert', 'music', 'manual'].includes(t.reason)) sub = (st.holiday.around ? `Tonight: the lights for ${st.holiday.name} (${st.holiday.around}): ` : `${st.holiday.season ? 'It\u2019s' : 'Today is'} ${st.holiday.name}: `) + `${st.holiday.playlist} from ${st.holiday.on}. ` + sub;
   if (t.on && t.curve) sub += ` Night curve: ${t.curve.kelvin ? t.curve.kelvin + ' K, ' : ''}${t.curve.level}% brightness.`;
   if (!t.applied && !st.error) sub += ' Sending…';
+  // 4.45.33: an on/off over the home network is checked with the controller itself
+  const chk = Object.values(st.switch_check || {});
+  if (chk.some(c => c.state === 'failed')) sub += ' A controller says otherwise: see Activity below.';
+  else if (t.applied && !st.error && chk.some(c => c.state === 'checking')) sub += ' Checking with the controller…';
   return { head, sub };
 }
 

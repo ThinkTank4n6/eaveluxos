@@ -1,5 +1,66 @@
 # Changelog
 
+## 4.45.33: on and off over the home network are confirmed
+
+From the owner's log and what he saw, four times: December 19 (10:05 PM),
+December 23 (8:08 PM), December 24 (8:43 AM and 8:49 AM). Each time the
+log said "Over the home network: lights on", Home said the lights were
+on, and the lights were dark until he pressed **Run the schedule**.
+
+**The cause is not known.** The same command, sent the same way, worked
+minutes later each time, and on every ordinary sunset for weeks. 4.45.32
+blamed Trimlight's cloud still being in Timer mode; that was a guess, and
+December 24 disproved it as the whole story: the 8:43 AM failure happened
+with the cloud not in Timer mode, and an off-then-on test at 9:14 AM lit
+at once without the cloud being told. What the log does show: at 8:44 and
+8:49 AM the regular check found the lights off (two readings in a row),
+with no line saying the controller failed to answer over the home
+network, so the controller itself very probably reported "off" while the
+app's log said "on".
+
+- **Fixed: "lights on" in the log only meant the command had been written
+  to the connection.** The controller doesn't answer an on or off, and
+  nothing asked it afterwards; the regular check needed two readings five
+  minutes apart to notice. Now, whatever the cause, about 5 seconds after
+  every on or off sent over the home network the controller is asked what
+  it has (`tests/repro_min_on_written_never_checked.py`):
+  - it agrees: one log line, *confirmed its lights are on*, and nothing
+    else is sent;
+  - it says something else: the same command again, and it is asked again
+    11 seconds after the first; once more the same; still wrong 20 seconds
+    after the first, the on or off goes through Trimlight's cloud as well
+    (the switch only, as since 4.29.1), and it is asked a last time 10
+    seconds later;
+  - it doesn't answer at all (asked twice, 12 seconds apart): through
+    Trimlight's cloud at once;
+  - the lights came on late: the pattern is sent again too (it went to a
+    controller that was still off), at most twice in ten minutes;
+  - nothing worked: a warning in Activity, and Home says **A controller
+    says otherwise**. Nothing is sent over and over.
+  Home says **Checking with the controller…** until the answer is in. A
+  newer on or off, Quit's hand-over to the controller's own timers, a
+  switch through the cloud and stopping the app each end a check under
+  way, and nothing is asked during a music show from this computer.
+- **Fixed (a second program's audit of 4.45.32, EL32-08):** when the list
+  of controllers was read again, what Trimlight's cloud had for each
+  switch kept its older value. The newer one is used.
+- **Not tested on a real controller.** Everything above was run against
+  this project's pretend controller, which now keeps its own switch and
+  can take in an on/off and do nothing with it. Two things only the real
+  one can show: how soon after "on" it reports on (if it lags, the log
+  will show one extra "sent it again" at sunset, and the wait gets
+  longer in the next version), and whether asking it 5 seconds after
+  "on" disturbs it as it starts. Run it for an evening before tagging.
+- **A side effect to know about.** A controller that takes commands over
+  the home network but doesn't answer when asked (none is known) would
+  now get each on/off through Trimlight's cloud as well, and the app
+  would use the cloud for five minutes after each, with a warning in the
+  log. The lights still follow the schedule; the log says why.
+- Three older tests relied on the pretend controller saying "on" whatever
+  it was sent; it now says what it was last told, and they say so too.
+- The rest of that audit (EL32-01 to EL32-11) is gone through in the next
+  version, one finding at a time.
+
 ## 4.45.32: lights that stayed off after the app was started again
 
 From the owner's log, December 23: the app was quit at 8:01 PM (with

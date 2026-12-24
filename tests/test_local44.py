@@ -44,7 +44,10 @@ class Commands(ServerBase):
         self.assertEqual(reqs, [L.request(L.SUB_POWER, bytes([1])), L.request(L.SUB_SHOW, bytes([9])), L.request(L.SUB_POWER, bytes([0]))])
         self.assertEqual(self.cloud(), [])
         self.assertTrue(self.app.ctrl.lan_sent[DEV])
-        self.assertEqual(self.app.ctrl.lan.switch(DEV), 1)       # what the controller says
+        # what the controller says (4.45.33: the pretend one keeps its own switch; it used to say on whatever was sent)
+        self.assertEqual(self.app.ctrl.lan.switch(DEV), 0)
+        self.app.ctrl._switch(DEV, 1)
+        self.assertEqual(self.app.ctrl.lan.switch(DEV), 1)
 
     def test_right_after_the_computer_starts(self):
         """No failure yet means usable, even when the clock that counts

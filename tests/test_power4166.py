@@ -42,6 +42,7 @@ class ShortPowerCut(ServerBase):
     def test_a_changed_report_puts_the_lights_back_at_once(self):
         self.F.STATE["dev"]["currentEffect"] = {"id": 19, "name": "Fall", "category": 2}
         self.F.STATE["dev"]["switchState"] = 2
+        self.ctl.switch = 2                              # (4.45.33: the pretend controller keeps its own switch; it says so too)
         n = len(self.ctl.frames(L.CMD_REQUEST))
         self.assertFalse([m for m in self.check() if "changed outside" in m], "one odd report isn't enough")
         self.assertLess(time_left(self.c), 90, "but it looks again within a minute or so")

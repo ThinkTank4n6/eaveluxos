@@ -41,6 +41,9 @@ class FakeController:
         self.noise = noise
         self.holds = holds
         self.ignore = set()
+        self.switch = 1                  # 4.45.33: its own switch (1 on, 0 off, 2 Timer mode), as its answer's first byte says
+        self.deaf_power = 0              # takes in this many on/off commands and does nothing (Chris's, Dec 19-24)
+        self.powers = []                 # (when, value) of every on/off/Timer it got
         self.needs_ping = False
         self.silent_reads = 0            # don't answer this many clock requests
         self.overstate = 0               # say this many bytes more than the state answer holds
@@ -154,7 +157,7 @@ class FakeController:
             self.silent_reads -= 1
         elif kind == "frame" and cmd == L.CMD_REQUEST and body[:1] == bytes([L.SUB_TIME]):
             if self.holds is None:
-                c.sendall(L.frame(L.CMD_REQUEST, L.request(L.SUB_TIME, DUMP)))
+                c.sendall(L.frame(L.CMD_REQUEST, L.request(L.SUB_TIME, bytes([self.switch]) + DUMP[1:])))
             else:
                 with self.lock:
                     h = self.holds
@@ -163,7 +166,8 @@ class FakeController:
                     if h.get("effects") is not None:                 # 4.22: Lightning / Snowflake, then the clock
                         tail = tail + effects_tail(h["effects"], light=h.get("lightning"), offered=h.get("offered", 0x03))
                     payload = L.state_payload([(0, 0) if self.off_reads_zero and not on else (a, b)
-                                               for a, b, on in h["ports"]], pats, tail=tail)
+                                               for a, b, on in h["ports"]], pats, tail=tail,
+                                              head=bytes([self.switch, 0, 0]))
                     if self._late_left and self._shown is not None:
                         self._late_left -= 1
                         payload = self._shown
@@ -176,6 +180,13 @@ class FakeController:
                 if self.overstate:            # a length field saying more than it holds (4.3.13)
                     f[8:10] = (len(payload) + self.overstate).to_bytes(2, "big")
                 c.sendall(bytes(f))
+        elif kind == "frame" and cmd == L.CMD_REQUEST and body[:1] == bytes([L.SUB_POWER]) and len(body) == 4:
+            with self.lock:
+                self.powers.append((time.monotonic(), body[3]))
+                if self.deaf_power and body[3] in (0, 1):
+                    self.deaf_power -= 1
+                elif body[3] in (0, 1, 2) and body[0] not in self.ignore:
+                    self.switch = body[3]
         elif kind == "frame" and cmd == L.CMD_REQUEST and self.holds is not None and body[0] not in self.ignore:
             sub, d = body[0], body[3:]
             with self.lock:

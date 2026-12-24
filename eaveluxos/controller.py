@@ -46,6 +46,14 @@ VERIFY_EVERY = 300  # seconds between read-backs of the controllers
 # checked over the home network instead, this often (light: the switch only;
 # reads every 5 minutes all night once made a controller stop answering, Nov 17)
 LAN_WATCH_EVERY = 600
+# 4.45.33: an on or off sent over the home network is only written to the
+# connection; the controller doesn't answer it. So it is asked afterwards what
+# it has: this many seconds after the command, and again after each time the
+# command had to be sent again. Still wrong at the last one: the command goes
+# through Trimlight's cloud as well, and it is asked once more after that.
+CONFIRM_AT = (5.0, 11.0, 20.0)
+CONFIRM_AFTER_CLOUD = 10.0
+CONFIRM_REDO_MAX, CONFIRM_REDO_WINDOW = 2, 600      # the pattern sent again after a late "on": this often at most
 OFFLINE_VERIFY_EVERY = 60    # 4.15: while one is offline
 # Which event wins when two happen at once (3.16.1). A severe weather warning
 # sits at 2: above webhook alerts and score celebrations, below the security
@@ -102,6 +110,18 @@ def _brief_effect(e) -> str:
         out.append("colors " + " ".join(f"#{int(p.get('color') or 0):06X}x{p.get('count')}" + ("(off)" if p.get("disable") else "")
                                          for p in px[:8]) + (" ..." if len(px) > 8 else ""))
     return ", ".join(out) or "an empty pattern"
+
+
+def _check_state(c: dict, now=None) -> str:
+    """4.45.33: what Home is told about an on/off check. One that never
+    finished (the app's settings were saved meanwhile, say) isn't
+    "checking" for good, and one that failed isn't shown all night: the
+    regular check has read the controller several times by then."""
+    age = (time.time() if now is None else now) - (c.get("at") or 0)
+    st = c.get("state")
+    if (st == "checking" and age > 90) or (st == "failed" and age > 1800):
+        return "unknown"
+    return st
 
 
 def _switch_sources(d: dict) -> str:
@@ -217,6 +237,9 @@ class Controller:
         self.lan_watch = {}                   # device id: {"at", "switch", "want"}
         self.lan_watch_thread = None
         self.lan_wrong_key = None
+        # 4.45.33: each on/off over the home network, checked with the controller
+        self.switch_check = {}                # device id: {"want", "state", "says", "sent", "at"}
+        self.confirm_redo = []                # when the pattern was sent again after a late "on"
         self._strip_cache = (None, None)
         self.cfg_gen = 0                      # bumps on every settings reload (cache key)
         # Bumps whenever something asks for the target to be sent again (new
@@ -533,14 +556,18 @@ class Controller:
             # again hours after its last change, so it set the lights at
             # once, over the home network, before it had read anything from
             # Trimlight's cloud. Not knowing the cloud still had Timer mode,
-            # it didn't tell it (the 4.29.1 rule in _switch), the cloud put
-            # the controller back on its timers, and the lights stayed off
-            # until Run the schedule, four minutes later. The list just read
-            # says what the cloud has for each controller: it is known from
-            # the first command on. (A later, fuller read replaces it.)
+            # it didn't tell it (the 4.29.1 rule in _switch). The list just
+            # read says what the cloud has for each controller: it is known
+            # from the first command on. (A later, fuller read replaces it.)
+            # 4.45.33: that this was why the lights stayed off that evening
+            # was a guess, and Dec 24 (8:43 AM: the same, with the cloud not
+            # in Timer mode) showed it wasn't the whole story: see
+            # _confirm_step. Also (a second program's audit of 4.45.32,
+            # EL32-08): a list read again replaces what an older one said,
+            # where setdefault kept the older value.
             for d in chosen:
                 if d.get("switchState") in (0, 1, 2):
-                    self.cloud_switch.setdefault(d.get("deviceId"), d.get("switchState"))
+                    self.cloud_switch[d.get("deviceId")] = d.get("switchState")
         self.note("Controlling: " + ", ".join(f"{d.get('name')} ({d.get('deviceId')})" for d in chosen))
 
     def _saved_effect(self, dev_id: str, effect, refresh=False) -> dict:
@@ -623,10 +650,162 @@ class Controller:
                              SWITCH_WORD.get(had, had))
                 except TrimlightError as e:
                     log.info("Couldn't tell Trimlight's cloud the lights are %s: %s", SWITCH_WORD[state], e)
+            self._confirm_later(dev, state)
             return
         self._sent(dev, "switch", False)
         self._lan_superseded(dev)
+        self._confirm_dropped(dev)
         self.api.set_switch(dev, state)
+
+    # 4.45.33 (Chris's log and what he saw: Dec 19 10:05 PM, Dec 23 8:08 PM,
+    # Dec 24 8:43 and 8:49 AM): "Over the home network: lights on" was in the
+    # log, Home said on, and the lights were dark until he pressed Run the
+    # schedule. That line only ever meant the command was written to the
+    # connection: the controller doesn't answer an on or off, and nothing
+    # asked it afterwards. Why it didn't act those four times isn't known
+    # (the same command worked minutes later, and on every ordinary night).
+    # So, whatever the cause: after each on/off sent this way the controller
+    # is asked what it has. Wrong: the same command again, twice; then
+    # through Trimlight's cloud as well. Each step is in the log.
+    def _confirm_dropped(self, dev: str):
+        moved = getattr(self.lan, "power_moved_on", None)
+        if moved is not None:
+            moved(dev)
+        self.switch_check.pop(dev, None)
+
+    def _confirm_later(self, dev: str, state: int, step: int = 0, sent: int = 1, pg=None, delay=None):
+        lan = self.lan
+        timer, gens = getattr(lan, "timer", None), getattr(lan, "power_sent", None)
+        if timer is None or gens is None or not hasattr(lan, "switch_why"):
+            return
+        if pg is None:
+            pg = gens.get(dev)
+            self.switch_check[dev] = {"want": state, "state": "checking", "says": None, "sent": 1, "at": time.time(),
+                                      "began": time.time()}
+        if delay is None:
+            delay = CONFIRM_AT[step] - (CONFIRM_AT[step - 1] if step else 0.0)
+        tm = timer(delay, self._confirm_run, args=(dev, state, step, sent, pg))
+        tm.daemon = True
+        tm.start()
+
+    def _confirm_run(self, dev, state, step, sent, pg):
+        try:
+            self._confirm_step(dev, state, step, sent, pg)
+        except Exception:                   # (a thread of its own: never silently)
+            log.exception("Checking the lights over the home network failed")
+
+    def _confirm_stale(self, dev, pg) -> bool:
+        lan = self.lan
+        return lan is None or self.stop_event.is_set() or getattr(lan, "pgen", {}).get(dev) != pg
+
+    def _confirm_mark(self, dev, pg, **kw):
+        cur = self.switch_check.get(dev)
+        if cur is not None and not self._confirm_stale(dev, pg):
+            self.switch_check[dev] = {**cur, **kw, "at": time.time()}
+
+    def _confirm_step(self, dev, state, step, sent, pg):
+        """step: 0, 1, 2 (CONFIRM_AT), then 3: after Trimlight's cloud was told."""
+        if self._confirm_stale(dev, pg):
+            return                          # a newer on/off (or Quit's hand-over) was sent: its own check follows
+        lan, name, word = self.lan, self._dev_name(dev), SWITCH_WORD[state]
+        sw, why = lan.switch_why(dev)       # (not under the gate: a read can wait 12 seconds for an answer)
+        if self._confirm_stale(dev, pg):
+            return
+        after_cloud = step >= len(CONFIRM_AT)
+        if sw == state:
+            self._confirm_mark(dev, pg, state="confirmed", says=sw, sent=sent)
+            if sent == 1 and not after_cloud:
+                log.info("%s confirmed its lights are %s.", name, word)
+                return
+            log.warning("%s now says its lights are %s (after %s).", name, word,
+                        f"sending it {sent} times over the home network" + (" and once through Trimlight's cloud"
+                                                                           if after_cloud else ""))
+            if state == 1:
+                self._confirm_pattern_again(name)
+            return
+        if after_cloud:
+            self._confirm_mark(dev, pg, state="unknown" if sw is None else "failed", says=sw, sent=sent)
+            if sw is None:
+                log.warning("%s couldn't be asked whether its lights are %s after Trimlight's cloud was told (%s); the "
+                            "regular check reads it next.", name, word,
+                            "it didn't answer" if why == "silent" else "the connection was in use")
+            else:
+                self.note(f"{name} still says its lights are {SWITCH_WORD.get(sw, sw)}, though \"{word}\" was sent {sent} "
+                          "times over the home network and once through Trimlight's cloud. Check the controller "
+                          "(its power, and the Trimlight app).", logging.WARNING)
+            self.last_verify = min(self.last_verify, time.time() - VERIFY_EVERY + 30)
+            return
+        last = step == len(CONFIRM_AT) - 1
+        if sw is None and why == "busy":
+            # a show from this computer holds the connection, it's in use, or the
+            # home network is set aside after a failure: nothing learned
+            if not last:
+                self._confirm_later(dev, state, step + 1, sent, pg)
+            else:
+                self._confirm_mark(dev, pg, state="unknown")
+                log.info("%s couldn't be asked whether its lights are %s (the home network was in use or set aside).",
+                         name, word)
+            return
+        if sw is not None and not last:
+            # It answered, and has something else: the same command once more.
+            with self.apply_lock.turn(SCHEDULE, "the on/off check"):
+                if self._confirm_stale(dev, pg):
+                    return
+                again = lan.power_again(dev, state == 1, pg)
+            if self._confirm_stale(dev, pg):
+                return
+            if again:
+                self._confirm_mark(dev, pg, state="checking", says=sw, sent=sent + 1)
+                log.warning("%s says its lights are %s, %d seconds after \"%s\" was sent over the home network: sent "
+                            "it again.", name, SWITCH_WORD.get(sw, sw), self._confirm_age(dev), word)
+                self._confirm_later(dev, state, step + 1, sent + 1, pg)
+                return
+            if lan.blocked():
+                # a show from this computer started meanwhile: left alone
+                self._confirm_mark(dev, pg, state="unknown", says=sw)
+                return
+            if lan.usable(dev):
+                # the connection was in use just then: asked again at the next one
+                self._confirm_later(dev, state, step + 1, sent, pg)
+                return
+        # It didn't answer at all (asked twice, 12 seconds apart: localmode._do),
+        # it has answered with something else three times, or the command
+        # couldn't be sent again: through Trimlight's cloud as well.
+        said = "didn't answer when asked" if sw is None else f"says its lights are {SWITCH_WORD.get(sw, sw)}"
+        with self.apply_lock.turn(SCHEDULE, "the on/off check"):
+            if self._confirm_stale(dev, pg):
+                return
+            try:
+                self.api.set_switch(dev, state)
+                self.cloud_switch[dev] = state
+            except TrimlightError as e:
+                self._confirm_mark(dev, pg, state="failed", says=sw, sent=sent)
+                self.note(f"{name} {said} after \"{word}\" was sent over the home network, and Trimlight's cloud "
+                          f"couldn't be told either ({e}).", logging.WARNING)
+                self.last_verify = min(self.last_verify, time.time() - VERIFY_EVERY + 30)
+                return
+        self._confirm_mark(dev, pg, state="checking", says=sw, sent=sent)
+        log.warning("%s %s, %d seconds after \"%s\" was sent over the home network (%d time%s): sent it through "
+                    "Trimlight's cloud as well.", name, said, self._confirm_age(dev), word, sent, "" if sent == 1 else "s")
+        self._confirm_later(dev, state, len(CONFIRM_AT), sent, pg, delay=CONFIRM_AFTER_CLOUD)
+
+    def _confirm_age(self, dev) -> int:
+        return round(time.time() - (self.switch_check.get(dev) or {}).get("began", time.time()))
+
+    def _confirm_pattern_again(self, name: str):
+        """The lights came on late: a pattern sent after the first "on" went
+        to a controller that was still off, so all of it is sent again (as
+        Run the schedule does). Not during a music show, and not over and
+        over if a controller keeps doing this."""
+        now = time.time()
+        with self.lock:
+            self.confirm_redo = [x for x in self.confirm_redo if now - x < CONFIRM_REDO_WINDOW]
+            if self.music or self.applied_key is None or len(self.confirm_redo) >= CONFIRM_REDO_MAX:
+                return
+            self.confirm_redo.append(now)
+            self._invalidate()
+        log.info("Sending the pattern again, as %s came on late.", name)
+        self.wake.set()
 
     def _lan_superseded(self, dev: str):
         """Sent through the cloud: a pattern pending a re-send over the home
@@ -777,6 +956,7 @@ class Controller:
         levels = levels or {}
         if delegated:
             for d in self.devices:
+                self._confirm_dropped(d["deviceId"])
                 self.api.set_switch(d["deviceId"], 2)
                 self.sent_effect.pop(d["deviceId"], None)   # the controller's timer picks the pattern
             self.status_cache["at"] = 0.0
@@ -2547,6 +2727,9 @@ class Controller:
             "strip": strip, "days": days, "error": err, "tonight": tonight,
             "effects": [{"key": e.key, "label": e.label, "swatches": e.swatches()} for e in self.cfg.effects.values()],
             "devices": devices, "events": list(self.events)[:40],
+            # 4.45.33: each on/off over the home network, as the controller itself then said
+            "switch_check": {dev: {**{k: c.get(k) for k in ("want", "says", "sent")}, "state": _check_state(c)}
+                             for dev, c in list(self.switch_check.items())},
             # 4.17: no internet: running over the home network
             "cloud_down": bool(getattr(self, "devices_from_cache", False)
                                or (self.read_error and self.lan is not None and "Network error" in self.read_error)),

@@ -568,6 +568,8 @@ class Commands:
         self.trouble = {}                   # dev -> (since, last said): a stretch of failures, said once an hour (4.4.3)
         self.on_at = {}                     # dev -> when the lights were last switched on this way (4.34.5)
         self.gen = {}                       # dev -> bumped by every command, so a later send cancels a pending one
+        self.pgen = {}                      # dev -> bumped by every on, off and Timer mode: an older check of one gives way (4.45.33)
+        self.power_sent = {}                # dev -> pgen of the last on/off that was sent (the one a check is for)
         self.timer = self.TIMER
 
     RETRY_AFTER = 300
@@ -659,14 +661,45 @@ class Commands:
 
     def power(self, dev, on: bool) -> bool:
         g = self._bump(dev)
+        pg = self.pgen[dev] = self.pgen.get(dev, 0) + 1
         done = self._do(dev, lambda link: link.power(on) or True) is True
         if done:                        # each one in the log, so it can be seen working (4.4.1)
+            self.power_sent[dev] = pg   # (its own number: Quit's hand-over right after it makes a check of it stale)
             log.info("Over the home network (%s): lights %s.", self.host(dev), "on" if on else "off")
             if on:
                 self.on_at[dev] = (time.monotonic(), g)
             else:
                 self.on_at.pop(dev, None)
         return done
+
+    def power_again(self, dev, on: bool, pg: int) -> bool:
+        """4.45.33: the same on or off once more, when the controller said it
+        hadn't taken it (controller._confirm_step). Only while it's still the
+        latest one sent (checked on the connection, as in _again_after_on),
+        and a pattern waiting to be sent again after "on" still follows."""
+        done = self._do(dev, lambda link: self.pgen.get(dev) == pg and (link.power(on) or True)) is True
+        if done and on:
+            self.on_at[dev] = (time.monotonic(), self.gen.get(dev, 0))
+        return done
+
+    def power_moved_on(self, dev):
+        """The on/off went another way (Trimlight's cloud): a check waiting
+        on one sent over the home network gives way (4.45.33)."""
+        self.pgen[dev] = self.pgen.get(dev, 0) + 1
+
+    def switch_why(self, dev):
+        """4.45.33: (switch, why). The switch as the controller itself says
+        (1, 0, 2), or None with why: "busy" when it couldn't be asked now
+        (a show from this computer, the connection in use, or the home
+        network set aside after a failure), "silent" when it was asked and
+        didn't answer."""
+        if not self.usable(dev):
+            return None, "busy"
+        before = self.failed_at.get(dev)
+        sw = self.switch(dev)
+        if sw in (0, 1, 2):
+            return sw, ""
+        return None, ("silent" if self.failed_at.get(dev) != before else "busy")
 
     def superseded(self, dev):
         """Something was sent to this controller another way (Trimlight's
@@ -709,6 +742,7 @@ class Commands:
     def timer_mode(self, dev) -> bool:
         """4.17: the controller's own timers take over (on Quit, when asked)."""
         self._bump(dev)
+        self.pgen[dev] = self.pgen.get(dev, 0) + 1          # (a check of an earlier on/off must not undo this)
         self.on_at.pop(dev, None)
         done = self._do(dev, lambda link: link.timer_mode() or True) is True
         if done:
