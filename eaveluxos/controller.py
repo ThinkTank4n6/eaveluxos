@@ -527,6 +527,20 @@ class Controller:
             raise TrimlightError("No Trimlight controllers found on this account.")
         self.devices = chosen
         self.known_on = False   # a controller new to this list hasn't been switched on yet
+        if not self.devices_from_cache:
+            # 4.45.32 (Chris's log, Dec 23, 8:08 PM): Quit had handed the
+            # lights to the controller's own timers; the app was started
+            # again hours after its last change, so it set the lights at
+            # once, over the home network, before it had read anything from
+            # Trimlight's cloud. Not knowing the cloud still had Timer mode,
+            # it didn't tell it (the 4.29.1 rule in _switch), the cloud put
+            # the controller back on its timers, and the lights stayed off
+            # until Run the schedule, four minutes later. The list just read
+            # says what the cloud has for each controller: it is known from
+            # the first command on. (A later, fuller read replaces it.)
+            for d in chosen:
+                if d.get("switchState") in (0, 1, 2):
+                    self.cloud_switch.setdefault(d.get("deviceId"), d.get("switchState"))
         self.note("Controlling: " + ", ".join(f"{d.get('name')} ({d.get('deviceId')})" for d in chosen))
 
     def _saved_effect(self, dev_id: str, effect, refresh=False) -> dict:

@@ -11,6 +11,14 @@ from eaveluxos.api import TrimlightAPI as _T
 _T.resync_wait = 0
 _T.read_retry_wait = 0           # 4.3.8
 
+# 4.45.31: the app carries the project's release key, so an update must be
+# signed with the owner's private key, which no test has (and none should).
+# Tests of updating make their own key or none; the key the app ships with
+# is kept here for the tests of that (tests/test_signed44531.py).
+import eaveluxos.releasesig as _releasesig
+_releasesig.SHIPPED_KEYS = _releasesig.KEYS
+_releasesig.KEYS = ()
+
 # Tests never ask GitHub for new versions.
 os.environ["EAVELUXOS_UPDATE_CHECK"] = "0"
 

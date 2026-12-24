@@ -16,6 +16,12 @@ hardware-test-*.txt
 hwtest-backup-*.json
 secret.key
 tls/
+# 4.45.31: the key that signs releases never goes to GitHub. It is made in
+# your user folder; if a copy ever lands here, "git add -A" leaves it out.
+*release-key*
+*.pem
+SHA256SUMS.txt
+SHA256SUMS.txt.sig
 
 # Python and build output
 __pycache__/

@@ -123,8 +123,9 @@ These are not negotiable, because a mistake here breaks someone's lights:
 
 Since 4.45.23 the app can check an update against a signature made with a
 key that is kept off GitHub (`eaveluxos/releasesig.py` has the why). It
-does so once a public key is listed in `KEYS` there; with none listed,
-updates are checked against `SHA256SUMS.txt` only, as before.
+does so once a public key is listed in `KEYS` there. Since 4.45.31 one is:
+every release from then on has to be signed, or no installed copy will
+take it.
 
 Once, on the owner's own computer (it asks for a passphrase, twice):
 

@@ -1,5 +1,60 @@
 # Changelog
 
+## 4.45.32: lights that stayed off after the app was started again
+
+From the owner's log, December 23: the app was quit at 8:01 PM (with
+"hand the lights to the controller's own timers" on) and 4.45.30 was
+started at 8:08. It sent "on" and the Christmas pattern over the home
+network within three seconds and logged "Lights on". The lights stayed
+off until **Run the schedule** was pressed at 8:12.
+
+- **Fixed: the first command after a start didn't tell Trimlight's cloud
+  that the controller had left Timer mode.** A switch over the home
+  network never reaches the cloud, and a cloud that still has Timer mode
+  puts the controller back on its own timers at its next read (4.29.1).
+  So the app also tells the cloud, when it knows the cloud has Timer
+  mode. It only learned that from its five-minute read. A start more
+  than half an hour after the last change sets the lights at once,
+  before any read, so the cloud wasn't told; Run the schedule, four
+  minutes and one read later, did tell it ("it still had them in Timer
+  mode"), and the lights came on. The list of controllers read at every
+  start already says what the cloud has for each; it is used now, so the
+  very first command knows (`tests/repro_min_start_after_quit_stays_off.py`).
+- This is not new in 4.45.30: 4.45.15 does the same. It needs a Quit
+  that handed over, then a start later the same evening, which is what
+  installing an update by hand looks like.
+- What the log can't show is the controller itself: that it went back to
+  its timers between 8:08 and 8:12 is the explanation that fits every
+  line (the two reads right after the start that got no answer
+  included), not something that was seen.
+
+## 4.45.31: updates are signed
+
+- **Changed: the project's release key is in the app** (the second
+  audit's EL-02; the checking was built in 4.45.23 and waited for the
+  key). The owner made the key on his own computer; its public half,
+  `SNxSUDin8Dr/bKceI5UkR/5PG6oC1FMq9IVmUrCRWDQ=`, is listed in `eaveluxos/releasesig.py`. From this version, a
+  copy of the app installs an update only if that release's
+  `SHA256SUMS.txt.sig` verifies with that key, for that exact version.
+  Someone who gets into the project's GitHub account can publish a
+  release; without the key file and its passphrase they can't sign one,
+  and no copy from 4.45.31 on will install it.
+- A copy of 4.45.30 or older carries no key and installs 4.45.31 the old
+  way. It asks for signatures from then on.
+- A release that isn't signed yet is not an error: nothing is downloaded,
+  Updates says "This release isn't signed yet", and it is tried again at
+  the next check.
+- `.gitignore` now leaves out `*release-key*`, `*.pem` and a downloaded
+  `SHA256SUMS.txt`, so the key can't reach GitHub through "git add -A"
+  if a copy is ever saved in the project's folder.
+- Not covered by this: the Docker image (it is pulled from GitHub's
+  registry, not installed by the app), and a copy run from source (it
+  updates with `git pull`).
+- **What can't be undone:** a copy that carries this key can only ever be
+  updated by a release signed with it. If the key file or its passphrase
+  is lost, those copies stop updating, and each has to be replaced by
+  hand with a fresh download.
+
 ## 4.45.30: what the tests on GitHub's Mac found
 
 4.45.29's tests passed on Windows, on Linux and in the browser job (its

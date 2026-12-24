@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.30 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.32 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,16 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.32: lights that stayed off after starting the app again**
+- If you Quit (the lights go to the controller's own timers) and start
+  EaveLuxOS again later, the scheduled lights now come on and stay on.
+  They could stay off until **Run the schedule** was pressed.
+
+**4.45.31: updates are signed**
+- From this version, **Install now** installs an update only if the
+  project signed that release with its own key, which is kept off GitHub.
+  A release that isn't signed yet waits: Updates says so and tries again.
 
 **4.45.30: what the tests on a Mac found**
 - An error from Trimlight's cloud is reported as that error even when its
@@ -4593,8 +4603,14 @@ a Raspberry Pi).** Under
 
 1. The app downloads the release's file for this computer and the release's
    `SHA256SUMS.txt`, from GitHub only, and checks the file's SHA-256 against
-   the list. A damaged or incomplete download is never used. (Both come from
-   the same GitHub release, so this checks the download, not who made it.)
+   the list. A damaged or incomplete download is never used. Both come from
+   the same GitHub release, so that checks the download, not who made it.
+   **Since 4.45.31 the app also checks who made it:** the list must carry
+   the project's signature (`SHA256SUMS.txt.sig`), made with a key that is
+   kept on the owner's computer and not on GitHub, for that exact version.
+   If a release has no signature yet, nothing is downloaded and Updates
+   says "This release isn't signed yet"; the project signs each release
+   shortly after publishing it, and the app tries again at its next check.
 2. It keeps the version you have now beside the program (`EaveLuxOS.exe.previous`),
    puts the new one in its place, and restarts as the new version. The
    lights pause for a moment.

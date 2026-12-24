@@ -18,8 +18,9 @@ can't be offered again under a new version's name.
     EaveLuxOS-cli release-key new [file]            make a key (once)
     EaveLuxOS-cli release-sign VERSION SHA256SUMS.txt [key file]
 
-KEYS empty (as shipped until the owner makes his key): updates work as
-they did, checked against the list only.
+KEYS was empty until 4.45.31, and updates were checked against the list
+only. A copy of 4.45.30 or older still is: it installs 4.45.31 that way,
+and from then on asks for the signature.
 
 What this doesn't do: if the account is taken over and the owner then
 signs a build he didn't check, it's signed. And a key that is lost can't
@@ -32,7 +33,15 @@ from pathlib import Path
 
 # The project's release keys: base64 of the 32-byte Ed25519 public key, as
 # "release-key new" prints it. Any one of them may sign a release.
-KEYS: tuple = ()
+#
+# 4.45.31: the first key, made by the project's owner on his own computer on
+# 2026-12-23. From this version on, a copy of the app installs an update only
+# if that release's SHA256SUMS.txt.sig verifies with a key listed here.
+# Never take a key out, and never replace one, in a release that isn't itself
+# signed by a key the copies in use already carry: they would refuse it.
+KEYS: tuple = (
+    "SNxSUDin8Dr/bKceI5UkR/5PG6oC1FMq9IVmUrCRWDQ=",
+)
 
 SIG_NAME = "SHA256SUMS.txt.sig"
 KIND = "eaveluxos-sig-v1"

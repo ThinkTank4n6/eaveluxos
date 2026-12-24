@@ -90,9 +90,9 @@ class Signing(unittest.TestCase):
             R.new_key(self.dir / "short.pem", "short")
         self.assertFalse((self.dir / "short.pem").exists())
 
-    def test_as_shipped_no_key_is_pinned_yet(self):
-        """The owner makes his key on his own computer; until its public
-        half is pinned here, updates are checked as before."""
+    def test_with_no_key_listed_nothing_is_asked_for(self):
+        """Until 4.45.31 none was. (The tests run with none: tests/__init__.py;
+        the key the app ships with has its own, tests/test_signed44531.py.)"""
         self.assertEqual(R.KEYS, ())
         self.assertFalse(R.required())
         self.assertTrue(R.required(keys=(self.pub,)))
