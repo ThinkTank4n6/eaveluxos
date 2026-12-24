@@ -141,6 +141,16 @@ class OldPassword(Web):
 
 
 class ManyAtOnce(Web):
+    def none_under_way(self):
+        """What is still counted as under way, once the server has had a
+        moment. A try is counted back out after its answer has been sent, so
+        the test can have the answer a moment before that (4.45.32: it did,
+        on GitHub's Linux, and read a count of 1)."""
+        end = time.monotonic() + 5
+        while self.app.trying and time.monotonic() < end:
+            time.sleep(0.01)
+        return dict(self.app.trying)
+
     def test_el03_tries_under_way_count_toward_the_ten(self):
         live, peak, lock, nap = [0], [0], threading.Lock(), time.sleep
 
@@ -161,12 +171,12 @@ class ManyAtOnce(Web):
         self.assertLessEqual(peak[0], 10)
         self.assertEqual(res.count(403), 10, res)
         self.assertEqual(res.count(429), 14, res)
-        self.assertEqual(self.app.trying, {}, "every try under way was counted back out")
+        self.assertEqual(self.none_under_way(), {}, "every try under way was counted back out")
 
     def test_el03_a_right_password_leaves_nothing_counted(self):
         for _ in range(12):
             self.assertEqual(self.call("/api/login", {"username": "sam", "password": PW}, test_roles.PROXY)[0], 200)
-        self.assertEqual(self.app.trying, {})
+        self.assertEqual(self.none_under_way(), {})
 
     def test_el03_two_passwords_are_checked_at_a_time(self):
         real, live, peak, lock = store.hashlib.scrypt, [0], [0], threading.Lock()

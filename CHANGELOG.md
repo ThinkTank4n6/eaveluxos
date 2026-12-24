@@ -20,6 +20,10 @@ off until **Run the schedule** was pressed at 8:12.
   mode"), and the lights came on. The list of controllers read at every
   start already says what the cloud has for each; it is used now, so the
   very first command knows (`tests/repro_min_start_after_quit_stays_off.py`).
+- **Fixed, in two tests only** (they failed once each on GitHub's Linux
+  machines, on the first push of this version): both read the server a
+  moment before the page or the server had finished the step before. The
+  app is unchanged by this.
 - This is not new in 4.45.30: 4.45.15 does the same. It needs a Quit
   that handed over, then a start later the same evening, which is what
   installing an update by hand looks like.

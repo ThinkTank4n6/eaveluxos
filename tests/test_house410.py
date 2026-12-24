@@ -128,6 +128,11 @@ class Browser(TwoBase):
         pg.fill("#zname", "Porch")
         pg.click("[data-savezone]")
         until(lambda: any(z.get("device") == TL_FRONT for z in mp().get("zones", [])), "the zone is the Front's")
+        # 4.45.32: ...and the page has drawn it. The zone is in the settings
+        # a moment before the page hears so and draws the screen again; on a
+        # slow machine (GitHub's, once) that drawing came after "Rail" was
+        # typed below and emptied the box, so the Deck's zone was never saved.
+        until(lambda: "Porch" in pg.inner_text("#main") and pg.eval_on_selector("#zname", "e => e.value") == "", "the page shows Porch")
         # and one for the Deck
         pg.select_option("#hdev", TL_DECK)
         until(lambda: "of 96 addresses" in pg.inner_text(".finder"), "the Deck's 96")
