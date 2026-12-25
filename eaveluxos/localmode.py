@@ -687,6 +687,18 @@ class Commands:
         on one sent over the home network gives way (4.45.33)."""
         self.pgen[dev] = self.pgen.get(dev, 0) + 1
 
+    def forgive(self, dev, since: float) -> bool:
+        """4.45.34: a read that went unanswered because a music show took the
+        controller's one connection just then isn't a failure of the home
+        network. Takes back the mark _do made (at or after `since`, a
+        time.monotonic()), so the next command still goes this way."""
+        at = self.failed_at.get(dev)
+        if at is None or at < since:
+            return False
+        self.failed_at.pop(dev, None)
+        self.trouble.pop(dev, None)
+        return True
+
     def switch_why(self, dev):
         """4.45.33: (switch, why). The switch as the controller itself says
         (1, 0, 2), or None with why: "busy" when it couldn't be asked now

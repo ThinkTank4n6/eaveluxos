@@ -284,8 +284,7 @@ class GivesWay(Base):
         self.set(True)
         n = len(self.sent())
         self.app.lanshow.running = lambda: True           # it holds the connection
-        for _ in range(3):
-            self.step()
+        self.step()                                       # (4.45.34: over at the first one; it used to ask three times)
         self.assertEqual(self.sent()[n:], [], "a command now would end the show")
         self.assertEqual(self.cloud_switches(), [])
         self.assertEqual(self.c.switch_check[DEV]["state"], "unknown")

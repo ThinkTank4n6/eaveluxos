@@ -239,6 +239,9 @@ class Controller:
         self.lan_wrong_key = None
         # 4.45.33: each on/off over the home network, checked with the controller
         self.switch_check = {}                # device id: {"want", "state", "says", "sent", "at"}
+        # 4.45.34: is a music show from this computer running on any controller?
+        # (the app sets it: music from this computer, and Music zones)
+        self.show_running = None
         self.confirm_redo = []                # when the pattern was sent again after a late "on"
         self._strip_cache = (None, None)
         self.cfg_gen = 0                      # bumps on every settings reload (cache key)
@@ -708,8 +711,30 @@ class Controller:
         if self._confirm_stale(dev, pg):
             return                          # a newer on/off (or Quit's hand-over) was sent: its own check follows
         lan, name, word = self.lan, self._dev_name(dev), SWITCH_WORD[state]
+        # 4.45.34 (Chris's log, Dec 24, 3:57 and 4:12 PM, on 4.45.33): he
+        # started a Music zones show a few seconds after an "on". The show
+        # holds the controller's one connection; this check asked anyway
+        # (only music from this computer was looked at, not Music zones),
+        # got no answer, set the home network aside for five minutes and
+        # sent "on" through Trimlight's cloud in the middle of the show.
+        # During any music show nothing is asked and nothing is sent: when
+        # the show ends, the schedule sets the lights again and that is
+        # checked.
+        if self._confirm_show():
+            self._confirm_mark(dev, pg, state="unknown")
+            log.info("%s wasn't asked whether its lights are %s: a music show is running.", name, word)
+            return
+        began = time.monotonic()
         sw, why = lan.switch_why(dev)       # (not under the gate: a read can wait 12 seconds for an answer)
         if self._confirm_stale(dev, pg):
+            return
+        if sw != state and self._confirm_show():
+            # the show started while it was being asked
+            forgive = getattr(lan, "forgive", None)
+            if sw is None and forgive is not None and forgive(dev, began):
+                log.info("%s didn't answer because a music show took its connection just then; the home network is "
+                         "fine.", name)
+            self._confirm_mark(dev, pg, state="unknown", says=sw)
             return
         after_cloud = step >= len(CONFIRM_AT)
         if sw == state:
@@ -749,7 +774,7 @@ class Controller:
         if sw is not None and not last:
             # It answered, and has something else: the same command once more.
             with self.apply_lock.turn(SCHEDULE, "the on/off check"):
-                if self._confirm_stale(dev, pg):
+                if self._confirm_stale(dev, pg) or self._confirm_show():
                     return
                 again = lan.power_again(dev, state == 1, pg)
             if self._confirm_stale(dev, pg):
@@ -773,7 +798,7 @@ class Controller:
         # couldn't be sent again: through Trimlight's cloud as well.
         said = "didn't answer when asked" if sw is None else f"says its lights are {SWITCH_WORD.get(sw, sw)}"
         with self.apply_lock.turn(SCHEDULE, "the on/off check"):
-            if self._confirm_stale(dev, pg):
+            if self._confirm_stale(dev, pg) or self._confirm_show():
                 return
             try:
                 self.api.set_switch(dev, state)
@@ -788,6 +813,17 @@ class Controller:
         log.warning("%s %s, %d seconds after \"%s\" was sent over the home network (%d time%s): sent it through "
                     "Trimlight's cloud as well.", name, said, self._confirm_age(dev), word, sent, "" if sent == 1 else "s")
         self._confirm_later(dev, state, len(CONFIRM_AT), sent, pg, delay=CONFIRM_AFTER_CLOUD)
+
+    def _confirm_show(self) -> bool:
+        """A music show (the button's, music from this computer, or Music
+        zones) has the lights, and may hold the controller's connection."""
+        if self.music:
+            return True
+        running = self.show_running
+        try:
+            return bool(running is not None and running())
+        except Exception:               # (the app's own check must never break this one)
+            return False
 
     def _confirm_age(self, dev) -> int:
         return round(time.time() - (self.switch_check.get(dev) or {}).get("began", time.time()))

@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.33 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.34 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,14 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.34: the on/off check keeps out of music shows**
+- 4.45.33's check could run just as a **Music zones** show started. The
+  show holds the controller's connection, so the check got no answer,
+  stopped using your home network for five minutes and sent "on" through
+  Trimlight's cloud during the show. During any music show nothing is
+  asked and nothing is sent; when the show ends the schedule sets the
+  lights again, and that is checked.
 
 **4.45.33: the app asks the controller whether on and off worked**
 - After every on or off sent over your home network, EaveLuxOS asks the
@@ -4059,8 +4067,8 @@ added to the account later shows up with an empty row.
    seconds later. When the lights came on late this way, the pattern is
    sent again too. If nothing worked, Home says **A controller says
    otherwise** and Activity has the line. That is one short read for each
-   on or off, not a read all night. Nothing is asked during a music show
-   from this computer.
+   on or off, not a read all night. Nothing is asked or sent during a
+   music show of any kind (4.45.34: Music zones too).
    While a saved pattern was sent this way, the app can't yet tell if someone
    changed the pattern with the Trimlight app (on/off is still checked and
    put back).

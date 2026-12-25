@@ -1,5 +1,33 @@
 # Changelog
 
+## 4.45.34: the on/off check keeps out of music shows
+
+Found in the owner's log from the first day of 4.45.33 (December 24).
+
+- **Fixed: 4.45.33's check ran during a Music zones show.** At 3:57 PM and
+  4:12 PM a Music zones show was started a few seconds after an "on". The
+  show holds the controller's one connection. The check only knew about
+  music from this computer, not Music zones, so it asked the controller
+  anyway, got no answer, set the home network aside (14 and 33 minutes,
+  until the next command after the five-minute wait), logged three
+  warnings and sent "on" through Trimlight's cloud in the middle of the
+  show. 4.45.33's notes said nothing is asked during a music show; that
+  was wrong for Music zones. Now, during any music show (the Music
+  button, music from this computer, Music zones, or a job that holds the
+  home network), nothing is asked and nothing is sent, before the read,
+  before a command is sent again and before the cloud is told. A show that
+  starts while the controller is being asked no longer counts as a failure
+  of the home network. When the show ends the schedule sets the lights
+  again, and that is checked (`tests/repro_min_check_during_music_zones.py`).
+- **What that same log shows about 4.45.33 otherwise:** 14 on/off commands
+  were each confirmed by the controller about 5 seconds later (among them
+  off at 11:00 PM, on at 6:00 AM, off at 7:21 AM); none had to be sent
+  again. So the controller reports "on" within 5 seconds of the command.
+  Whether the lights matched each time is for the owner's eyes; the log
+  can't see them.
+- Still not known: why the controller ignored four "on" commands between
+  December 19 and 24. It hasn't happened since.
+
 ## 4.45.33: on and off over the home network are confirmed
 
 From the owner's log and what he saw, four times: December 19 (10:05 PM),

@@ -699,6 +699,9 @@ class App:
                     enabled=lambda: bool((self.store.settings.get("lan") or {}).get("commands")),
                     host=self._lan_address, io=self.lan_io,      # 4.5: each controller at its own address
                     blocked=lambda: self.lanshow.running() or self.local_busy.locked(), now=self.controller_now)
+                # 4.45.34: for the on/off check (controller._confirm_step): Music zones count too
+                self.ctrl.show_running = lambda: (self.lanshow.running() or self.local_busy.locked()
+                                                  or any(z.running() for z in list(self.zoneshows.values())))
                 if self.started:
                     self._start_thread()
             else:
