@@ -99,6 +99,7 @@ def fetch(url: str, user: str | None = None, password: str | None = None, timeou
         if p.scheme == "https":
             import ssl
             ctx = ssl.create_default_context()
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2                 # (4.45.36: said outright; it was already the default)
             ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE   # cameras' own certificates are self-signed
             handlers.append(urllib.request.HTTPSHandler(context=ctx))
         opener = urllib.request.build_opener(*handlers)

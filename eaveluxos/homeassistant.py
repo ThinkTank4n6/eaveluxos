@@ -114,7 +114,9 @@ class Mqtt:
         else:
             s = socket.create_connection((self.host, self.port), timeout=self.timeout)
             if self.tls:
-                s = ssl.create_default_context().wrap_socket(s, server_hostname=self.host)
+                ctx = ssl.create_default_context()
+                ctx.minimum_version = ssl.TLSVersion.TLSv1_2     # 4.45.36 (CodeQL, alert 9): said outright
+                s = ctx.wrap_socket(s, server_hostname=self.host)
         self.sock = s
         self._out(connect_packet(client_id, user, password, will_topic, will_msg))
         kind, body = self._packet(deadline=time.monotonic() + self.timeout)

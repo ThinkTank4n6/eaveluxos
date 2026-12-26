@@ -247,6 +247,7 @@ class MakeCert(unittest.TestCase):
         try:
             cert = make_cert(d, ["lights.example.lan"], ["192.168.1.20"])
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
             ctx.load_cert_chain(cert, d / "key.pem")
             san = x509.load_pem_x509_certificate(cert.read_bytes()).extensions.get_extension_for_class(
                 x509.SubjectAlternativeName).value

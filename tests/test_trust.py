@@ -85,6 +85,7 @@ class MacTrustTests(unittest.TestCase):
         cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Cloud)
         cls.srv.refuse_keys = False
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(cert, key)
         cls.srv.socket = ctx.wrap_socket(cls.srv.socket, server_side=True)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()

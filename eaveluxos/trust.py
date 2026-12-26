@@ -40,6 +40,10 @@ def _extra_bundles() -> list[str]:
 def client_context() -> ssl.SSLContext:
     """One shared, verifying context (hostname and certificate checks stay on)."""
     ctx = ssl.create_default_context()
+    # 4.45.36: TLS 1.2 or newer, said outright. Python 3.10 and later already
+    # refuse anything older by default (the app needs 3.11), so nothing
+    # changes; it no longer rests on a default (GitHub's CodeQL, alert 9).
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     for path in _extra_bundles():
         try:
             ctx.load_verify_locations(cafile=path)

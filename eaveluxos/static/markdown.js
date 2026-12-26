@@ -14,7 +14,13 @@
 
   /* GitHub's anchor ids: lowercase, punctuation dropped, spaces to hyphens. */
   function slug(text) {
-    return text.toLowerCase().replace(/<[^>]*>/g, '').replace(/[`*_]/g, '').trim()
+    // 4.45.36: tags are taken out until none is left ("<<b>i>" left "<i>"
+    // after one pass). No markup could come out of this either way: the last
+    // step drops every character that isn't a letter, a digit, a space or a
+    // hyphen. GitHub's CodeQL (alert 1) reads the first step on its own.
+    let t = text.toLowerCase(), before;
+    do { before = t; t = t.replace(/<[^>]*>/g, ''); } while (t !== before);
+    return t.replace(/[`*_]/g, '').trim()
       .replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s/g, '-');
   }
 

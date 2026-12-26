@@ -462,7 +462,10 @@ def main(argv):
             return 2
         mins = int(argv[2]) if len(argv) > 2 else None
         import ssl
-        ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+        ctx = ssl.create_default_context()
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE         # (this computer's own copy of the app)
         scheme = "https" if (data_dir() / "tls" / "cert.pem").is_file() else "http"
         req = urllib.request.Request(f"{scheme}://127.0.0.1:{port}/api/hook/flash", method="POST",
                                      data=json.dumps({"minutes": mins} if mins else {}).encode(),

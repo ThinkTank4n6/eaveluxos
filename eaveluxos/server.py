@@ -59,6 +59,38 @@ DOCS = {"/docs/MANUAL.md": ("MANUAL.md", "text/markdown; charset=utf-8"),
         "/docs/LICENSE.txt": ("LICENSE", "text/plain; charset=utf-8")}
 
 
+_static_seen: tuple = (None, {})
+
+
+def static_files() -> dict:
+    """4.45.36: the app's own page files, by name: what a browser may ask for.
+    Until now the asked-for path was joined to the folder, resolved, and only
+    then checked to lie inside it. That check held (thirteen ways around it
+    were tried on December 25; all got "not found"), but the path a stranger
+    typed was handed to the file system before it was judged, which is what
+    GitHub's CodeQL flagged (alerts 6, 7, 8). Now the folder is listed and
+    the name is looked up in that list: nothing a request says is ever used
+    as a path. Listed again when the folder changes (an update, a file added
+    while working on the app). A link that points out of the folder is left
+    out; an ordinary file in the folder is in it by definition, so only a
+    link is followed to see where it leads."""
+    global _static_seen
+    try:
+        stamp = STATIC.stat().st_mtime_ns
+    except OSError:
+        return {}
+    if _static_seen[0] != stamp:
+        found = {}
+        try:
+            for p in STATIC.iterdir():
+                if p.is_file() and (not p.is_symlink() or p.resolve().parent == STATIC.resolve()):
+                    found[p.name] = p
+        except OSError:
+            return {}
+        _static_seen = (stamp, found)
+    return _static_seen[1]
+
+
 def doc_path(name: str) -> Path | None:
     """Find a document next to the app: the source folder, the folder of a
     bundled executable, or inside the bundle (PyInstaller)."""
@@ -446,6 +478,7 @@ def probe_app(port: int) -> bool:
     """Is this app answering on the port (HTTPS or HTTP)?"""
     import ssl
     ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2      # (4.45.36: said outright; see trust.client_context)
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE  # just "is it us?" on this computer
     for scheme in ("https", "http"):
@@ -3675,6 +3708,7 @@ class App:
         import ssl
         port = (self.store.settings.get("service") or {}).get("web_port") or 8787
         ctx = ssl.create_default_context()
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
         for scheme in ("https", "http"):
             base = f"{scheme}://127.0.0.1:{port}"
@@ -4931,8 +4965,8 @@ def make_server(app: App, host: str, port: int):
 
         def _static(self, path):
             name = "index.html" if path in ("/", "") else path.lstrip("/")
-            f = (STATIC / name).resolve()
-            if STATIC.resolve() not in f.parents or not f.is_file():
+            f = static_files().get(name)            # 4.45.36: looked up by name, never used as a path
+            if f is None:
                 return self._json(404, {"error": "not found"})
             ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
             if f.suffix == ".webmanifest":

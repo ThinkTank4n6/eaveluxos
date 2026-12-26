@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.35 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.36 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,14 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.36: from the first code scan on GitHub**
+- GitHub's code scanner read the whole program for the first time and
+  raised 11 points. None could be used against the app. Four were tidied
+  anyway so they no longer rest on a later check or on a default: the
+  app's page files are looked up by name in a list, encrypted connections
+  say "TLS 1.2 or newer" outright, and the Manual's heading links are
+  cleaned more thoroughly. Nothing looks or works differently.
 
 **4.45.35: a controller that refuses "on", music zones, and security scans**
 - If a controller keeps saying its lights are off after "on", the app now

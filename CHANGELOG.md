@@ -1,5 +1,56 @@
 # Changelog
 
+## 4.45.36: from the first CodeQL run
+
+The Security scans workflow added in 4.45.35 ran on GitHub for the first
+time on December 26: the package check passed, both CodeQL jobs completed,
+and CodeQL raised 11 alerts (7 High, 4 Medium). Each was read against the
+code. **None can be used against the app.** Four are changed anyway, so
+that what makes them safe is where the scanner (and a reader) looks; seven
+are left as they are, with the reason.
+
+Changed:
+
+- **Alerts 6, 7, 8 (path from a request, `server.py`).** A page file's path
+  was built from the request, resolved, and only then checked to lie
+  inside the app's `static` folder. The check held (thirteen ways around
+  it were tried on December 25, twenty in this version's test; all "not
+  found"), but the path a stranger typed reached the file system before it
+  was judged. Now the folder is listed and the name is looked up in that
+  list: nothing a request says is used as a path. Listed again when the
+  folder changes. Two small differences: a name is matched exactly (on
+  Windows `/APP.JS` used to be served), and `/x/../app.js` is "not found"
+  where it used to be served as `app.js`. No page asks for either.
+- **Alerts 9, 10 (TLS version, `homeassistant.py`, and a test's server).**
+  Python 3.10 and later already refuse anything below TLS 1.2 by default,
+  and the app needs 3.11, so nothing changes in what is accepted. Every
+  place that makes an encrypted connection now says TLS 1.2 or newer
+  outright (seven in the app, two in tests), and a test keeps it so.
+- **Alert 1 (tags in a heading, `markdown.js`).** One pass of removing
+  tags from a heading could leave one behind (`<<b>i>` leaves `<i>`). No
+  markup could come out: the next step drops every character that isn't a
+  letter, a digit, a space or a hyphen. Tags are now removed until none is
+  left. The Manual's links are the same as before.
+
+Left as they are:
+
+- **Alert 2 (text from the page used as HTML, `app.js`).** CodeQL's path
+  starts at the "Listen to" menu, whose choice is saved and read back.
+  Every value read back is checked to be a number, one of a fixed set, or a
+  color before it reaches the page, or is escaped; the menu's own value is
+  only compared, never printed.
+- **Alert 11 (response splitting, `server.py`).** Every content type the
+  server sends is a fixed text or comes from Python's own table of file
+  types, never from the request. (With alerts 6 to 8 changed, the request
+  no longer reaches that table either.)
+- **Alerts 3, 4, 5 (listening on all network interfaces).** Two are the
+  broadcast that finds controllers on the home network; one tests whether
+  a port is free on the address the app is set to use. Answering on the
+  home network is how a phone reaches the app.
+
+Whether CodeQL closes alerts 1 and 6 to 10 by itself is seen on this
+version's own run; this was written without being able to run CodeQL.
+
 ## 4.45.35: a controller that refuses "on", Music zones, and security scans
 
 From the owner's log and camera, December 25, on 4.45.34.
