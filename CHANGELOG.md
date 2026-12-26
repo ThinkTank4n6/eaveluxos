@@ -32,6 +32,21 @@ Changed:
   letter, a digit, a space or a hyphen. Tags are now removed until none is
   left. The Manual's links are the same as before.
 
+- **Fixed: what kind of file a page file is no longer comes from the
+  computer's own table.** Python's table reads the Windows registry, where
+  another program can have set `.js` to `text/plain`. The pages are sent
+  with `nosniff`, so a browser would then refuse every script and the app
+  would open to a blank page. Found when GitHub's Windows test of this
+  version's first upload answered `application/javascript` where Linux and
+  Mac answer `text/javascript`. The app's own table now says it, the same
+  on every computer; nothing has to be changed on a computer where the app
+  already works.
+- This version was uploaded once before this entry was complete, and its
+  Windows test failed twice, both in the new tests: the file type above (a
+  real difference, now fixed in the app), and a test that set a folder's
+  time to 1 and then 2 nanoseconds, which Windows keeps as the same time
+  (the test's fault; it now sets them seconds apart).
+
 Left as they are:
 
 - **Alert 2 (text from the page used as HTML, `app.js`).** CodeQL's path

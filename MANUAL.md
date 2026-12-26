@@ -131,6 +131,9 @@ settings.*
   app's page files are looked up by name in a list, encrypted connections
   say "TLS 1.2 or newer" outright, and the Manual's heading links are
   cleaned more thoroughly. Nothing looks or works differently.
+- On Windows, another program can change how the computer labels script
+  files, and the app's pages could then come up blank. The app now labels
+  its own files itself.
 
 **4.45.35: a controller that refuses "on", music zones, and security scans**
 - If a controller keeps saying its lights are off after "on", the app now

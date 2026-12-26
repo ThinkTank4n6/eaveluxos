@@ -75,6 +75,38 @@ class PageFiles(test_roles.Roles):
         self.assertEqual([s for s in seen if "passwd" in s or "etc" in s], [])
 
 
+class FileTypes(test_roles.Roles):
+    def ctype(self, path):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            c.request("GET", path, headers=test_roles.PROXY)
+            r = c.getresponse()
+            r.read()
+            return r.getheader("Content-Type")
+        finally:
+            c.close()
+
+    def test_the_same_on_every_computer(self):
+        want = {"/": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
+                "/app.css": "text/css; charset=utf-8", "/icon.svg": "image/svg+xml", "/icon-192.png": "image/png",
+                "/manifest.webmanifest": "application/manifest+json; charset=utf-8",
+                "/offline.html": "text/html; charset=utf-8", "/sw.js": "text/javascript; charset=utf-8"}
+        for path, ctype in want.items():
+            with self.subTest(path):
+                self.assertEqual(self.ctype(path), ctype)
+
+    def test_whatever_the_computers_own_table_says(self):
+        # (a Windows registry where another program set .js to text/plain)
+        with mock.patch.object(server.mimetypes, "guess_type", return_value=("text/plain", None)):
+            self.assertEqual(self.ctype("/app.js"), "text/javascript; charset=utf-8")
+            self.assertEqual(self.ctype("/app.css"), "text/css; charset=utf-8")
+            self.assertEqual(self.ctype("/icon.svg"), "image/svg+xml")
+
+    def test_every_kind_of_page_file_is_in_the_table(self):
+        for p in STATIC.iterdir():
+            self.assertIn(p.suffix.lower(), server.STATIC_TYPES, p.name)
+
+
 class TheList(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
@@ -115,11 +147,16 @@ class TheList(unittest.TestCase):
 
     def test_listed_again_when_the_folder_changes(self):
         self.assertEqual(sorted(server.static_files()), ["index.html"])
+        # The folder's own time is set by hand, seconds apart: a file system
+        # that keeps time coarsely must not hide the change here. (4.45.36's
+        # first try used 1 and 2 nanoseconds; Windows keeps 100, so both were
+        # the same time there and the test failed on GitHub's Windows.)
+        day = 1_700_000_000 * 10**9
         (self.static / "new.js").write_text("x", encoding="utf-8")
-        os.utime(self.static, ns=(1, 1))            # (a clock too coarse to see the change must not hide it here)
+        os.utime(self.static, ns=(day, day))
         self.assertEqual(sorted(server.static_files()), ["index.html", "new.js"])
         (self.static / "new.js").unlink()
-        os.utime(self.static, ns=(2, 2))
+        os.utime(self.static, ns=(day + 5 * 10**9, day + 5 * 10**9))
         self.assertEqual(sorted(server.static_files()), ["index.html"])
 
     def test_and_not_on_every_request(self):
@@ -194,6 +231,8 @@ class Headings(unittest.TestCase):
 for _n in dir(test_roles.Roles):            # (its own tests aren't run a second time from here)
     if _n.startswith("test_") and _n not in PageFiles.__dict__:
         setattr(PageFiles, _n, None)
+    if _n.startswith("test_") and _n not in FileTypes.__dict__:
+        setattr(FileTypes, _n, None)
 
 
 if __name__ == "__main__":

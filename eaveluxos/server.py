@@ -59,6 +59,15 @@ DOCS = {"/docs/MANUAL.md": ("MANUAL.md", "text/markdown; charset=utf-8"),
         "/docs/LICENSE.txt": ("LICENSE", "text/plain; charset=utf-8")}
 
 
+# 4.45.36: what kind of file each of the app's page files is, said here.
+# Python's own table reads the Windows registry, where another program can
+# have set ".js" to "text/plain"; the pages are sent with "nosniff", so a
+# browser would then refuse every script and the app would open to a blank
+# page. (GitHub's Windows test of 4.45.36 showed the registry at work:
+# "application/javascript" there, "text/javascript" on Linux and Mac.)
+STATIC_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
+                ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json",
+                ".ico": "image/x-icon", ".txt": "text/plain", ".jpg": "image/jpeg", ".woff2": "font/woff2"}
 _static_seen: tuple = (None, {})
 
 
@@ -4968,9 +4977,7 @@ def make_server(app: App, host: str, port: int):
             f = static_files().get(name)            # 4.45.36: looked up by name, never used as a path
             if f is None:
                 return self._json(404, {"error": "not found"})
-            ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
-            if f.suffix == ".webmanifest":
-                ctype = "application/manifest+json"
+            ctype = STATIC_TYPES.get(f.suffix.lower()) or mimetypes.guess_type(f.name)[0] or "application/octet-stream"
             if ctype.startswith("text/") or ctype.endswith(("javascript", "json")):
                 ctype += "; charset=utf-8"
             body = f.read_bytes()
