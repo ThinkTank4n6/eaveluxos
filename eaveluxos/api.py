@@ -11,6 +11,7 @@ import base64
 import os
 import hashlib
 import hmac
+import http.client
 import json
 import time
 import urllib.error
@@ -193,13 +194,18 @@ class TrimlightAPI:
             # one (found by the redirect test on GitHub's Mac).
             try:
                 detail = e.read()[:200].decode(errors="replace")
-            except (OSError, ValueError):
+            except (OSError, ValueError, http.client.HTTPException):
                 detail = ""
             finally:
                 e.close()
             raise TrimlightError(f"HTTP {e.code} from {path}: {detail}", "http", e.code) from None
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            reason = getattr(e, "reason", e)
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
+            # 4.45.35 (a second program's audit of 4.45.32, EL32-09): an answer
+            # cut off part-way (http.client.IncompleteRead) or a garbled
+            # status line is an HTTPException, which is none of the others:
+            # it went out as itself, not as a TrimlightError, so nothing that
+            # waits and tries again, or falls back to the home network, saw it.
+            reason = getattr(e, "reason", None) or (repr(e) if isinstance(e, http.client.HTTPException) else e)
             if is_cert_failure(e):
                 raise TrimlightError(f"{CERT_HELP.format(who='Trimlight')} (Details: {reason})", "network") from None
             raise TrimlightError(f"Network error calling {path}: {reason}", "network") from None

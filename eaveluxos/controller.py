@@ -54,6 +54,12 @@ LAN_WATCH_EVERY = 600
 CONFIRM_AT = (5.0, 11.0, 20.0)
 CONFIRM_AFTER_CLOUD = 10.0
 CONFIRM_REDO_MAX, CONFIRM_REDO_WINDOW = 2, 600      # the pattern sent again after a late "on": this often at most
+# 4.45.35: after a round that ended with the controller still refusing, the
+# next ones (the regular check puts the lights back every five minutes) only
+# ask, for this long; then a full round again. A person's own press always
+# gets a full round.
+CONFIRM_QUIET = 1800
+CONFIRM_WELL_AFTER = 30.0        # once a run: what a controller reports when well, this long after a confirmed "on"
 OFFLINE_VERIFY_EVERY = 60    # 4.15: while one is offline
 # Which event wins when two happen at once (3.16.1). A severe weather warning
 # sits at 2: above webhook alerts and score celebrations, below the security
@@ -243,6 +249,9 @@ class Controller:
         # (the app sets it: music from this computer, and Music zones)
         self.show_running = None
         self.confirm_redo = []                # when the pattern was sent again after a late "on"
+        self.confirm_failed = {}              # 4.45.35: device id: (state, when) a full round ended refused
+        self.confirm_well_logged = set()      # devices whose report when well is in this run's log
+        self.read_error_since = None          # when Trimlight's cloud stopped being readable (for the log)
         self._strip_cache = (None, None)
         self.cfg_gen = 0                      # bumps on every settings reload (cache key)
         # Bumps whenever something asks for the target to be sent again (new
@@ -319,14 +328,23 @@ class Controller:
             return
         if text == self._state_text:
             return
-        self._state_text = text
+        tmp = self.state_path + f".{os.getpid()}.tmp"
         try:
-            tmp = self.state_path + f".{os.getpid()}.tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write(json.dumps({**json.loads(text), "saved_at": time.time()}))
             os.replace(tmp, self.state_path)
         except OSError as e:
+            # 4.45.35 (a second program's audit of 4.45.32, EL32-04): this was
+            # remembered as saved before it was written. After one failed
+            # write (a full disk, a file held by a virus scanner) the same
+            # state was never tried again, and a restart read an older one.
             log.debug("Couldn't save the lights' state: %s", e)
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            return
+        self._state_text = text
 
     def _restore_state(self):
         if not self.state_path or not os.path.isfile(self.state_path):
@@ -683,8 +701,12 @@ class Controller:
             return
         if pg is None:
             pg = gens.get(dev)
+            was = self.confirm_failed.get(dev)
+            if was is not None and (was[0] != state or time.time() - was[1] > CONFIRM_QUIET):
+                self.confirm_failed.pop(dev, None)
+                was = None
             self.switch_check[dev] = {"want": state, "state": "checking", "says": None, "sent": 1, "at": time.time(),
-                                      "began": time.time()}
+                                      "began": time.time(), "quiet": was is not None}
         if delay is None:
             delay = CONFIRM_AT[step] - (CONFIRM_AT[step - 1] if step else 0.0)
         tm = timer(delay, self._confirm_run, args=(dev, state, step, sent, pg))
@@ -725,7 +747,13 @@ class Controller:
             log.info("%s wasn't asked whether its lights are %s: a music show is running.", name, word)
             return
         began = time.monotonic()
-        sw, why = lan.switch_why(dev)       # (not under the gate: a read can wait 12 seconds for an answer)
+        # 4.45.35: the first two questions are asked once each, with no second
+        # try on the spot (see localmode.ask_once: that held the connection
+        # while the pattern was due again). Unanswered, it is asked again at
+        # the next check. The last question, and the one after Trimlight's
+        # cloud was told, are asked twice, 12 seconds apart, as before.
+        once = getattr(lan, "ask_once", None) if step < len(CONFIRM_AT) - 1 else None
+        sw, why = once(dev) if once is not None else lan.switch_why(dev)    # (not under the gate: it can wait)
         if self._confirm_stale(dev, pg):
             return
         if sw != state and self._confirm_show():
@@ -736,11 +764,31 @@ class Controller:
                          "fine.", name)
             self._confirm_mark(dev, pg, state="unknown", says=sw)
             return
+        if sw is None and why == "ignored":
+            log.info("%s didn't answer when asked whether its lights are %s; asking again.", name, word)
+            self._confirm_later(dev, state, step + 1, sent, pg)
+            return
         after_cloud = step >= len(CONFIRM_AT)
+        quiet = bool((self.switch_check.get(dev) or {}).get("quiet"))
         if sw == state:
             self._confirm_mark(dev, pg, state="confirmed", says=sw, sent=sent)
+            refused = self.confirm_failed.pop(dev, None)
+            if refused is not None:
+                log.warning("%s now says its lights are %s. It had refused since %s.", name, word,
+                            self._clock(refused[1]))
+                if state == 1:
+                    self._confirm_pattern_again(name)
+                return
             if sent == 1 and not after_cloud:
                 log.info("%s confirmed its lights are %s.", name, word)
+                if state == 1 and dev not in self.confirm_well_logged:
+                    # once a run, for comparing with a refusal's report
+                    self.confirm_well_logged.add(dev)
+                    timer = getattr(lan, "timer", None)
+                    if timer is not None:               # (after the pattern has been sent again, 8 and 16 seconds on)
+                        tm = timer(CONFIRM_WELL_AFTER, self._confirm_well, args=(dev, name, pg))
+                        tm.daemon = True
+                        tm.start()
                 return
             log.warning("%s now says its lights are %s (after %s).", name, word,
                         f"sending it {sent} times over the home network" + (" and once through Trimlight's cloud"
@@ -755,10 +803,23 @@ class Controller:
                             "regular check reads it next.", name, word,
                             "it didn't answer" if why == "silent" else "the connection was in use")
             else:
+                self.confirm_failed[dev] = (state, time.time())
                 self.note(f"{name} still says its lights are {SWITCH_WORD.get(sw, sw)}, though \"{word}\" was sent {sent} "
                           "times over the home network and once through Trimlight's cloud. Check the controller "
-                          "(its power, and the Trimlight app).", logging.WARNING)
+                          "(its power, and the Trimlight app). The app keeps asking it, and tries all of this again "
+                          "in half an hour or when you press a pattern or Run the schedule.", logging.WARNING)
+                self._confirm_report(dev, name, "While refusing")
             self.last_verify = min(self.last_verify, time.time() - VERIFY_EVERY + 30)
+            return
+        if quiet and sw is not None:
+            # 4.45.35 (Chris's log, Dec 25, 4:42-5:27 PM): nine rounds in 41
+            # minutes, each "on" three times and once through the cloud, and
+            # the controller refused every one. Sending more didn't help, so
+            # after a refused round the next ones only ask.
+            self._confirm_mark(dev, pg, state="failed", says=sw, sent=sent)
+            log.info("%s still says its lights are %s after \"%s\" (it has refused since %s; not sent again for now).",
+                     name, SWITCH_WORD.get(sw, sw), word, self._clock(self.confirm_failed[dev][1])
+                     if dev in self.confirm_failed else "earlier")
             return
         last = step == len(CONFIRM_AT) - 1
         if sw is None and why == "busy":
@@ -824,6 +885,31 @@ class Controller:
             return bool(running is not None and running())
         except Exception:               # (the app's own check must never break this one)
             return False
+
+    def _confirm_report(self, dev, name, when: str):
+        """One line: what the controller reports about itself (4.45.35)."""
+        brief = getattr(self.lan, "state_brief", None)
+        try:
+            text = brief(dev) if brief is not None else None
+        except Exception:
+            text = None
+        if text:
+            log.info("%s, %s reports: %s", when, name, text)
+
+    def _confirm_well(self, dev, name, pg):
+        try:
+            if not self._confirm_stale(dev, pg) and not self._confirm_show():
+                self._confirm_report(dev, name, "For comparison, with its lights on and well")
+            else:
+                self.confirm_well_logged.discard(dev)       # not this time: at the next confirmed "on"
+        except Exception:
+            log.exception("Reading the controller's report failed")
+
+    def _clock(self, at: float) -> str:
+        try:
+            return time.strftime("%I:%M %p", time.localtime(at)).lstrip("0")
+        except (OverflowError, OSError, ValueError):
+            return "earlier"
 
     def _confirm_age(self, dev) -> int:
         return round(time.time() - (self.switch_check.get(dev) or {}).get("began", time.time()))
@@ -1676,6 +1762,13 @@ class Controller:
             return
         except TrimlightError as e:
             log.debug("controller check failed: %s", e)
+            # 4.45.35 (Chris's, Dec 25: Trimlight's cloud couldn't read his
+            # controller from 12:55 to 4:48 PM, and what it answered was
+            # never in the log): said when it starts and when its text changes
+            if str(e) != self.read_error:
+                if self.read_error is None:
+                    self.read_error_since = time.time()
+                log.info("Trimlight's cloud couldn't be read for the regular check: %s", e)
             self.read_error = str(e)
             self._lan_watch(t, now)
             return
@@ -1687,7 +1780,11 @@ class Controller:
                 self.status_cache = {"at": now, "data": snap}
                 return
             self.lan_wrong = 0
+        if self.read_error is not None:
+            log.info("Trimlight's cloud can be read again (it couldn't from %s).",
+                     self._clock(self.read_error_since) if self.read_error_since else "earlier")
         self.read_error = None
+        self.read_error_since = None
         if getattr(self, "devices_from_cache", False):
             self.devices_from_cache = False
             self._cache_noted = False
@@ -2069,6 +2166,7 @@ class Controller:
         if device is not None:
             return self.manual_one(device, on, effect_key)
         with self.lock:
+            self.confirm_failed.clear()       # 4.45.35: a person's press gets a full round of the on/off check
             if on and obj is None and effect_key not in self.cfg.effects:
                 raise ValueError(f"Unknown pattern '{effect_key}'")
             # 4.45.20 (a show's next step, a fade's pattern): only if nothing
@@ -2123,6 +2221,7 @@ class Controller:
         for all of them made earlier ends: that controller leaves it, and the
         others go back to the schedule, so the top of Home says what's on."""
         with self.lock:
+            self.confirm_failed.clear()       # 4.45.35: a person's press gets a full round of the on/off check
             if dev not in [d["deviceId"] for d in self.devices]:
                 raise ValueError("This app doesn't run that controller. Turn it on under Setup \u203a Lights & "
                                  "controller \u203a Controlled by this app.")
@@ -2304,6 +2403,7 @@ class Controller:
         even if this app thinks they're already showing. That undoes changes
         made in the Trimlight Edge app, which this app can't see."""
         with self.lock:
+            self.confirm_failed.clear()       # 4.45.35: a person's press gets a full round of the on/off check
             changed = False
             if force and self.flash:
                 self.note(f"{self.flash.get('label') or 'Security flash'} stopped.")

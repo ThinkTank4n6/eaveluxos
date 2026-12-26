@@ -32,6 +32,7 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.45.35', items: [['When a controller keeps refusing \u201con\u201d, the log now says what the controller reports about itself; nothing else is sent to a controller during a Music zones show', null]] },
     { v: '4.45.34', items: [['The on/off check no longer runs during a Music zones show (it could interrupt one and switch to Trimlight\u2019s cloud for five minutes)', null]] },
     { v: '4.45.33', items: [['After every on or off over your home network, the app asks the controller whether it worked, and sends it again (then through Trimlight\u2019s cloud) if it didn\u2019t', null]] },
     { v: '4.45.32', items: [['After Quit and a later start, the scheduled lights come on and stay on (they could stay off until Run the schedule)', null]] },

@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.34 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.35 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,23 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.35: a controller that refuses "on", music zones, and security scans**
+- If a controller keeps saying its lights are off after "on", the app now
+  writes to the log what the controller reports about itself, and what
+  Trimlight's cloud answered if it couldn't read the controller. After one
+  full round of trying (three times over your home network and once
+  through the cloud), it keeps asking but stops sending again and again;
+  it tries the full round again half an hour later, or as soon as you
+  press a pattern or **Run the schedule**.
+- While a **Music zones** show runs, nothing else is sent to that
+  controller over your home network. Before, the pattern that is sent
+  again 8 seconds after "on" could run into a show that had just started,
+  and the app then used Trimlight's cloud for five minutes.
+- The app no longer tells every device on your network which version it
+  is.
+- For people who change the code: three security checks run on GitHub
+  (see CONTRIBUTING).
 
 **4.45.34: the on/off check keeps out of music shows**
 - 4.45.33's check could run just as a **Music zones** show started. The
@@ -4069,6 +4086,18 @@ added to the account later shows up with an empty row.
    otherwise** and Activity has the line. That is one short read for each
    on or off, not a read all night. Nothing is asked or sent during a
    music show of any kind (4.45.34: Music zones too).
+   **When a controller keeps refusing (4.45.35).** After a round that
+   ended with **A controller says otherwise**, the app still puts the
+   lights back every five minutes and asks the controller each time, but
+   it doesn't send the command three more times and through the cloud
+   again: on December 25 that was done nine times in 41 minutes and the
+   controller refused every one. It tries the whole round again after half
+   an hour, or right away when you press a pattern or **Run the
+   schedule**. The log then has two lines to send with a report: *While
+   refusing, (the controller) reports: …* and, once each time the app is
+   started, *For comparison, with its lights on and well, …*. They hold
+   its switch, how many patterns it says it has, and its timers and clock;
+   no pattern names or colors.
    While a saved pattern was sent this way, the app can't yet tell if someone
    changed the pattern with the Trimlight app (on/off is still checked and
    put back).

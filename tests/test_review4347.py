@@ -114,15 +114,16 @@ class SettleRace(_s.Settle):
         real = self.lan._do
         bumped = []
 
-        def do(dev, fn):
+        def do(dev, fn, **kw):                    # (4.45.35: the send-again passes how long it waits)
             if threading.current_thread().name != "MainThread" and not bumped:
                 bumped.append(1)
                 self.lan._bump(dev)               # an Off took the connection first
-            return real(dev, fn)
+            return real(dev, fn, **kw)
         self.lan._do = do
         self.assertTrue(self.lan.preview(DEV, XMAS))
         time.sleep(0.7)
         self.assertEqual(len(self.previews()), 1)
+        self.assertEqual(bumped, [1], "the send-again did run, and gave way on the connection")
 
 
 for _n in [n for n in dir(SettleRace) if n.startswith("test_") and n != "test_off_between_the_check_and_the_send"]:

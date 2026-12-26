@@ -46,6 +46,7 @@ class DuringAShow(base.Base):
         _, said = self.step()
         self.assertTrue(any("wasn't asked whether its lights are on: a music show is running" in r for r in said), said)
         self.assertFalse(any(r.startswith("WARNING") for r in said), said)
+        self.app.zoneshows.clear()      # (4.45.35: during the show the home network isn't used for it at all)
         self.quiet(n, reads)
 
     def test_the_music_button_and_music_from_this_computer_too(self):
@@ -67,10 +68,12 @@ class DuringAShow(base.Base):
     def test_a_show_that_starts_while_the_controller_is_being_asked(self):
         self.set(True)
         n = len(self.sent())
-        self.ctl.silent_reads = 99                 # the show has its connection: no answer
+        self.ctl.silent_reads = 99                 # no answer
+        self.step()
+        self.step()                                # (4.45.35: the first two only ask once and ask again later)
         real = self.c.lan.switch_why
 
-        def asked(dev):
+        def asked(dev):                            # the third: the show takes the connection while it is asked
             out = real(dev)
             self.c.music = {"since": self.c.cfg.loc.now(), "until": None, "by": "lan"}
             return out
@@ -83,6 +86,23 @@ class DuringAShow(base.Base):
         self.assertTrue(self.c.lan.usable(DEV), "taken back: the next command still goes over the home network")
         self.assertNotIn(DEV, self.c.lan.trouble, "and no 'works again' line later for a failure that wasn't one")
         self.assertEqual(self.checks(), [])
+
+    def test_and_while_it_is_asked_the_first_time(self):
+        self.set(True)
+        n = len(self.sent())
+        self.ctl.silent_reads = 99
+        real = self.c.lan.ask_once
+
+        def asked(dev):
+            out = real(dev)
+            self.c.music = {"since": self.c.cfg.loc.now(), "until": None, "by": "lan"}
+            return out
+        self.c.lan.ask_once = asked
+        self.step()
+        self.c.music = None
+        self.assertEqual((self.sent()[n:], self.cloud_switches()), ([], []))
+        self.assertTrue(self.c.lan.usable(DEV))
+        self.assertEqual(self.checks(), [], "the show has the lights: that check is over")
 
     def test_a_show_that_starts_between_the_answer_and_sending_again(self):
         self.ctl.deaf_power = 99
@@ -148,6 +168,8 @@ class Pieces(base.Base):
         # (4.45.33's behavior, unchanged)
         self.set(True)
         self.ctl.silent_reads = 99
+        self.step()
+        self.step()
         _, said = self.step()
         self.assertTrue(any(r.startswith("WARNING") and "didn't answer when asked" in r for r in said), said)
         self.assertEqual(self.cloud_switches(), [1])

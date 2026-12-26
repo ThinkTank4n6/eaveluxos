@@ -1,5 +1,115 @@
 # Changelog
 
+## 4.45.35: a controller that refuses "on", Music zones, and security scans
+
+From the owner's log and camera, December 25, on 4.45.34.
+
+**What happened.** At 4:42 PM the scheduled "on" went over the home
+network. Seven seconds later the controller said its lights were off; the
+camera agrees. The app sent "on" twice more and once through Trimlight's
+cloud, and did that in nine rounds until 5:23 PM: about 36 commands, and
+the controller refused every one. At 5:27 PM the owner started and stopped
+a Music zones show; the next "on" took, and every one since. Earlier that
+day, from about 12:55 PM to 4:48 PM, Trimlight's cloud could not read the
+controller (the "Controller can't be read" alert, 1:10 PM); that began
+while music shows were being run with the schedule's lights off.
+
+**The cause is still not known**, and this version does not cure it. Two
+things said in 4.45.33's notes were wrong: the cloud step was not a
+backstop (it failed all nine times), and "nothing is sent over and over"
+was true only within one round. What this version does is make the next
+occurrence say more, stop the useless repeats, and fix two collisions with
+Music zones.
+
+- **New: what a refusing controller reports about itself is in the log.**
+  At the end of a refused round: *While refusing, (name) reports: switch
+  0, says N patterns and holds M, start …, after the patterns …*; and once
+  each run, 30 seconds after a confirmed "on": *For comparison, with its
+  lights on and well, …*. Its switch, its pattern count, its first 23
+  bytes and the part after the patterns (timers, effects, clock). No
+  pattern names or colors. These reads are single questions that never
+  count as a failure of the home network.
+- **New: what Trimlight's cloud answers when it can't read a controller is
+  in the log**, when it starts and when the reason changes, and a line when
+  it can be read again. On December 25 that answer was never written down,
+  for four hours.
+- **Changed: after a refused round, the next ones only ask.** The regular
+  check still puts the lights back every five minutes and the controller
+  is asked each time, but the command isn't sent three more times and
+  through the cloud again. The full round is tried again after half an
+  hour, or at once when someone presses a pattern or Run the schedule. One
+  warning in Activity, not one a round. When the controller obeys again
+  the log says so, with since when it had refused.
+- **Fixed: commands over the home network ran into Music zones shows**
+  (`tests/repro_min_pattern_again_into_music_zones.py`). December 25,
+  5:29:35 PM: a show was started 6 seconds after an "on". The pattern that
+  is sent again 8 seconds after "on" (4.34.5) waited for the show to finish
+  starting, then opened a second connection to a controller that takes
+  one: no answer, and the home network was set aside for five minutes.
+  December 24's two collisions (fixed for the on/off check alone in
+  4.45.34) had this same root: the home-network commands knew about music
+  from this computer but not about Music zones. Now nothing is sent to, or
+  asked of, a controller while a Music zones show holds it: not by the
+  schedule, the on/off check, the pattern sent again, or the Setup pages.
+  Other controllers aren't affected.
+- **Fixed: the on/off check could make the app skip the pattern it sends
+  again after "on".** A controller now and then ignores a question on a new
+  connection. The check then held the connection for a second try 12
+  seconds later, and the pattern due 8 and 16 seconds after "on" gave up
+  waiting after 3 seconds (since 4.45.33; not seen in the owner's log).
+  The check's first two questions are now asked once each and asked again
+  at the next step, and the pattern waits up to 7 seconds for the
+  connection.
+- **Fixed (a second program's audit of 4.45.32, EL32-04):** the lights'
+  state file was remembered as saved before it was written. After one
+  failed write (a full disk, a file held by a virus scanner) the same
+  state was never tried again, and a restart could read an older one.
+- **Fixed (the same audit, EL32-09):** an answer from Trimlight's cloud
+  that was cut off part-way went out as Python's own error, not as a
+  network error, so nothing that waits and tries again, or falls back to
+  the home network, saw it as one.
+- **Fixed (the owner's OWASP ZAP scan, December 25; this project's own
+  probes):** every answer told anyone on the network the app's and
+  Python's exact versions in its `Server` header. It says `EaveLuxOS`.
+- **Fixed: new connections were reset when more than five arrived at
+  once.** The server let only five wait to be taken up (Python's default).
+  A page opens six at a time for its scripts, so a few phones opening Home
+  together could overflow it. Found by this project's own test of 24
+  sign-ins at once, which lost 2 of them to "connection reset" on a busy
+  machine. Now 128.
+- **New: security scans on GitHub** (`.github/workflows/security.yml`):
+  pip-audit on the pinned packages, CodeQL on the Python and JavaScript,
+  and OWASP ZAP's full scan against a throwaway copy started on the runner
+  (Mondays and on demand; the report is a file on the run). ZAP's own image
+  is run directly instead of the `zaproxy/action-full-scan` action, which
+  wraps the same script: that way the scan reaches the copy on the runner,
+  and nothing is written to the repository's issues, where findings would
+  be public. **These three jobs could not be run from where this was
+  written; their first run on GitHub is their test.**
+- **The ZAP report of December 25**, alert by alert: `Server` version
+  (fixed above); CSP `style-src 'unsafe-inline'` (true: the pages carry 309
+  inline style attributes; scripts are locked to the app's own files; not
+  changed in this version); Strict-Transport-Security not set (on purpose:
+  that header applies to a host on every port, so setting it for
+  `localhost` would force HTTPS on every other local program for a year,
+  and lock out anyone who later turns the app's HTTPS off); Private IP
+  disclosure (the example addresses in input hints); Suspicious comments
+  (the word "from" in license comments); Cache-control (`no-store` is
+  already sent). That scan fetched 35 pages and scripts and none of the
+  API, as ZAP's ordinary spider doesn't run the page's JavaScript.
+- **Package advisories, as of December 24:** Pillow 13.0.0,
+  GHSA-rr9w-vmjp-9cg9 (ImageMath on a crafted TIFF; no fixed release
+  exists; the app never calls ImageMath and opens photos as JPEG, PNG or
+  WebP only), and three for cryptography 48.0.1, which only the Intel Mac
+  build uses (certificate chains and PKCS#7, none of which the app uses;
+  49 and later have no Intel Mac build). The others have none.
+- A test from 4.34.7 stood in for the command sender with a function that
+  didn't take the new "how long to wait" setting. It failed inside its own
+  thread and still passed; it now takes it, and checks that the part it
+  stands in for did run.
+- Not in this version: the rest of that audit (EL32-01, 02, 03, 05, 06,
+  07, 10, 11), the camera address check, and the CSP change.
+
 ## 4.45.34: the on/off check keeps out of music shows
 
 Found in the owner's log from the first day of 4.45.33 (December 24).

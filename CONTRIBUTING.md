@@ -119,6 +119,24 @@ These are not negotiable, because a mistake here breaks someone's lights:
   English, written for someone who isn't a programmer: "over the home
   network", not "via LAN".
 
+### Security checks on GitHub
+
+Since 4.45.35 the **Security scans** workflow runs three checks. None of
+them publishes anything or changes the repository, and a failure there
+doesn't stop a release; it shows on the Actions page.
+
+- **packages**: `pip-audit` on `packaging/requirements-release.txt`.
+- **codeql**: GitHub's CodeQL on the Python and the JavaScript. Findings are
+  under the repository's **Security** tab.
+- **zap**: OWASP ZAP's full scan against a copy of the app started on the
+  runner with an empty data folder (no Trimlight sign-in, no controller).
+  It runs on Mondays and from **Run workflow**, not on a push; the report is
+  a file on the run, under **Artifacts**. Alerts that were looked at and set
+  aside are listed, each with its reason, in `.github/zap-rules.tsv`.
+
+Never point a scanner at a copy of the app that runs someone's lights: on
+the computer the app runs on, a request is trusted as the owner's.
+
 ## Signing a release (the project's owner)
 
 Since 4.45.23 the app can check an update against a signature made with a

@@ -208,8 +208,14 @@ class Confirmed(Base):
 
     def test_a_controller_that_doesnt_answer_gets_it_through_the_cloud(self):
         self.set(True)
+        n = len(self.sent())
         self.ctl.silent_reads = 99              # as on Dec 23, 8:08 PM: "0 bytes came", twice
-        _, said = self.step()
+        for _ in range(2):                      # 4.45.35: asked once each time at first, and again at the next check
+            _, said = self.step()
+            self.assertTrue(any("didn't answer when asked whether its lights are on; asking again" in r for r in said), said)
+            self.assertEqual((self.sent()[n:], self.cloud_switches()), ([], []), "nothing sent on a guess")
+            self.assertTrue(self.c.lan.usable(DEV), "and an unanswered question isn't a failure of the home network")
+        _, said = self.step()                   # the third time it is asked twice, 12 seconds apart, as before
         self.assertEqual(self.cloud_switches(), [1])
         self.assertTrue(any("didn't answer when asked" in r and "Trimlight's cloud as well" in r for r in said), said)
         _, said = self.step()
@@ -300,7 +306,7 @@ class GivesWay(Base):
 
     def test_a_check_that_breaks_is_logged_not_lost(self):
         self.set(True)
-        self.c.lan.switch_why = lambda dev: 1 / 0
+        self.c.lan.ask_once = lambda dev: 1 / 0
         t = self.checks()[0]
         with self.assertLogs(C.log, logging.ERROR) as cm:
             t.fn(*t.args)

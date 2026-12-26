@@ -535,6 +535,34 @@ def read_state(body: bytes) -> dict:
             **_effects_fields(d[rest:])}
 
 
+def brief(body: bytes) -> str:
+    """4.45.35: what a controller reports about itself, for the log, when it
+    keeps refusing "on" (Chris's, Dec 25, 4:42-5:27 PM) and once when it is
+    well, to compare. Its switch, how many patterns it says it holds and how
+    many are there, its first 23 bytes and the part after the patterns
+    (timers, effects and clock). No pattern names or colors. Never raises."""
+    try:
+        if body[:1] != bytes([SUB_TIME]) or len(body) < 4:
+            return f"an answer in another layout ({len(body)} bytes, starting {body[:8].hex(' ')})"
+        d = body[3:3 + int.from_bytes(body[1:3], "big")]
+        out = [f"switch {d[0]}", f"{len(d)} bytes"]
+        if len(d) < HEAD:
+            return ", ".join(out + [f"cut short: {d.hex(' ')}"])
+        spans = record_spans(d)
+        if spans is None:
+            out.append(f"says {d[22]} patterns; they can't be laid out (room for {max(0, (len(d) - HEAD) // RECORD)})")
+            rest = d[-64:]
+        else:
+            recs, pos, compact = spans
+            out.append(f"says {d[22]} patterns and holds {len(recs)}" + (" (some in the short layout)" if compact else ""))
+            rest = d[pos:]
+        out.append("start " + d[:HEAD].hex(" "))
+        out.append(f"after the patterns ({len(rest)} bytes) " + rest[:96].hex(" "))
+        return ", ".join(out)
+    except Exception as e:              # (a line for the log: never the reason something else fails)
+        return f"an answer that couldn't be described ({type(e).__name__})"
+
+
 def read_switch(body: bytes) -> int:
     """4.36: only the switch, from the clock answer's first data byte (1 on,
     0 off, 2 the controller's own Timer mode). It needs only the head, so an

@@ -1,0 +1,100 @@
+name: Security scans
+# 4.45.35. Three checks that look for security problems from different sides.
+# None of them publishes or changes anything; a failure here doesn't stop a
+# release (that is the Tests workflow's job), it shows red on this page.
+#   packages: the pinned Python packages against published advisories (pip-audit)
+#   codeql:   GitHub's own reader of the Python and JavaScript source (CodeQL);
+#             its findings are under the repository's Security tab
+#   zap:      OWASP ZAP attacking a throwaway copy of the app started on this
+#             runner: no Trimlight sign-in, no controller, nothing of anyone's.
+#             Its report is a file on the run (Artifacts). Slow, so not on a push.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 9 * * 1"       # Mondays, 9:17 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pip-audit
+      # GHSA-rr9w-vmjp-9cg9 (Pillow 13.0.0, ImageMath on a crafted TIFF): no
+      # fixed Pillow exists yet; EaveLuxOS never calls ImageMath and opens
+      # photos as JPEG, PNG or WebP only (4.45.29). Remove this when one does.
+      - run: >-
+          python -m pip_audit --no-deps --disable-pip
+          -r packaging/requirements-release.txt
+          --ignore-vuln GHSA-rr9w-vmjp-9cg9
+  codeql:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          category: "/language:${{ matrix.language }}"
+  zap:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install tzdata cryptography certifi pillow
+      # A copy with an empty data folder: plain HTTP on port 8787, no account,
+      # no Trimlight sign-in. A request from this same machine is trusted as
+      # its owner (as on a home computer), so the scan reaches every screen and
+      # every route. Started again if the scan presses Quit.
+      - name: Start a throwaway EaveLuxOS
+        run: |
+          mkdir -p "$RUNNER_TEMP/elx-data" zapwrk
+          cp .github/zap-rules.tsv zapwrk/rules.tsv
+          chmod -R a+rwX zapwrk
+          export EAVELUXOS_DATA_DIR="$RUNNER_TEMP/elx-data"
+          nohup sh -c 'while true; do python main.py run; sleep 1; done' > "$RUNNER_TEMP/elx.log" 2>&1 &
+          for i in $(seq 60); do
+            curl -fsS http://127.0.0.1:8787/api/session > /dev/null && exit 0
+            sleep 1
+          done
+          tail -n 40 "$RUNNER_TEMP/elx.log"
+          exit 1
+      # ZAP's own image, run directly (the same zap-full-scan.py the
+      # zaproxy/action-full-scan action wraps): on the runner's network, so
+      # 127.0.0.1 is the app above; and nothing is written to the repository's
+      # issues, which on a public repository would publish the findings.
+      # -j: its browser-driven spider too (the app's pages are built by
+      # JavaScript); -I: findings don't fail the run, the report says them.
+      - name: OWASP ZAP full scan
+        run: >-
+          docker run --rm --network host -v "$PWD/zapwrk:/zap/wrk:rw"
+          ghcr.io/zaproxy/zaproxy:stable
+          zap-full-scan.py -t http://127.0.0.1:8787 -j -m 5 -T 60
+          -c rules.tsv -r zap-report.html -J zap-report.json -I
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: zap-report
+          path: |
+            zapwrk/zap-report.html
+            zapwrk/zap-report.json
+          if-no-files-found: warn

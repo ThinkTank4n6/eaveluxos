@@ -558,11 +558,15 @@ class Commands:
     through the cloud: how the controller keeps a live preview hasn't been
     seen yet."""
 
-    def __init__(self, enabled, host, io, blocked, now=datetime.now, link_factory=L.Link):
+    def __init__(self, enabled, host, io, blocked, now=datetime.now, link_factory=L.Link, held=None):
         # host(dev): that controller's address on the home network, or "" (4.5:
         # one per controller; each has its own failures, reads and reminders)
         self.enabled, self.host = enabled, host
         self.io, self.blocked, self.now, self.link_factory = io, blocked, now, link_factory
+        # 4.45.35: held(dev): a Music zones show from this computer holds that
+        # controller's one connection. Nothing else is sent to it or asked of
+        # it this way meanwhile (the other controllers aren't affected).
+        self.held = held
         self.failed_at = {}                 # dev -> after a failure, the cloud for a while
         self.looks = {}                     # dev -> (time, {look: [patterns]}) of the last read, 4.4.2
         self.trouble = {}                   # dev -> (since, last said): a stretch of failures, said once an hour (4.4.3)
@@ -582,23 +586,38 @@ class Commands:
     # after "on", unless something else was sent to that controller meanwhile.
     SETTLE = 20
     AGAIN_AT = (8.0, 16.0)
+    AGAIN_WAIT = 7.0                        # how long that pattern waits for the connection (4.45.35)
     TIMER = threading.Timer               # (tests: see tests/__init__.py)
     SAY_AGAIN = 3600                        # during a stretch of failures, a reminder this often
     LOOKS_FOR = 600                         # a look not on the controller: don't read it again for 10 minutes
 
+    def _held(self, dev) -> bool:
+        held = self.held
+        try:
+            return bool(held is not None and held(dev))
+        except Exception:               # (the app's own check must never break a command)
+            return False
+
     def usable(self, dev) -> bool:
         at = self.failed_at.get(dev)
-        return bool(self.enabled() and self.host(dev) and not self.blocked()
+        return bool(self.enabled() and self.host(dev) and not self.blocked() and not self._held(dev)
                     and (at is None or time.monotonic() - at > self.RETRY_AFTER))
 
-    def _do(self, dev, fn):
-        if not self.usable(dev) or not self.io.acquire(timeout=3):
+    def _do(self, dev, fn, wait: float = 3):
+        if not self.usable(dev) or not self.io.acquire(timeout=wait):
             return None
         try:
-            if self.blocked():
+            if self.blocked() or self._held(dev):
                 # A show from this computer may have started while this
                 # waited for the connection (it holds it while starting):
                 # a command now would end the show (4.4.1).
+                # 4.45.35 (Chris's log, Dec 25, 5:29:35 PM): a Music zones
+                # show wasn't looked at here. The pattern sent again 8
+                # seconds after "on" waited for the show to finish starting,
+                # then opened a second connection to a controller that
+                # takes one: no answer, and the home network was set aside
+                # for five minutes (Dec 24, 3:57 and 4:12 PM were the same,
+                # by 4.45.33's on/off check).
                 return None
             # During a stretch of failures, one connection per try (4.4.3:
             # Nov 17, 2:56-6:00 AM, every read went unanswered).
@@ -687,6 +706,12 @@ class Commands:
         on one sent over the home network gives way (4.45.33)."""
         self.pgen[dev] = self.pgen.get(dev, 0) + 1
 
+    def state_brief(self, dev):
+        """4.45.35: what the controller reports about itself, as one line for
+        the log (lanlink.brief), or None if it couldn't be asked."""
+        body, _ = self._once(dev, lambda link: link.read_all(self.now()))     # (a line for the log: never a failure)
+        return L.brief(body) if isinstance(body, (bytes, bytearray)) else None
+
     def forgive(self, dev, since: float) -> bool:
         """4.45.34: a read that went unanswered because a music show took the
         controller's one connection just then isn't a failure of the home
@@ -698,6 +723,42 @@ class Commands:
         self.failed_at.pop(dev, None)
         self.trouble.pop(dev, None)
         return True
+
+    def _once(self, dev, fn):
+        """4.45.35: (what fn(link) returned, why), on one connection and
+        without a second try. For questions only (nothing is changed), where
+        no answer must not count as a failure of the home network: the
+        on/off check's first two questions and the report for the log. why:
+        "" (answered), "busy" (not asked), "ignored" (asked, no usable answer)."""
+        if not self.usable(dev) or not self.io.acquire(timeout=3):
+            return None, "busy"
+        try:
+            if self.blocked() or self._held(dev):
+                return None, "busy"
+            link = None
+            try:
+                link = self.link_factory(self.host(dev)).open()
+                link.ping()
+                out = fn(link)
+                link.ping()
+            except (L.LinkError, OSError, ValueError) as e:
+                log.debug("asked %s once: %s", self.host(dev), e)
+                return None, "ignored"
+            finally:
+                if link is not None:
+                    link.close()
+            self._worked(dev)
+            return out, ""
+        finally:
+            self.io.release()
+
+    def ask_once(self, dev):
+        """4.45.35: (switch, why). A controller that ignores a question on a
+        new connection ("0 bytes came", which it does now and then) is asked
+        again at the on/off check's next step, in place of the connection
+        being held for 12 seconds and a second try while the pattern is due
+        to be sent again."""
+        return self._once(dev, lambda link: link.switch_now(self.now()))
 
     def switch_why(self, dev):
         """4.45.33: (switch, why). The switch as the controller itself says
@@ -742,7 +803,12 @@ class Commands:
             # checked again on the connection (4.34.7, review): an Off sent
             # between the check above and this send went first, and the
             # pattern followed it
-            if self._do(dev, lambda link: self.gen.get(dev) == g and (send(link) or True)) is True and n == 0:
+            # 4.45.35: it waits longer for the connection than other commands
+            # do. Since 4.45.33 the controller is asked about the "on" 5
+            # seconds after it; when it ignores that question the connection
+            # is held for some seconds, and this pattern was then skipped.
+            if self._do(dev, lambda link: self.gen.get(dev) == g and (send(link) or True), wait=self.AGAIN_WAIT) is True \
+                    and n == 0:
                 log.info("Over the home network (%s): sent %s again as the controller finished starting "
                          "(it can bring back its last pattern then).", self.host(dev), what)
 

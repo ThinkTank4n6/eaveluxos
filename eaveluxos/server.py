@@ -698,7 +698,8 @@ class App:
                 self.ctrl.lan = localmode.Commands(        # 4.4: on/off and saved patterns over the home network
                     enabled=lambda: bool((self.store.settings.get("lan") or {}).get("commands")),
                     host=self._lan_address, io=self.lan_io,      # 4.5: each controller at its own address
-                    blocked=lambda: self.lanshow.running() or self.local_busy.locked(), now=self.controller_now)
+                    blocked=lambda: self.lanshow.running() or self.local_busy.locked(), now=self.controller_now,
+                    held=self._zones_hold)                       # 4.45.35
                 # 4.45.34: for the on/off check (controller._confirm_step): Music zones count too
                 self.ctrl.show_running = lambda: (self.lanshow.running() or self.local_busy.locked()
                                                   or any(z.running() for z in list(self.zoneshows.values())))
@@ -1996,7 +1997,8 @@ class App:
             self.safety.hold()        # no backup-timer writes next to these
         return localmode.Local(addr, now=self.controller_now, backup=lambda det: self.safety._backup(dev, det),
                                lock=self.ctrl.apply_lock if self.ctrl else None, busy=self.local_busy,
-                               io=self.lan_io, blocked=self.lanshow.running), dev
+                               io=self.lan_io,          # 4.45.35: Music zones on this controller hold it too
+                               blocked=lambda: self.lanshow.running() or self._zones_hold(dev)), dev
 
     def controller_now(self):
         """The time the controller should hold: reading it over the home
@@ -2349,10 +2351,11 @@ class App:
             addr = lanlink.check_address(addr)
         except lanlink.LinkError as e:
             raise ApiError(str(e)) from None
-        if self.lanshow.running():
+        shows = lambda: self.lanshow.running() or any(z.running() for z in list(self.zoneshows.values()))   # 4.45.35
+        if shows():
             raise ApiError("A music show from this computer is using the connection. Stop it first.", 409)
         loc = localmode.Local(addr, now=self.controller_now, backup=lambda det: None,
-                              lock=None, busy=self.local_busy, io=self.lan_io, blocked=self.lanshow.running)
+                              lock=None, busy=self.local_busy, io=self.lan_io, blocked=shows)
         try:
             st = loc.read()
         except localmode.LocalError as e:
@@ -2982,6 +2985,11 @@ class App:
             self.lan_io.release()
         c.note("Music zones: started on " + ", ".join(known[d].get("name") or d for d in devs) + ".")
         return self.musiczones_status()
+
+    def _zones_hold(self, dev: str) -> bool:
+        """4.45.35: is a Music zones show holding this controller's connection?"""
+        zs = self.zoneshows.get(dev)
+        return zs is not None and zs.running()
 
     def _zones_ended(self, dev: str, why: str, sid: str | None):
         c = self.ctrl
@@ -4733,7 +4741,15 @@ def make_server(app: App, host: str, port: int):
         return addr in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = f"EaveLuxOS/{VERSION}"
+        # 4.45.35 (the owner's OWASP ZAP scan, Dec 25, and this project's own
+        # probes): every answer said "EaveLuxOS/4.45.34 Python/3.13.x" to
+        # anyone on the network, signed in or not. The version is still shown
+        # on the pages, to people who are signed in.
+        server_version = "EaveLuxOS"
+        sys_version = ""
+
+        def version_string(self):
+            return "EaveLuxOS"
         protocol_version = "HTTP/1.1"
 
         def log_message(self, fmt, *args):
@@ -6173,6 +6189,12 @@ class _Server(ThreadingHTTPServer):
     (both then get garbled traffic), so claim the port exclusively there."""
     allow_reuse_address = os.name != "nt"
     daemon_threads = True
+    # 4.45.35: how many new connections may wait to be taken up. Python's
+    # default is 5. A page opens six at once for its scripts, so a few phones
+    # opening Home together, or one busy moment, could overflow it, and the
+    # extra ones were reset (found by this project's own test of 24 sign-ins
+    # at once, on a busy machine: 2 of 24 got "connection reset").
+    request_queue_size = 128
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):

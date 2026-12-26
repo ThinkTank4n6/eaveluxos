@@ -1,0 +1,6 @@
+# 4.45.35: OWASP ZAP alerts looked at and set aside, each with its reason (CHANGELOG, 4.45.35).
+# rule id	action	why
+2	IGNORE	(Private IP Disclosure: the example addresses in input hints, 192.168.1.x)
+10027	IGNORE	(Suspicious Comments: the word "from" in license and code comments; the source is public)
+10015	IGNORE	(Re-examine Cache-control: no-store is already sent)
+10035	IGNORE	(Strict-Transport-Security: not set on purpose; it applies to a host on every port, see MANUAL)
