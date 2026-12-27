@@ -246,7 +246,9 @@ class Restores(ServerBase):
         self.assertTrue(new.restore_encrypted(self.sealed(), PASS)["ok"])
         src = (HERE.parent / "eaveluxos" / "server.py").read_text(encoding="utf-8")
         for part in ("    def save_photo(self, f: Path, jpeg: bytes):\n        with self._backup_lock:",
-                     "                with app._backup_lock:\n                    f.unlink(missing_ok=True)",
+                     # (4.45.37: deleting a photo is App.delete_photo, which also finishes a cut-off restore first)
+                     "    def delete_photo(self, f: Path):\n        with self._backup_lock:",
+                     "                app.delete_photo(app.photo_path(str(b.get(\"side\", \"\"))))",
                      "        with self._backup_lock:\n            return self._encrypted_backup(passphrase, photos)",
                      "        with self.store.lock:        # 4.45.18: settings, secrets and accounts from the same moment"):
             self.assertIn(part, src)
@@ -339,7 +341,14 @@ class Restores(ServerBase):
             (d / "restore.journal").write_text(bad)
             with self.assertLogs("eaveluxos", "WARNING"):
                 new._finish_restore()
-            self.assertEqual(self.photos(new), [("front.jpg", JPEG)], bad)
+            # (4.45.37: the record is kept under another name, not deleted; the photos are as they were)
+            self.assertEqual([p for p in self.photos(new) if p[0].endswith(".jpg")], [("front.jpg", JPEG)], bad)
+            self.assertFalse((d / "restore.journal").exists())
+            kept = sorted(f for f in d.iterdir() if f.name.startswith("restore.journal.unreadable-"))
+            self.assertTrue(kept, bad)
+            self.assertEqual(kept[-1].read_text(), bad)
+            for f in kept:
+                f.unlink()
         new._finish_restore()                     # none: nothing to do, nothing said
 
     def test_6_an_ordinary_restore_leaves_no_record(self):

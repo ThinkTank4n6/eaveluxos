@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.36 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.37 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,18 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.37: from an outside review of the code**
+- Changing your own password no longer undoes what an Administrator did
+  to your account in the same moment (turned it off, changed its role or
+  name).
+- A house photo can't be saved or deleted while a backup that was being
+  put back still hasn't been cleared up; before, the next start could
+  replace or delete the new photo. The page says so and what to do.
+- The on/off check now also keeps out of a music show that the schedule
+  starts, and of a paused schedule.
+- Home says **Not confirmed by the controller** when the lights were set
+  but the controller couldn't be asked.
 
 **4.45.36: from the first code scan on GitHub**
 - GitHub's code scanner read the whole program for the first time and
@@ -4096,7 +4108,10 @@ added to the account later shows up with an empty row.
    sent again too. If nothing worked, Home says **A controller says
    otherwise** and Activity has the line. That is one short read for each
    on or off, not a read all night. Nothing is asked or sent during a
-   music show of any kind (4.45.34: Music zones too).
+   music show of any kind (4.45.34: Music zones too; 4.45.37: a show the
+   schedule starts, and a paused schedule), and Home then says nothing
+   about it. If the controller couldn't be asked for another reason, Home
+   says **Not confirmed by the controller**.
    **When a controller keeps refusing (4.45.35).** After a round that
    ended with **A controller says otherwise**, the app still puts the
    lights back every five minutes and asks the controller each time, but

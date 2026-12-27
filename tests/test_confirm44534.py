@@ -109,7 +109,7 @@ class DuringAShow(base.Base):
         self.set(True)
         n = len(self.sent())
         calls = []
-        self.c.show_running = lambda: calls.append(1) is None and len(calls) > 2
+        self.c.show_running = lambda dev=None: calls.append(1) is None and len(calls) > 2
         self.step()
         self.assertEqual((self.sent()[n:], self.cloud_switches()), ([], []), "not sent again into the show")
 
@@ -119,7 +119,7 @@ class DuringAShow(base.Base):
         self.step()
         self.step()
         calls = []
-        self.c.show_running = lambda: calls.append(1) is None and len(calls) > 2
+        self.c.show_running = lambda dev=None: calls.append(1) is None and len(calls) > 2
         self.step()
         self.assertEqual(self.cloud_switches(), [], "no 'on' through the cloud in the middle of the show")
 
@@ -148,7 +148,7 @@ class Pieces(base.Base):
         self.assertFalse(f())
 
     def test_a_check_of_the_shows_that_breaks_doesnt_break_this(self):
-        self.c.show_running = lambda: 1 / 0
+        self.c.show_running = lambda dev=None: 1 / 0
         self.assertFalse(self.c._confirm_show())
         self.c.show_running = None
         self.assertFalse(self.c._confirm_show())

@@ -743,8 +743,10 @@ class App:
                     blocked=lambda: self.lanshow.running() or self.local_busy.locked(), now=self.controller_now,
                     held=self._zones_hold)                       # 4.45.35
                 # 4.45.34: for the on/off check (controller._confirm_step): Music zones count too
-                self.ctrl.show_running = lambda: (self.lanshow.running() or self.local_busy.locked()
-                                                  or any(z.running() for z in list(self.zoneshows.values())))
+                # (4.45.37, EL36-05: a Music zones show counts for its own controller; asked without one, for any)
+                self.ctrl.show_running = lambda dev=None: (
+                    self.lanshow.running() or self.local_busy.locked()
+                    or (self._zones_hold(dev) if dev else any(z.running() for z in list(self.zoneshows.values()))))
                 if self.started:
                     self._start_thread()
             else:
@@ -1054,11 +1056,57 @@ class App:
                 raise ApiError(f"Two zones are named \u201c{z['name']}\u201d.")
             names.add(k)
 
+    def _photos_settled(self, d: Path):
+        """4.45.37 (a second program's audit, EL32-02 / EL36-02): before a
+        house photo is saved or deleted, a restore that was cut off is
+        finished. If it can't be (the disk is full, a file is held open),
+        the change is refused. It used to go ahead, and the next start then
+        finished the old restore over it: the new photo was replaced by the
+        one from before the restore, or deleted. Call with _backup_lock held."""
+        j = d / self.RESTORE_JOURNAL
+        if j.is_file():
+            self._finish_restore()            # 4.45.27: a photo still to go back is put back first
+            if j.is_file():
+                raise ApiError("A backup that was being put back hasn't been cleared up yet, so the house photos "
+                               "can't be changed right now. Free some disk space, restart EaveLuxOS, then try again.", 409)
+
+    def delete_photo(self, f: Path):
+        with self._backup_lock:
+            self._photos_settled(f.parent)
+            f.unlink(missing_ok=True)
+
+    def _write_journal(self, journal: Path, plan: dict):
+        """4.45.37 (EL32-03 / EL36-03): the record of a restore under way is
+        written to a file beside it and moved into place, so a write that is
+        cut off (the disk fills, the power goes) leaves the record that was
+        there, whole, and never half of a new one."""
+        tmp = journal.with_name(journal.name + f".{os.urandom(4).hex()}.tmp")
+        try:
+            with open(tmp, "w", encoding="utf-8") as jf:
+                json.dump(plan, jf)
+                jf.flush()
+                os.fsync(jf.fileno())            # 4.45.19: on the disk before a photo moves
+            os.replace(tmp, journal)
+        except BaseException:
+            try:                                 # (only when it failed: once moved into place there is nothing to remove)
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+        if hasattr(os, "O_DIRECTORY"):           # (not Windows) the folder's own entry on the disk too
+            try:
+                fd = os.open(journal.parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+            except OSError:
+                pass
+
     def save_photo(self, f: Path, jpeg: bytes):
         with self._backup_lock:
             f.parent.mkdir(exist_ok=True)
-            if (f.parent / self.RESTORE_JOURNAL).is_file():
-                self._finish_restore()        # 4.45.27: a photo still to go back is put back before a new one is saved
+            self._photos_settled(f.parent)
             tmp = f.with_name(f".{f.name}.{os.urandom(4).hex()}.tmp")
             try:
                 tmp.write_bytes(jpeg)
@@ -1107,8 +1155,16 @@ class App:
             if not all(re.fullmatch(r"[A-Za-z0-9_.-]{1,80}\.jpg", n) for n, _ in names):
                 raise ValueError("name")
         except (OSError, ValueError, KeyError, TypeError):
-            log.warning("A restore was cut off, and its record can't be read; the house photos are left as they are.")
-            j.unlink(missing_ok=True)
+            # 4.45.37 (EL36-03): the record is kept under another name, not
+            # deleted: it is the only account of what that restore had done
+            kept = j.with_name(f"{j.name}.unreadable-{int(time.time())}")
+            try:
+                os.replace(j, kept)
+            except OSError:
+                kept = None
+                j.unlink(missing_ok=True)
+            log.warning("A restore was cut off, and its record can't be read; the house photos are left as they are.%s",
+                        f" The record is kept as {kept.name} in the photos folder." if kept else "")
             return
         # 4.45.27: a restore that was undone, with a photo that couldn't be put
         # back then, is never taken for one that went through, however many
@@ -2625,10 +2681,8 @@ class App:
             # be put in place undoes the whole restore. 4.45.18: what is
             # about to happen is written down first (see _finish_restore).
             if staged:
-                with open(journal, "w", encoding="utf-8") as jf:
-                    json.dump({"rev": rev, "photos": [{"name": f.name, "existed": f.exists()} for _, f in staged]}, jf)
-                    jf.flush()
-                    os.fsync(jf.fileno())            # 4.45.19: on the disk before a photo moves
+                self._write_journal(journal, {"rev": rev, "photos": [{"name": f.name, "existed": f.exists()}
+                                                                     for _, f in staged]})
             for tmp, final in staged:
                 old = final.with_name(final.name + ".before")
                 existed = final.exists()
@@ -2658,11 +2712,13 @@ class App:
             # backup's photo left in place and nothing to say so at the next
             # start. The record now stays, naming just those photos, and the
             # next start (or the next photo saved) puts them back.
+            # 4.45.37: written beside the record and moved into place. If
+            # that fails too (the disk is full, which is how a photo gets
+            # stuck), the record from before the swap is still there, whole,
+            # and names every photo: the next start puts back each one that
+            # still has its copy from before.
             try:
-                with open(journal, "w", encoding="utf-8") as jf:
-                    json.dump({"rev": 0, "undo": True, "photos": stuck}, jf)
-                    jf.flush()
-                    os.fsync(jf.fileno())
+                self._write_journal(journal, {"rev": 0, "undo": True, "photos": stuck})
             except OSError:
                 log.exception("Couldn't write down which photos are still to be put back")
 
@@ -6020,9 +6076,7 @@ def make_server(app: App, host: str, port: int):
             if path == "/api/sound/test":
                 return app.sound_test(str(b.get("team", "")))
             if path == "/api/photo/delete":
-                f = app.photo_path(str(b.get("side", "")))
-                with app._backup_lock:
-                    f.unlink(missing_ok=True)
+                app.delete_photo(app.photo_path(str(b.get("side", ""))))
                 return {"ok": True}
             if path == "/api/safety/sync":
                 if not app.ctrl:
@@ -6120,8 +6174,12 @@ def make_server(app: App, host: str, port: int):
                     raise ApiError("Your current password isn't right.", 403)
             # A new password signs this account out everywhere except here.
             # 4.45.26: and only over the password that was just checked.
-            app.store.save_user(u["id"], u["username"], u["role"], u["disabled"], password=new, keep_token=self._token(),
-                                checked_hash=had)
+            # 4.45.37 (EL32-01 / EL36-01): the password alone. This used to
+            # save the whole account again from what was read when the
+            # request arrived; an Administrator who turned the account off,
+            # or changed its role or name, in the moment the new password
+            # was being worked out had that undone.
+            app.store.change_own_password(u["id"], new, checked_hash=had, keep_token=self._token())
             app.reauth.clear()
             return {"ok": True}
 

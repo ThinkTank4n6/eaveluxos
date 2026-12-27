@@ -2100,6 +2100,8 @@ function stateLine(st) {
   const chk = Object.values(st.switch_check || {});
   if (chk.some(c => c.state === 'failed')) sub += ' A controller says otherwise: see Activity below.';
   else if (t.applied && !st.error && chk.some(c => c.state === 'checking')) sub += ' Checking with the controller…';
+  // 4.45.37 (EL36-06): sent, and the controller couldn't be asked. Not while the app has stepped back (a music show, paused).
+  else if (t.applied && !st.error && !['music', 'paused'].includes(t.reason) && chk.some(c => c.state === 'unknown')) sub += ' Not confirmed by the controller.';
   return { head, sub };
 }
 

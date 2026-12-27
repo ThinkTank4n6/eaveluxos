@@ -742,9 +742,10 @@ class Controller:
         # During any music show nothing is asked and nothing is sent: when
         # the show ends, the schedule sets the lights again and that is
         # checked.
-        if self._confirm_show():
+        why_not = self._confirm_show(dev)
+        if why_not:
             self._confirm_mark(dev, pg, state="unknown")
-            log.info("%s wasn't asked whether its lights are %s: a music show is running.", name, word)
+            log.info("%s wasn't asked whether its lights are %s: %s.", name, word, why_not)
             return
         began = time.monotonic()
         # 4.45.35: the first two questions are asked once each, with no second
@@ -756,7 +757,7 @@ class Controller:
         sw, why = once(dev) if once is not None else lan.switch_why(dev)    # (not under the gate: it can wait)
         if self._confirm_stale(dev, pg):
             return
-        if sw != state and self._confirm_show():
+        if sw != state and self._confirm_show(dev):
             # the show started while it was being asked
             forgive = getattr(lan, "forgive", None)
             if sw is None and forgive is not None and forgive(dev, began):
@@ -835,7 +836,7 @@ class Controller:
         if sw is not None and not last:
             # It answered, and has something else: the same command once more.
             with self.apply_lock.turn(SCHEDULE, "the on/off check"):
-                if self._confirm_stale(dev, pg) or self._confirm_show():
+                if self._confirm_stale(dev, pg) or self._confirm_show(dev):
                     return
                 again = lan.power_again(dev, state == 1, pg)
             if self._confirm_stale(dev, pg):
@@ -859,7 +860,7 @@ class Controller:
         # couldn't be sent again: through Trimlight's cloud as well.
         said = "didn't answer when asked" if sw is None else f"says its lights are {SWITCH_WORD.get(sw, sw)}"
         with self.apply_lock.turn(SCHEDULE, "the on/off check"):
-            if self._confirm_stale(dev, pg) or self._confirm_show():
+            if self._confirm_stale(dev, pg) or self._confirm_show(dev):
                 return
             try:
                 self.api.set_switch(dev, state)
@@ -875,16 +876,35 @@ class Controller:
                     "Trimlight's cloud as well.", name, said, self._confirm_age(dev), word, sent, "" if sent == 1 else "s")
         self._confirm_later(dev, state, len(CONFIRM_AT), sent, pg, delay=CONFIRM_AFTER_CLOUD)
 
-    def _confirm_show(self) -> bool:
-        """A music show (the button's, music from this computer, or Music
-        zones) has the lights, and may hold the controller's connection."""
+    def _confirm_show(self, dev=None) -> str:
+        """Why nothing may be asked of, or sent to, this controller by the
+        on/off check right now ("" when it may). A music show has the lights
+        and may hold the controller's connection; or the app has stepped
+        back for another reason.
+
+        4.45.37 (a second program's audit of 4.45.36, EL36-04): only a show
+        started with the Music button (self.music) and shows from this
+        computer were looked at. A music show from the schedule, a paused
+        schedule and settings that can't run a schedule are hands-off too
+        (Target.hands_off), without self.music: a check queued just before
+        one of them began could send "on" again into it. And (EL36-05) a
+        Music zones show on one controller counted for every controller;
+        it now counts for its own."""
         if self.music:
-            return True
+            return "a music show is running"
+        try:
+            with self.lock:
+                t = self._target(commit=False)
+            if t.hands_off:
+                return ("the schedule is paused" if t.reason == "paused" else "a music show is running")
+        except Exception:               # (what the lights should be can't be worked out: nothing is sent on a guess)
+            log.debug("the on/off check couldn't read the target", exc_info=True)
+            return "what the lights should be isn't known just now"
         running = self.show_running
         try:
-            return bool(running is not None and running())
+            return "a music show is running" if running is not None and running(dev) else ""
         except Exception:               # (the app's own check must never break this one)
-            return False
+            return ""
 
     def _confirm_report(self, dev, name, when: str):
         """One line: what the controller reports about itself (4.45.35)."""
@@ -898,7 +918,7 @@ class Controller:
 
     def _confirm_well(self, dev, name, pg):
         try:
-            if not self._confirm_stale(dev, pg) and not self._confirm_show():
+            if not self._confirm_stale(dev, pg) and not self._confirm_show(dev):
                 self._confirm_report(dev, name, "For comparison, with its lights on and well")
             else:
                 self.confirm_well_logged.discard(dev)       # not this time: at the next confirmed "on"
@@ -1512,6 +1532,9 @@ class Controller:
                 # A music show: send nothing, so the controller's music mode
                 # isn't interrupted. What it shows afterward is unknown, so the
                 # next pattern is sent in full.
+                # 4.45.37 (EL36-04): and an on/off check still under way ends here
+                for d in list(self.switch_check):
+                    self._confirm_dropped(d)
                 with self.lock:
                     if self.apply_gen == gen:
                         self.applied_key = t.key

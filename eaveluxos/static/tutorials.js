@@ -32,6 +32,7 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.45.37', items: [['Changing your own password no longer undoes an Administrator\u2019s change to your account made at the same moment; a house photo can\u2019t be changed while a backup is still being cleared up', null]] },
     { v: '4.45.36', items: [['Tidying from the first code scan on GitHub (11 points, none usable against the app); nothing looks or works differently', null]] },
     { v: '4.45.35', items: [['When a controller keeps refusing \u201con\u201d, the log now says what the controller reports about itself; nothing else is sent to a controller during a Music zones show', null]] },
     { v: '4.45.34', items: [['The on/off check no longer runs during a Music zones show (it could interrupt one and switch to Trimlight\u2019s cloud for five minutes)', null]] },

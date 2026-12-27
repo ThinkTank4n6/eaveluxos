@@ -741,6 +741,35 @@ class Store:
                 con.execute("ROLLBACK")
                 raise
 
+    def change_own_password(self, uid: str, password: str, checked_hash: str, keep_token: str | None = None):
+        """4.45.37: a person's own new password, and nothing else of the
+        account. In one step with the checks: the account still exists, is
+        still on, and still has the password that was just checked. Its
+        name, role and on/off are whatever they are now, not what they were
+        when the request arrived. Signs the account out everywhere except
+        keep_token. Raises ValueError with a message for the person."""
+        if not 8 <= len(password or "") <= 256:
+            raise ValueError("Passwords need 8-256 characters.")
+        new_hash = hash_password(password)             # slow: outside the lock
+        with self.lock:
+            con = self.con
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                row = con.execute("SELECT password_hash, disabled FROM users WHERE id=?", (uid,)).fetchone()
+                if not row:
+                    raise ValueError("That account no longer exists.")
+                if row[1]:
+                    raise ValueError("That account has been turned off.")
+                if not hmac.compare_digest(str(row[0]), str(checked_hash)):
+                    raise ValueError("Your password was changed somewhere else a moment ago. Sign in again.")
+                con.execute("UPDATE users SET password_hash=? WHERE id=?", (new_hash, uid))
+                keep = hashlib.sha256(keep_token.encode()).hexdigest() if keep_token else None
+                con.execute("DELETE FROM sessions WHERE user_id=? AND hash IS NOT ?", (uid, keep))
+                con.execute("COMMIT")
+            except BaseException:
+                con.execute("ROLLBACK")
+                raise
+
     def set_password_hash(self, uid: str, new_hash: str, was: str | None = None) -> bool:
         """Silent upgrade of an older hash at sign-in (no sign-outs).
         4.45.26: only over the hash that was checked (`was`). A password

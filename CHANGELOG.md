@@ -1,5 +1,90 @@
 # Changelog
 
+## 4.45.37: a second program's audit of 4.45.36
+
+A second program read 4.45.36 and listed ten findings (EL36-01 to
+EL36-10); it ran twenty of this project's tests and none of the rest, no
+hardware and no browser. Each finding was read against the code here
+before anything was changed. Six are fixed in this version, four are not.
+
+Fixed:
+
+- **EL36-01 (was EL32-01): my own new password undid an Administrator's
+  change.** Changing your own password saved the whole account again from
+  what was read when the request arrived. An Administrator who turned
+  that account off, or changed its role or name, in the moment the new
+  password was being worked out had that undone: an account switched off
+  came back on. The password is now changed on its own, in one step with
+  the checks that the account still exists, is still on, and still has
+  the password that was just checked.
+- **EL36-02 (was EL32-02): a photo saved over a restore that couldn't be
+  finished.** If a backup being put back was cut off and clearing it up
+  failed (a full disk, a file held open), a house photo could still be
+  saved or deleted. The next start then finished the old restore over it:
+  the new photo was replaced by the one from before, or deleted. Saving
+  and deleting a photo are now refused until the restore is cleared up,
+  with what to do. Deleting a photo never tried to clear it up at all.
+- **EL36-03 (was EL32-03): the record of a restore under way.** It was
+  rewritten in place, so a write cut off part-way (the disk filling,
+  which is also how a photo gets stuck) left half a record, and a record
+  that couldn't be read was deleted. It is now written beside the old one
+  and moved into place, so the old one stays whole if the new one can't be
+  written (it names every photo, and the next start puts back each one
+  that still has its copy from before). One that can't be read is kept
+  under another name in the photos folder, not deleted.
+- **EL36-04 (new): the on/off check and a show the schedule starts.** The
+  check added in 4.45.33 kept out of a show started with the Music button
+  and shows from this computer. A music show from the schedule, a paused
+  schedule and settings that can't run a schedule are hands-off as well,
+  by another route, and a check queued a few seconds before one of them
+  began could send "on" again, and through the cloud, into it. The check
+  now asks what the lights should be before each question and before
+  each thing it sends, and stepping back ends every check under way.
+- **EL36-05 (new): a Music zones show on one controller stopped the check
+  for every controller.** It counts for its own controller. (While any
+  music show runs the whole house is hands-off, so in practice nothing
+  was being sent to the other controllers either.)
+- **EL36-06 (new), in part:** Home says **Not confirmed by the
+  controller** when the lights were set and the controller couldn't be
+  asked. It said nothing. Not done: showing, for each controller, what was
+  wanted beside what it last reported and when.
+
+- **Fixed: tests that passed or failed by the time of day.** The tests of
+  the on/off check (4.45.33 on) began from a schedule that turns the
+  lights on at 5 PM. Run after that, the pretend controller was already
+  "on", and the tests about a controller that ignores "on" failed. Every
+  full run until now happened to be earlier in the day; this version's
+  own run crossed 5 PM and six tests failed. They now begin from "off, by
+  hand" at any hour. Nothing in the app was wrong; a push made in the
+  evening would have failed the Tests workflow for no reason.
+
+Not in this version, and why:
+
+- **EL36-07 (release checks).** A release is built when a tag is pushed,
+  and the tag is pushed by hand after the Tests workflow is green on all
+  four jobs. The build itself doesn't check that. Making it wait for the
+  same commit's Tests and Security scans is the next change to the
+  workflows; it can't be tried from where this is written, so it goes in
+  on its own.
+- **EL36-08 (what a support report and a Viewer can see).** Both depend on
+  each event being marked private where it is made. Changing that to a
+  list of what may be shown is a design change across the report, the
+  Activity list and the automations; it gets its own version and tests.
+- **EL36-09 (cameras, secrets, limits).** Camera certificates still aren't
+  checked (cameras sign their own); remembering a camera's certificate is
+  a feature that has been on the list since EL-08. The cap on how much of
+  a cloud answer is read, and the rest, go with it.
+- **EL36-10 (splitting the large files), which the owner asked for in
+  particular.** Not now, for three reasons. The audit itself puts it last,
+  "only after regression coverage establishes behavior". Moving code
+  changes nothing a user can see, so anything it breaks is pure loss, and
+  three of the last five versions had a fault that only GitHub's Windows
+  run or the owner's own lights showed. And none of 4.45.33 to 4.45.37 has
+  yet run for a week on a real controller. The first piece to move, when
+  it is done, is the on/off check itself: it is new, it is about 240
+  lines inside a 2,900-line file, and some 75 tests already pin down what
+  it does.
+
 ## 4.45.36: from the first CodeQL run
 
 The Security scans workflow added in 4.45.35 ran on GitHub for the first
