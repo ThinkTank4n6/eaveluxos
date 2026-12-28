@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.37 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.38 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,20 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.38: a music show in daylight, and three sign-in safeguards**
+- **Music from this computer** now switches the lights on for the show
+  when they are off. Before, a show started in daylight (or any time the
+  schedule had the lights off) lit nothing.
+- **A sign-in from a new device is reported.** When an account signs in
+  from a browser it hasn't used before, the audit log says so, and so
+  does a phone alert if alerts are on.
+- **More changes ask a phone for the password again**: the controller's
+  LED chip, color order and ports; the controller's address; where alerts
+  go; whether new versions are looked for; putting older patterns or
+  settings back; deleting a pattern from the controller.
+- **Hours for Editors and Viewers** (Setup › Accounts & access): outside
+  them they are signed out and can't sign in. Administrators never are.
 
 **4.45.37: from an outside review of the code**
 - Changing your own password no longer undoes what an Administrator did
@@ -3045,7 +3059,10 @@ them:
 - **a team that asks first plays within the hour** (4.45.10) and nobody
   has answered on Home: once for each game (see *Game-time lights*, Ask me
   first);
-- a new version is out.
+- a new version is out;
+- **an account signed in from a device it hasn't used before** (4.45.38;
+  section 19). This one is sent whenever alerts are on, whichever of the
+  others are ticked, at most once a minute for an account.
 
 To set it up:
 
@@ -3381,6 +3398,9 @@ same router, or devices the router can reach directly).
    what's sent, and a good level keeps most of them moving without all of
    them hitting the top.
 4. Tap **Start the show**. The bars move with the music and so do the lights.
+   If the lights are off (in daylight, say), the app switches them on for
+   the show first (4.45.38; before, nothing lit), and the log says so. When
+   the show ends the schedule decides again, so they go back off.
    Music pattern and Sensitivity can be changed while it runs. If **Start the
    show** is grayed out, the line under it says why (no address yet, a show
    already on, or a page that can't hear sound). One page runs the show at a
@@ -4310,7 +4330,38 @@ automatically, AI pattern ideas, version history and Setup and about.
   or delete the last one. Other options:
   - **Stay signed in while unused for:** 1 hour to 7 days (8 hours by
     default). Every sign-in also ends 7 days after it began.
+  - **Editors and Viewers can use the app only between** two times of day
+    (4.45.38; off unless you turn it on). The times are the app's own
+    clock, and a span may run past midnight (6:00 PM to 1:00 AM). Outside
+    them an Editor or Viewer can't sign in, and one who is signed in is
+    signed out the next time they do anything. **Administrators are never
+    held to the hours**, so the setting can't lock the household out, and
+    neither is the app computer itself or an API token. **The lights don't
+    change:** a pattern or schedule already set keeps running. A music show
+    that listens through that person's page stops, as it does whenever the
+    page closes, and the schedule takes over.
   - **Sign out all devices**, for example after losing a phone.
+  - **A sign-in from a new device** (4.45.38). Each browser gives the app
+    a random name of its own the first time it signs in, kept in that
+    browser. When an account signs in from a browser it hasn't used
+    before, the audit log gets a line **Signed in from a new device** with
+    the kind of browser and its address, and a phone alert goes out if
+    alerts are on (section 14). The first sign-in from each of your own
+    devices after this version is reported once too. A private window, or
+    a browser whose stored data was cleared, counts as new each time.
+    Signing in at the app computer itself is remembered and not reported.
+    If one wasn't you or someone you expected: **Sign out all devices**,
+    then change that account's password.
+  - **The password again.** From a phone or another computer, changes that
+    are hard to undo ask for your password once more, then not again for
+    five minutes: accounts, invites and tokens, sign-in settings, the
+    Trimlight connection, the webhook link, updates, backups and restores,
+    the app's address and start-up, the camera, calendar, Home Assistant
+    and AI settings, and (4.45.38) the
+    controller's LED chip, color order, ports and address, where alerts
+    go, whether new versions are looked for, putting older patterns or
+    settings back, and deleting a pattern from the controller. The app
+    computer itself isn't asked. An API token can't do any of these.
   - **Require signing in on this computer too.** Normally the app computer
     itself doesn't need to sign in. Turn this on if other people or programs
     use that computer. If you forget a password, run
@@ -5012,3 +5063,8 @@ EaveLuxOS is free software released under the **MIT License**:
 
 Trimlight and Trimlight Edge are trademarks of their owner. This project is
 independent and isn't endorsed by Trimlight.
+
+The MIT License covers the code, not the name. EaveLuxOS™ and its logo are
+trademarks of Christopher A. Tankelewicz (ThinkTank4n6): a changed version
+needs its own name and logo. The file `TRADEMARKS.md` in the project on
+GitHub says what is fine and what to ask about first.

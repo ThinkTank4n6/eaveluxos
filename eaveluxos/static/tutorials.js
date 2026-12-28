@@ -32,6 +32,7 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.45.38', items: [['Music from this computer switches the lights on for the show when they are off; a sign-in from a new device is reported; Editors and Viewers can be given hours (Setup \u203a Accounts & access)', null]] },
     { v: '4.45.37', items: [['Changing your own password no longer undoes an Administrator\u2019s change to your account made at the same moment; a house photo can\u2019t be changed while a backup is still being cleared up', null]] },
     { v: '4.45.36', items: [['Tidying from the first code scan on GitHub (11 points, none usable against the app); nothing looks or works differently', null]] },
     { v: '4.45.35', items: [['When a controller keeps refusing \u201con\u201d, the log now says what the controller reports about itself; nothing else is sent to a controller during a Music zones show', null]] },

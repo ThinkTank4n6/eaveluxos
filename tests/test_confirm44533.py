@@ -46,11 +46,12 @@ class Base(ServerBase):
         self.c.tick()                           # (the controllers listed, whatever the schedule has sent)
         self.settle()
         # 4.45.37: off by hand, whatever the hour. The schedule these tests
-        # start from turns the lights on at 5 PM; a test run after that began
+        # start from turns the lights on at sunset in Philadelphia (4:43 PM that
+        # day; 4.45.37 said "5 PM"); a test run after that began
         # with the lights on and the pretend controller saying so, and the
         # tests about a controller that ignores "on" then found it "on"
         # already. (Every full run of 4.45.33 to 4.45.36 here, and on GitHub,
-        # happened to be earlier in the day; 4.45.37's own run crossed 5 PM.)
+        # happened to be earlier in the day; 4.45.37's own run crossed sunset.)
         self.c.manual(False)
         self.settle()
         self.ctl.switch = 0

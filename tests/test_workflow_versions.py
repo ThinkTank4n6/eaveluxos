@@ -71,10 +71,24 @@ class WorkflowVersionTests(unittest.TestCase):
     def test_the_browser_job_counts(self):
         """4.45.30: the page tests fail the run (the second audit's EL-10)."""
         wf = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
-        job = wf.split("\n  browser:\n", 1)[1]
+        job = wf.split("\n  browser:\n", 1)[1].split("\n  mac-two-controllers:\n", 1)[0]
         self.assertIn("playwright install --with-deps chromium", job)
         self.assertIn("python -m unittest -v", job)
-        self.assertNotIn("continue-on-error", wf)
+        self.assertNotIn("continue-on-error", job)
+        self.assertNotIn("continue-on-error", wf.split("\n  browser:\n", 1)[0], "nor the three systems")
+
+    def test_the_mac_runs_the_two_controller_tests(self):
+        """4.45.38: the Mac job skipped every test whose second pretend
+        controller listens on 127.0.0.2 (a Mac has only 127.0.0.1). A job of
+        its own adds the addresses first. Until it has passed on GitHub once
+        it doesn't fail the run."""
+        wf = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        job = wf.split("\n  mac-two-controllers:\n", 1)[1]
+        self.assertIn("runs-on: macos-15", job)
+        for addr in ("127.0.0.2", "127.0.0.3"):
+            self.assertIn(f"sudo ifconfig lo0 alias {addr} up", job)
+        self.assertLess(job.index("ifconfig lo0 alias"), job.index("python -m unittest -v"), "the addresses first")
+        self.assertEqual(wf.count("continue-on-error: true"), 1, "this job only")
 
     def test_tests_run_on_each_system(self):
         """4.7.2: the Mac too, not only built."""

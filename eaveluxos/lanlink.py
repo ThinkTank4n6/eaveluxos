@@ -1087,6 +1087,7 @@ class Streamer:
         self.last_error = None
         self.sent = 0
         self.starting = None         # the page whose start is connecting right now (4.1.4)
+        self.switched_on = False     # 4.45.38: the last start switched the lights on first (they weren't on)
 
     def running(self) -> bool:
         return self.state is not None or self.starting is not None
@@ -1101,11 +1102,15 @@ class Streamer:
                 "error": None}
 
     def start(self, host: str, pattern: int, sensitivity: int, tab: str, wanted=lambda: True, clock=None,
-              sid: str | None = None, color=DEFAULT_COLOR):
+              sid: str | None = None, color=DEFAULT_COLOR, power_on: bool = False):
         """clock: a function giving the local time. If given, the show opens
         the way the Trimlight app does (greeting, clock, read) before the
         music settings. sid: this show's own name, handed back to on_end
-        (4.1.4), so the end of one show can never stop a newer one."""
+        (4.1.4), so the end of one show can never stop a newer one.
+        power_on (4.45.38): switch the lights on first, on the same
+        connection, as Music zones has since 4.34.1. Without it a show
+        started while the lights were off put a switched-off controller into
+        music mode: nothing lit (tests/repro_min_music_show_lights_off.py)."""
         color = check_color(color)
         music_payload(SOURCE_LEVELS, pattern, sensitivity, color=color)        # checks the numbers
         with self.lock:
@@ -1124,18 +1129,31 @@ class Streamer:
                                 + (" on another page." if self.starting != tab else "."))
             self.starting = tab
         try:
-            self._connect_and_run(host, pattern, sensitivity, tab, wanted, clock, sid, color)
+            self._connect_and_run(host, pattern, sensitivity, tab, wanted, clock, sid, color, power_on)
         finally:
             with self.lock:
                 self.starting = None
 
-    def _connect_and_run(self, host, pattern, sensitivity, tab, wanted, clock, sid, color):
+    def _connect_and_run(self, host, pattern, sensitivity, tab, wanted, clock, sid, color, power_on=False):
         link = self.link_factory(host)
         link.open()
         try:
+            says = None
+            self.switched_on = False
             if clock is not None:
-                link.read_all(clock())
+                body = link.read_all(clock())
+                try:
+                    says = read_switch(body)
+                except LinkError:        # an answer that doesn't say (the read itself worked, as before)
+                    says = None
             link.ping()
+            if power_on and says != 1:
+                # Only when the controller doesn't say its lights are on
+                # already: on an ordinary evening the show opens exactly as
+                # it always has (clock, then the music settings).
+                link.power(True)
+                link.ping()              # taken in before the music settings (it handles requests in order)
+                self.switched_on = True
             link.music(SOURCE_LEVELS, pattern, sensitivity, color)
         except LinkError:
             link.close()

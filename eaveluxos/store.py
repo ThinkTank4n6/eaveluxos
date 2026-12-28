@@ -25,6 +25,7 @@ import sqlite3
 import hmac
 import json
 import os
+import re
 import secrets as pysecrets
 import tempfile
 import threading
@@ -41,6 +42,33 @@ SESSION_IDLE_HOURS = 8
 SESSION_IDLE_CHOICES = (1, 8, 24, 72, 168)
 SESSION_MAX_DAYS = 7
 SESSION_DAYS = SESSION_MAX_DAYS   # kept for older imports
+
+# 4.45.38: the devices an account has signed in from, so a sign-in from one it
+# hasn't used can be reported (server: _login_try). A device is the page's own
+# random name, kept in that browser; only its SHA-256 is stored here.
+DEVICE_ID = re.compile(r"[A-Za-z0-9_-]{16,64}\Z")
+DEVICES_KEPT = 50                 # per account; the ones used longest ago go first
+
+# 4.45.38: the hours in which Editors and Viewers may use the app, as
+# "HH:MM-HH:MM" in the app's local time (past midnight is fine: 18:00-01:00).
+# Administrators are never held to them, so the setting can't lock the
+# household out.
+ACCESS_HOURS = re.compile(r"([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)\Z")
+
+
+def parse_access_hours(v) -> tuple[int, int] | None:
+    """(first minute, last-plus-one minute) of the day, or None when v isn't
+    a span of hours (also: the same time twice, which would be no time)."""
+    m = ACCESS_HOURS.match(v) if isinstance(v, str) else None
+    if not m:
+        return None
+    a, b = int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])
+    return None if a == b else (a, b)
+
+
+def in_access_hours(span: tuple[int, int], minute: int) -> bool:
+    a, b = span
+    return a <= minute < b if a < b else (minute >= a or minute < b)
 
 ROLES = ("admin", "editor", "viewer")
 USERNAME_RE = r"[a-z0-9_.-]{1,64}"
@@ -403,6 +431,8 @@ CREATE TABLE IF NOT EXISTS tokens   (hash TEXT PRIMARY KEY, id TEXT NOT NULL UNI
                                      created REAL NOT NULL, expires REAL, last_used REAL, last_from TEXT, hint TEXT);
 CREATE TABLE IF NOT EXISTS invites  (hash TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, role TEXT NOT NULL,
                                      created REAL NOT NULL, expires REAL NOT NULL, created_by TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS devices  (user_id TEXT NOT NULL, hash TEXT NOT NULL, first REAL NOT NULL, last REAL NOT NULL,
+                                     label TEXT, PRIMARY KEY (user_id, hash));
 """
 AUDIT_KEEP_DAYS = 365
 AUDIT_KEEP_ROWS = 20000
@@ -682,7 +712,6 @@ class Store:
         message for the person. At least one active Administrator always
         remains. Any change to an existing account signs it out everywhere
         (except keep_token, the device making the change to its own account)."""
-        import re
         username = str(username or "").strip().lower()
         if not re.fullmatch(USERNAME_RE, username):
             raise ValueError("Use 1-64 lowercase letters, numbers, dots, underscores or hyphens for the user name.")
@@ -736,6 +765,7 @@ class Store:
                 if self._active_admins(con) < 1:
                     raise ValueError("At least one active Administrator must remain.")
                 con.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+                con.execute("DELETE FROM devices WHERE user_id=?", (uid,))
                 con.execute("COMMIT")
             except BaseException:
                 con.execute("ROLLBACK")
@@ -795,6 +825,42 @@ class Store:
         if hours not in SESSION_IDLE_CHOICES:
             raise ValueError("Choose one of: " + ", ".join(f"{h} h" for h in SESSION_IDLE_CHOICES))
         self.save_secrets(session_idle_hours=hours)
+
+    def access_hours(self) -> tuple[int, int] | None:
+        return parse_access_hours(self.secrets.get("access_hours"))
+
+    def set_access_hours(self, span: str | None):
+        """span: "HH:MM-HH:MM", or None for any time."""
+        if span is not None and parse_access_hours(span) is None:
+            raise ValueError("Give the hours as a start and an end time that differ, such as 07:00 and 22:00.")
+        self.save_secrets(access_hours=span)
+
+    # ---------------------------------------------------------------- known devices (4.45.38)
+    def note_device(self, user_id: str, device_id, label: str = "") -> bool:
+        """Remember that this account signed in from this device. True when
+        it hadn't before. A device that gives no usable name of its own is
+        new every time, and nothing is kept for it."""
+        if not (isinstance(device_id, str) and DEVICE_ID.match(device_id)):
+            return True
+        h = hashlib.sha256(device_id.encode()).hexdigest()
+        now = time.time()
+        with self.lock:
+            con = self.con
+            if con.execute("UPDATE devices SET last=? WHERE user_id=? AND hash=?", (now, user_id, h)).rowcount:
+                return False
+            con.execute("INSERT INTO devices(user_id, hash, first, last, label) VALUES(?, ?, ?, ?, ?)",
+                        (user_id, h, now, now, str(label)[:80]))
+            con.execute("DELETE FROM devices WHERE user_id=? AND hash NOT IN "
+                        "(SELECT hash FROM devices WHERE user_id=? ORDER BY last DESC LIMIT ?)",
+                        (user_id, user_id, DEVICES_KEPT))
+        return True
+
+    def forget_devices(self, user_id: str | None = None):
+        with self.lock:
+            if user_id is None:
+                self.con.execute("DELETE FROM devices")
+            else:
+                self.con.execute("DELETE FROM devices WHERE user_id=?", (user_id,))
 
     def _get_meta(self, key, con=None):
         row = (con or self.con).execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
@@ -1387,7 +1453,6 @@ class Store:
         """Make the account an invite is for, and use the invite up, at once.
         Raises LookupError when the invite isn't valid (any more), ValueError
         with a message for the person otherwise."""
-        import re
         username = str(username or "").strip().lower()
         if not re.fullmatch(USERNAME_RE, username):
             raise ValueError("Use 1-64 lowercase letters, numbers, dots, underscores or hyphens for the user name.")

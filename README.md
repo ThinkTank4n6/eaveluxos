@@ -1,7 +1,7 @@
 # EaveLuxOS
 ### The Intelligent Lighting Control Platform
 
-By **Christopher A. Tankelewicz (ThinkTank4n6)** · MIT License · version 4.45.37
+By **Christopher A. Tankelewicz (ThinkTank4n6)** · MIT License · version 4.45.38
 
 EaveLuxOS currently works with **Trimlight Edge** permanent-lighting controllers.
 Its scheduling, mapping and design tools are built to grow to other brands.
@@ -450,3 +450,7 @@ first start.
 MIT License. Copyright (c) 2026 Christopher A. Tankelewicz (ThinkTank4n6).
 See [LICENSE](LICENSE). Trimlight and Trimlight Edge are trademarks of their
 owner; this project is independent and not endorsed by Trimlight.
+
+The MIT License covers the code, not the name: EaveLuxOS™ and its logo are
+trademarks of Christopher A. Tankelewicz. See [TRADEMARKS.md](TRADEMARKS.md)
+before naming an app, product or store listing after it.

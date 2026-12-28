@@ -1,5 +1,98 @@
 # Changelog
 
+## 4.45.38: a music show in daylight, and three sign-in safeguards
+
+**Fixed: "Music from this computer" lit nothing when the lights were off.**
+The owner started it on Dec 27 at 12:02 PM, with the schedule's lights off
+(on 4.45.37). Home never said on and his camera showed no show. The app
+sent the controller its music settings and never switched it on. Music
+zones has sent "on" first since 4.34.1; this show was missed then.
+
+- The show now asks the controller what it has, as it always did on
+  opening, and when the controller doesn't say its lights are on, sends
+  "on" before the music settings, on the show's own connection. The log
+  says "the lights were off, so they were switched on for the show". On
+  an ordinary evening, with the lights on, the show opens exactly as
+  before: nothing more is sent.
+- The "on" is noted like any other sent over the home network, so the
+  schedule's "off" when the show ends is sent and checked.
+- `tests/repro_min_music_show_lights_off.py` prints BUG, or OK with
+  `--fixed`; `tests/test_music44538.py` has the rest.
+
+What his three shows that day also showed, and what this version does
+not claim:
+
+- Each time the show ran with the lights off (Dec 25 at 12:45 PM, Dec 27
+  at 11:34 AM and 12:02 PM), Trimlight's cloud could not read the
+  controller within a minute of the show ending ("Controller can't be
+  read", code 12006), until the next command over the home network.
+  Three times of three.
+- It is not known whether that came from music mode being started on a
+  switched-off controller (which this version ends) or from the show
+  ending with "off" and no pattern, which leaves the controller in music
+  mode (which this version does not change). One daytime show on
+  4.45.38 tells which.
+- It is not the cause of the "on" a controller refuses (4.45.33). On
+  Dec 27 the cloud couldn't read the controller for 4 hours 39 minutes
+  and the sunset "on" was confirmed in 5.6 seconds. That fault is still
+  unexplained.
+
+**New: a sign-in from a new device is reported.** Each browser makes a
+random name for itself the first time it signs in and keeps it; the app
+keeps only its SHA-256, per account (50 at most). When an account signs
+in from a browser it hasn't used before:
+
+- the log and the audit log say so, with the kind of browser ("Safari on
+  iPhone", worked out from what the browser calls itself, never shown
+  raw) and its address;
+- a phone alert goes out when alerts are on, from a thread of its own
+  (a sign-in never waits for the alert server), at most once a minute
+  for an account.
+
+A browser that sends no name (an older page still open, a script) counts
+as new every time, and nothing is kept for it. Signing in at the app
+computer itself is remembered, not reported. The device an invite is
+taken up on is known from then on. After updating, the first sign-in
+from each device you already use is reported once.
+
+**New: hours for Editors and Viewers** (Setup › Accounts & access, off
+by default). Outside them an Editor or Viewer can't sign in (told why,
+only after a right password, and not counted as a wrong try), and one who
+is signed in is signed out at their next request. Administrators, the
+app computer and API tokens are never held to them. The lights don't
+change: what was set keeps running. The hours are kept with the other
+sign-in settings and come back with an encrypted backup.
+
+**Changed: more of what is hard to undo asks a phone for the password
+again.** 22 changes already did. Added: `/api/device/update` (the
+controller's LED chip, color order and ports through Trimlight's cloud),
+`/api/local/ports`, `/api/local/address`, `/api/musiclink/address` (where
+commands are sent), `/api/alerts/settings` (where alerts, now including
+the one above, go), `/api/update/settings`, `/api/backups/restore`,
+`/api/history/restore`, `/api/local/delete`. As with the others, the app
+computer isn't asked, and **an API token can no longer do these nine**
+(it never could do the 22).
+
+**Tests**
+
+- The Mac job on GitHub skipped every test with two pretend controllers:
+  a Mac has only 127.0.0.1, and the second one listens on 127.0.0.2
+  (about 60 tests, seen in the owner's log of Dec 26). A new job,
+  `mac-two-controllers`, adds the addresses and runs everything once
+  more. It has never run, so for now it can fail without failing the
+  run; that line comes out when it has passed.
+- Correction to 4.45.37's entry below: the on/off tests failed after
+  **sunset in Philadelphia** (the tests' made-up location; 4:43 PM that
+  day), not "after 5 PM". GitHub's Mac job failed on them at 4:52 PM.
+- In two of this version's own test files a loop variable left in the
+  module made the test loader run one class twice; it is removed there.
+
+**Name and logo.** `TRADEMARKS.md` says the MIT License covers the code
+and not the EaveLuxOS name or logo; the README and the manual's License
+section point to it.
+
+Not tried on a controller, a Mac or Windows before this was packaged.
+
 ## 4.45.37: a second program's audit of 4.45.36
 
 A second program read 4.45.36 and listed ten findings (EL36-01 to

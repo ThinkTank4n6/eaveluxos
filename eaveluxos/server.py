@@ -47,7 +47,7 @@ from . import safety
 from .safety import SafetyNet
 from .schedule import (CELEBRATE_POINTS, ConfigError, Effect, SetupNeeded, add_real, build_config, calendar_settings, color_gamma,
                        find_look, gamma_correct, tz_info, ts)
-from .store import Busy, Conflict, Store, check_password, hash_password, needs_rehash
+from .store import Busy, Conflict, Store, check_password, hash_password, in_access_hours, needs_rehash, parse_access_hours
 
 _DUMMY_HASH = hash_password("timing-equalizer-not-a-password")
 
@@ -256,7 +256,16 @@ SENSITIVE = {"/api/credentials", "/api/webhook", "/api/port", "/api/autostart", 
              "/api/invites",   # 4.29: an invite link makes an account
              "/api/calendar/settings",   # 4.31: the calendar's private address
              "/api/homeassistant/settings",   # 4.37: the MQTT broker's password
-             "/api/camera/settings"}   # 4.38: the camera's password
+             "/api/camera/settings",   # 4.38: the camera's password
+             # 4.45.38: a signed-in phone could still do these without the
+             # password. What they change is hard to undo or decides where the
+             # app sends things: the controller's LED chip, color order and
+             # ports; the address commands go to; where alerts go; whether new
+             # versions are looked for; putting older patterns or settings back;
+             # deleting a pattern from the controller.
+             "/api/device/update", "/api/local/ports", "/api/local/address", "/api/musiclink/address",
+             "/api/alerts/settings", "/api/update/settings",
+             "/api/backups/restore", "/api/history/restore", "/api/local/delete"}
 REAUTH_SECONDS = 300
 
 # Roles (3.4). Administrators can do everything. Editors design patterns,
@@ -301,6 +310,25 @@ HOUSEHOLD_KEYS = ("location", "safety", "weather", "setup_done", "color", "commu
 # electric rate (3.15.1).
 PRIVATE_KEYS = ("away", "usage", "ai", "lan", "paused", "dates", "presence", "homeassistant", "camera")   # 4.18: birthdays and who lives here stay home   # ai (3.18.2): which paid model to call is this home's choice
 ROLE_NAMES = {"admin": "Administrator", "editor": "Editor", "viewer": "Viewer"}
+
+
+def _hhmm(minute: int) -> str:
+    """A minute of the day as people write it: 7:00 AM, 10:30 PM."""
+    h, m = divmod(minute % 1440, 60)
+    return f"{h % 12 or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
+
+
+def _brief_agent(label: str) -> str:
+    """A browser's long description of itself, down to what a person
+    recognizes (for the log and an alert). Only letters, digits and plain
+    punctuation are kept: it is text the device chose."""
+    t = "".join(ch for ch in str(label or "") if ch.isalnum() or ch in " .,;:/()_-")[:200]
+    kind = next((k for k in ("iPhone", "iPad", "Android", "Windows", "Macintosh", "Linux", "CrOS") if k in t), "")
+    app_ = next((n for k, n in (("Edg/", "Edge"), ("EdgiOS/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"),
+                                ("FxiOS/", "Firefox"), ("Chrome/", "Chrome"), ("CriOS/", "Chrome"),
+                                ("Safari/", "Safari")) if k in t), "")
+    known = " ".join(x for x in (app_, "on" if app_ and kind else "", {"Macintosh": "Mac", "CrOS": "Chromebook"}.get(kind, kind)) if x)
+    return known or (t[:60] or "an unnamed device")
 # 4.45.16: what a Viewer account or token is never sent. /api/presence was
 # refused to Viewers since 4.18.1 ("when nobody's home is as private as away
 # mode"), but the same was still in the settings (who lives here, away mode
@@ -685,6 +713,8 @@ class App:
         self.trying: dict[str, int] = {}       # 4.45.26: password checks under way, by address
         self.fails_lock = threading.Lock()
         self.reauth = _Reauth()              # session hash -> password confirmed until
+        self._device_alerts: dict = {}       # 4.45.38: account id -> when its last new-device alert went out
+        self._device_lock = threading.Lock()
         self.community = community.Library()  # Patterns › Community (fetched on demand)
         self.rebuild()
 
@@ -705,6 +735,52 @@ class App:
 
     def now(self):
         return self.cfg.loc.now() if self.cfg else datetime.now().astimezone().replace(microsecond=0)
+
+    def outside_hours(self, user: dict | None) -> str:
+        """4.45.38: why this account can't use the app right now ("" when it
+        can): the hours set for Editors and Viewers (Setup › Accounts &
+        access), by the app's own clock. Administrators, this computer and
+        setup are never held to them."""
+        if not user or user.get("role") not in ("editor", "viewer") or user.get("local") or user.get("setup"):
+            return ""
+        span = self.store.access_hours()
+        if span is None:
+            return ""
+        t = self.now()
+        if in_access_hours(span, t.hour * 60 + t.minute):
+            return ""
+        return (f"{ROLE_NAMES[user['role']]} accounts can use the app from {_hhmm(span[0])} to {_hhmm(span[1])}. "
+                "An Administrator can change that (Setup \u203a Accounts & access).")
+
+    NEW_DEVICE_ALERT_EVERY = 60          # seconds between alerts about one account (each sign-in is still logged)
+
+    def new_device(self, user: dict, label: str, ip: str, named: bool):
+        """4.45.38: an account signed in from a device it hasn't used
+        before. In the log and the audit log always; as an alert (Setup ›
+        Alerts) when alerts are on. The alert is sent from its own thread: a
+        sign-in never waits for the alert server."""
+        who = user.get("username") or "?"
+        what = (f"{who} signed in from a device this account hasn't used before"
+                if named else f"{who} signed in from a device that didn't say which it is")
+        where = f"{_brief_agent(label)}, address {ip}"
+        log.warning("%s (%s).", what, where)
+        try:
+            self.store.audit(who, "Signed in from a new device", where, role=user.get("role"), via=ip)
+        except Exception:
+            log.debug("the new-device sign-in wasn't added to the audit log", exc_info=True)
+        now = time.monotonic()
+        with self._device_lock:          # (its own: the app's lock can be held for seconds by a rebuild)
+            last = self._device_alerts.get(user["id"])
+            if last is not None and now - last < self.NEW_DEVICE_ALERT_EVERY:
+                return
+            self._device_alerts[user["id"]] = now
+        al = self.alerts
+        if al is None or not al.settings().get("enabled"):
+            return
+        text = (f"{what} ({where}). If that wasn't you or someone you expected: "
+                "Setup \u203a Accounts & access \u203a Sign out all devices, then change that account's password.")
+        threading.Thread(target=lambda: al._try("Sign-in from a new device", text, "key", "high"),
+                         daemon=True, name="new-device-alert").start()
 
     def rebuild(self, creds_changed=False):
         with self.lock:
@@ -2004,6 +2080,19 @@ class App:
                 return legacy
         return ""
 
+    def _lan_dev(self, addr: str) -> str:
+        """Which controller has this address on the home network ("" when
+        that isn't known: an address saved before 4.5 on an account with
+        several controllers)."""
+        if not addr:
+            return ""
+        lan = self.store.settings.get("lan") or {}
+        mine = [d for d, v in (lan.get("devices") or {}).items() if v == addr]
+        if len(mine) == 1:
+            return mine[0]
+        acct = self._account()
+        return acct[0]["id"] if not mine and len(acct) == 1 else ""
+
     def _account(self, fetch: bool = False) -> list[dict]:
         """Every controller on the Trimlight account ([{"id", "name"}]), as
         last listed; fetch: list them now if none are known yet (empty when
@@ -2513,7 +2602,8 @@ class App:
     # out when it was put back, with "restored" on the screen. A test reads the
     # source for every secret name, so a new one can't be forgotten here.
     BACKUP_SECRETS = ("client_id", "client_secret", "webhook_token", "password_hash", "local_login", "ai_key",
-                      "session_idle_hours", "calendar_url", "camera_url", "camera_password", "mqtt_password")
+                      "session_idle_hours", "calendar_url", "camera_url", "camera_password", "mqtt_password",
+                      "access_hours")
     BACKUP_PHOTOS_MAX = 50 * 1024 * 1024
 
     def encrypted_backup(self, passphrase, photos: bool = False) -> dict:
@@ -2628,6 +2718,7 @@ class App:
         for k, v in sec.items():
             ok = v is None or (isinstance(v, bool) if k == "local_login" else
                                isinstance(v, int) and not isinstance(v, bool) and v > 0 if k == "session_idle_hours" else
+                               parse_access_hours(v) is not None if k == "access_hours" else
                                isinstance(v, str))
             if not ok:
                 raise ApiError("A secret in that backup is malformed. Nothing was changed.")
@@ -2912,13 +3003,26 @@ class App:
             else:
                 sid = None
             try:
+                # 4.45.38 (Chris, Dec 27, 12:02 PM): started while the schedule
+                # had the lights off, the show never switched them on: the
+                # controller got its music settings while off and nothing lit.
+                # Now "on" goes first, on the show's own connection, as Music
+                # zones has done since 4.34.1.
                 self.lanshow.start(addr, pattern, sens, tab, wanted=(lambda: self._our_show(sid)) if sid else self._our_show,
-                                   clock=self.controller_now, sid=sid, color=color)
+                                   clock=self.controller_now, sid=sid, color=color, power_on=True)
             except (lanlink.LinkError, ValueError) as e:
                 if fresh and self._our_show(sid):
                     c.stop_music()
                 raise ApiError(str(e), 502 if isinstance(e, lanlink.LinkError) else 400) from None
             if fresh:
+                # Switched on over the home network for the show; noted, so the
+                # schedule's "off" afterward is sent, not skipped as known.
+                dev = self._lan_dev(addr)
+                if dev and self.lanshow.switched_on:
+                    log.info("Music from this computer: the lights were off, so they were switched on for the show.")
+                    with c.lock:
+                        c.lan_state[dev] = 1
+                        c._sent(dev, "switch", True)
                 c.note(f"Music from this computer: started ({lanlink.PATTERN_NAMES[pattern]}, sensitivity {sens}).")
         finally:
             self.lan_io.release()
@@ -4892,7 +4996,19 @@ def make_server(app: App, host: str, port: int):
                 elif self._local() and not app.store.local_login_required():
                     self._u = dict(LOCAL_USER)
                 else:
-                    self._u = app.store.session_user(self._token())
+                    u = app.store.session_user(self._token())
+                    # 4.45.38: an Editor or Viewer outside the household's
+                    # hours is signed out at their next request. What the
+                    # lights are doing is the app's, not the session's: a
+                    # pattern or a schedule they set keeps running.
+                    why = app.outside_hours(u)
+                    if why:
+                        tok = self._token()
+                        app.store.end_session(tok)
+                        app.reauth.pop(hashlib.sha256(tok.encode()).hexdigest())
+                        log.info("%s was signed out: %s", u.get("username") or "An account", why)
+                        u = None
+                    self._u = u
             return self._u
 
         def _bearer(self) -> str | None:
@@ -5388,7 +5504,9 @@ def make_server(app: App, host: str, port: int):
                             "autostart": autostart.status(app.base), "awake": app.awake.status(),
                             "python": platform.python_version(),
                             "data_dir": str(app.store.dir), "session_idle_hours": app.store.session_idle_hours(),
-                            "session_idle_choices": list(SESSION_IDLE_CHOICES), "session_max_days": SESSION_MAX_DAYS})
+                            "session_idle_choices": list(SESSION_IDLE_CHOICES), "session_max_days": SESSION_MAX_DAYS,
+                            # 4.45.38: "HH:MM-HH:MM" for Editors and Viewers, or None for any time
+                            "access_hours": s.get("access_hours") if parse_access_hours(s.get("access_hours")) else None})
                 return out
             if path == "/api/users":
                 return app.store.users()
@@ -5609,10 +5727,29 @@ def make_server(app: App, host: str, port: int):
                 return self._json(403, {"error": "That user name or password isn't right." if accounts else "That setup code isn't right."})
             # 4.45.26: only if the password that was checked is still the
             # account's (see Store.new_session_for)
+            # 4.45.38: the password was right, but Editors and Viewers have
+            # hours. Said only after a right password, and not counted as a
+            # wrong try.
+            if uid is not None:
+                why = app.outside_hours(found[0])
+                if why:
+                    log.info("%s tried to sign in outside the hours for that role.", found[0]["username"])
+                    return self._json(403, {"error": why})
             tok = app.store.new_session(label, None) if uid is None else app.store.new_session_for(label, uid, checked)
             if tok is None:
                 self._failed(ip)
                 return self._json(403, {"error": "That user name or password isn't right."})
+            if uid is not None:
+                # 4.45.38: a device this account hasn't signed in from before
+                # is reported. Signing in at this computer itself is only
+                # remembered: whoever sits here is already trusted.
+                try:
+                    if app.store.note_device(uid, b.get("device_id"), label) and not self._local():
+                        # (what it calls itself, in full: the label kept with a session is its first 80 characters)
+                        app.new_device(found[0], str(b.get("device", self.headers.get("User-Agent", "")))[:400], str(ip),
+                                       named=isinstance(b.get("device_id"), str) and bool(b.get("device_id")))
+                except Exception:
+                    log.exception("a sign-in's device couldn't be looked up")
             # Also clear the cookie older versions set, so it stops being sent to other ports.
             return self._json(200, {"ok": True, "token": tok},
                               {"Set-Cookie": f"{COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict"})
@@ -5643,6 +5780,10 @@ def make_server(app: App, host: str, port: int):
                 return self._json(404, {"error": f"{e} Ask for a new one."})
             label = str(b.get("device", self.headers.get("User-Agent", "device")))[:80]
             tok = app.store.new_session(label, user["id"])
+            try:                                   # 4.45.38: the device an invite was taken up on is known from then on
+                app.store.note_device(user["id"], b.get("device_id"), label)
+            except Exception:
+                log.exception("an invite's device couldn't be noted")
             self._u = user
             self._audit(path, {"username": user["username"], "role": user["role"]}, None)
             return self._json(200, {"ok": True, "token": tok, "user": {"username": user["username"], "role": user["role"]}})
@@ -5963,12 +6104,22 @@ def make_server(app: App, host: str, port: int):
                     raise ApiError("No such token.", 404)
                 return {"ok": True}
             if path == "/api/session_policy":
+                if "access_hours" in b:              # 4.45.38: when Editors and Viewers may use the app
+                    span = b.get("access_hours")
+                    if span is not None and not isinstance(span, str):
+                        raise ApiError("Give the hours as HH:MM-HH:MM, or nothing for any time.")
+                    app.store.set_access_hours(span)             # (ValueError: a 400 with its message)
+                    log.info("Editors and Viewers can now use the app %s.",
+                             "at any time" if span is None else "from %s to %s" % tuple(map(_hhmm, parse_access_hours(span))))
+                    if "idle_hours" not in b:
+                        return {"ok": True, "idle_hours": app.store.session_idle_hours(), "access_hours": span}
                 try:
                     hours = int(b.get("idle_hours", 0))
                 except (TypeError, ValueError):
                     raise ApiError("Hours must be a whole number.") from None
                 app.store.set_session_idle_hours(hours)
-                return {"ok": True, "idle_hours": app.store.session_idle_hours()}
+                return {"ok": True, "idle_hours": app.store.session_idle_hours(),
+                        "access_hours": app.store.secrets.get("access_hours")}
             if path == "/api/history/restore":
                 old = app.store.history_version(int(b.get("rev", 0)))
                 if old is None:

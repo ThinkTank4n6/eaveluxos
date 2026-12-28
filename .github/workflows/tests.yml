@@ -37,3 +37,24 @@ jobs:
       - run: python -m pip install tzdata cryptography certifi pillow playwright
       - run: python -m playwright install --with-deps chromium
       - run: python -m unittest -v
+  # 4.45.38: a Mac has only 127.0.0.1 until more loopback addresses are added,
+  # so the Mac job above skips every test with two pretend controllers (the
+  # second listens on 127.0.0.2): about 60 of them, seen in the owner's log of
+  # Dec 26. This job adds the addresses and runs everything once more.
+  # It has never run before, so for now a failure here doesn't fail the run
+  # (the line under runs-on), as the browser job began. When it has passed on
+  # GitHub, take that line out, and these tests count like the rest.
+  mac-two-controllers:
+    runs-on: macos-15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install tzdata cryptography certifi pillow
+      - name: Loopback addresses for the pretend controllers
+        run: |
+          sudo ifconfig lo0 alias 127.0.0.2 up
+          sudo ifconfig lo0 alias 127.0.0.3 up
+      - run: python -m unittest -v

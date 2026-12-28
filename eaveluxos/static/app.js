@@ -28,6 +28,24 @@ const token = {
   },
   set(v) { newSession(); try { v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ } },
 };
+// 4.45.38: this browser's own name for the server, made once and kept here.
+// A sign-in from a browser the account hasn't used before is reported to the
+// household (server: App.new_device). It is random and says nothing about
+// the device; where storage isn't allowed (private mode) each sign-in counts
+// as a new device, which is the careful reading.
+const DEVICE_KEY = 'elx_device';
+function deviceId() {
+  try {
+    let v = localStorage.getItem(DEVICE_KEY);
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(v || '')) {
+      const b = new Uint8Array(24);
+      crypto.getRandomValues(b);
+      v = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(DEVICE_KEY, v);
+    }
+    return v;
+  } catch { return undefined; }
+}
 // 4.45.21: signing in or out starts a new session on this page. An answer
 // still on its way for the one before is dropped (see api): after an admin
 // signed out and a viewer signed in, the admin's settings could arrive late
@@ -777,7 +795,7 @@ function gate() {
       For HTTPS, run <code>python3 main.py make-cert</code> on the app computer (see the manual).</p>` : ''}</div></div>`;
   if (!$('#gbtn')) return;
   const submit = () => busy($('#gbtn'), async () => {
-    const res = await api('login', { body: pw ? { username: $('#guser').value.trim().toLowerCase() || 'admin', password: $('#gpw').value, device: navigator.userAgent }
+    const res = await api('login', { body: pw ? { username: $('#guser').value.trim().toLowerCase() || 'admin', password: $('#gpw').value, device: navigator.userAgent, device_id: deviceId() }
       : { code: $('#gpw').value.trim(), device: navigator.userAgent } });
     token.set(res.token);
     $('#toast').hidden = true;
@@ -831,7 +849,7 @@ async function inviteGate(inv) {
     if (pw.length < 8) return toast('Passwords need at least 8 characters.', true);
     if (pw !== $('#ipw2').value) return toast("The two passwords aren't the same.", true);
     busy($('#ibtn'), async () => {
-      const r = await api('invite/accept', { body: { invite: inv, username: name, password: pw, device: navigator.userAgent } });
+      const r = await api('invite/accept', { body: { invite: inv, username: name, password: pw, device: navigator.userAgent, device_id: deviceId() } });
       token.set(r.token);
       inviteDone();
       toast(`Welcome, ${r.user.username}!`);
@@ -4403,6 +4421,10 @@ VIEWS.settings = async (sec) => {
           ${a.password_set ? `<label class="field">Stay signed in while unused for
             <select id="idle">${a.session_idle_choices.map(h => `<option value="${h}" ${h === a.session_idle_hours ? 'selected' : ''}>${hours(h)}</option>`).join('')}</select></label>
             <p class="note">Every sign-in also ends ${a.session_max_days} days after it began.</p>
+            <label class="check"><input type="checkbox" id="hourson" ${a.access_hours ? 'checked' : ''}> Editors and Viewers can use the app only between</label>
+            <div class="row"><label class="field">From<input type="time" id="hoursfrom" value="${esc((a.access_hours || '07:00-22:00').slice(0, 5))}" ${a.access_hours ? '' : 'disabled'}></label>
+              <label class="field">To<input type="time" id="hoursto" value="${esc((a.access_hours || '07:00-22:00').slice(6))}" ${a.access_hours ? '' : 'disabled'}></label></div>
+            <p class="note">Outside those hours they are signed out the next time they do anything, and can't sign in. Administrators are never held to them. The lights don't change: a pattern or schedule already set keeps running. A show that listens through their page stops, as it does whenever that page closes.</p>
             <div class="row"><button class="ghost" data-signout>Sign out all devices</button></div>
             <label class="check"><input type="checkbox" id="locallogin" ${a.local_login ? 'checked' : ''}> Require signing in on this computer too</label>
             <p class="note">Useful if other people or programs use this computer. Forgot a password? On this computer run <code>python3 main.py reset-password NAME</code>.</p>` : '<p class="note">Until an account exists, only this computer can use the app.</p>'}</div>` : ''}
@@ -4573,6 +4595,17 @@ VIEWS.settings = async (sec) => {
     if (t.id === 'awake') busy(null, () => api('awake', { body: { enabled: t.checked } })).then(r => toast(r.enabled ? 'Keeping this computer awake' : 'This computer may sleep on its own')).catch(() => { t.checked = !t.checked; });
     if (t.id === 'auto') busy(null, () => api('autostart', { body: { enabled: t.checked } })).then(r => toast(r.enabled ? 'Will start automatically' : 'Won’t start automatically')).catch(() => { t.checked = !t.checked; });
     if (t.id === 'locallogin') busy(null, () => api('local_login', { body: { enabled: t.checked } })).then(r => toast(r.local_login ? 'This computer now asks you to sign in too' : 'This computer no longer asks you to sign in')).catch(() => { t.checked = !t.checked; });
+    if (t.id === 'hourson' || t.id === 'hoursfrom' || t.id === 'hoursto') {
+      // 4.45.38: saved as it is changed, like the line above it
+      const on = $('#hourson').checked, f = $('#hoursfrom'), u = $('#hoursto');
+      f.disabled = u.disabled = !on;
+      if (on && !(f.value && u.value)) return;
+      const span = on ? `${f.value}-${u.value}` : null;
+      busy(null, () => api('session_policy', { body: { access_hours: span } }))
+        .then(r => { a.access_hours = r.access_hours; toast(r.access_hours ? 'Editors and Viewers now have hours' : 'Editors and Viewers can use the app at any time'); })
+        .catch(() => { $('#hourson').checked = !!a.access_hours; f.disabled = u.disabled = !a.access_hours; });
+      return;
+    }
     if (t.id === 'idle') busy(null, () => api('session_policy', { body: { idle_hours: +t.value } })).then(r => toast(`Sign-ins now end after ${hours(r.idle_hours)} without use`)).catch(() => { t.value = a.session_idle_hours; });
     if (t.id === 'impf' && t.files[0]) {
       let data; try { data = JSON.parse(await t.files[0].text()); } catch { return toast("That file isn't a valid export.", true); }
