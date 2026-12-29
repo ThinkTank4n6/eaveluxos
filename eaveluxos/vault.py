@@ -20,7 +20,6 @@ VERSION = 1
 N, R, P = 2 ** 15, 8, 1            # about a tenth of a second on a mini PC, 32 MB
 MIN_PASSPHRASE = 10
 MAX_PASSPHRASE = 256
-MAX_FILE = 200 * 1024 * 1024
 MAX_KDF_MEMORY = 64 * 1024 * 1024      # twice what this app's own backups take (4.45.16)
 
 try:

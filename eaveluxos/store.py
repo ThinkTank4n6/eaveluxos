@@ -811,11 +811,6 @@ class Store:
             return bool(self.con.execute("UPDATE users SET password_hash=? WHERE id=? AND password_hash=?",
                                          (new_hash, uid, was)).rowcount)
 
-    def end_user_sessions(self, uid: str, keep_token: str | None = None):
-        keep = hashlib.sha256(keep_token.encode()).hexdigest() if keep_token else None
-        with self.lock:
-            self.con.execute("DELETE FROM sessions WHERE user_id=? AND hash IS NOT ?", (uid, keep))
-
     # ---------------------------------------------------------------- session policy
     def session_idle_hours(self) -> int:
         v = self.secrets.get("session_idle_hours")
@@ -854,13 +849,6 @@ class Store:
                         "(SELECT hash FROM devices WHERE user_id=? ORDER BY last DESC LIMIT ?)",
                         (user_id, user_id, DEVICES_KEPT))
         return True
-
-    def forget_devices(self, user_id: str | None = None):
-        with self.lock:
-            if user_id is None:
-                self.con.execute("DELETE FROM devices")
-            else:
-                self.con.execute("DELETE FROM devices WHERE user_id=?", (user_id,))
 
     def _get_meta(self, key, con=None):
         row = (con or self.con).execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
@@ -1484,12 +1472,6 @@ class Store:
     def end_session(self, token: str):
         with self.lock:
             self.con.execute("DELETE FROM sessions WHERE hash=?", (hashlib.sha256(token.encode()).hexdigest(),))
-
-    def end_other_sessions(self, keep_token: str | None):
-        """Sign out every device except the one making the change."""
-        keep = hashlib.sha256(keep_token.encode()).hexdigest() if keep_token else None
-        with self.lock:
-            self.con.execute("DELETE FROM sessions WHERE hash IS NOT ?", (keep,))
 
     def end_all_sessions(self):
         with self.lock:

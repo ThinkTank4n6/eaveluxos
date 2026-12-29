@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.38 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.39 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,22 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.39: the controller is left in a pattern after a music show**
+- **After a music show that ends with the lights going off**, the app now
+  shows a pattern for about a second before "off". Before, the controller
+  was left in music mode, and within a minute Trimlight's cloud could no
+  longer read it ("Controller can't be read") until the lights next came
+  on. You will see that pattern flash once when the show stops.
+- **Off or a pattern chosen on Home during a show from this computer** now
+  goes over the home network, after the show has let go of the connection.
+- **A second new device within a minute** gets its own alert.
+- **Start automatically on a Raspberry Pi** that was started at boot from
+  outside your login (cron, rc.local) can now be turned on.
+- **The tests run every night** on GitHub, not only when a version is sent.
+- **No more Intel Mac download.** It had to be built with an older
+  encryption package that has three published faults. An Intel Mac keeps
+  4.45.38 or runs the app from source; Apple silicon Macs are unchanged.
 
 **4.45.38: a music show in daylight, and three sign-in safeguards**
 - **Music from this computer** now switches the lights on for the show
@@ -666,7 +682,7 @@ Download the file for your computer:
 |---|---|
 | Windows 10 or 11 | `EaveLuxOS-Windows.zip` |
 | Mac with Apple silicon (M1 and newer) | `EaveLuxOS-macOS.dmg` |
-| Mac with Intel | `EaveLuxOS-macOS-Intel.dmg` |
+| Mac with Intel | no download since 4.45.39: run from source (below), or keep 4.45.38 |
 | Linux PC | `eaveluxos_…_amd64.deb`, or `EaveLuxOS-Linux-x86_64.tar.gz` |
 | Raspberry Pi (64-bit Raspberry Pi OS) | `eaveluxos_…_arm64.deb`, or `EaveLuxOS-Linux-aarch64.tar.gz` (choose this one to install updates from the app) |
 
@@ -784,8 +800,7 @@ its folder), or use the Mac app instead. EaveLuxOS runs without the package,
 but until it's installed, the Trimlight secret is saved unencrypted on that
 computer (the app warns you) and the secure phone connection waits.
 
-None of this applies to the Mac apps (`EaveLuxOS-macOS.dmg` and
-`EaveLuxOS-macOS-Intel.dmg`).
+None of this applies to the Mac app (`EaveLuxOS-macOS.dmg`).
 
 ### Where your data is kept
 
@@ -892,7 +907,11 @@ To have it running without any of this, turn on **Start automatically**:
    starts**.
 
 On Linux, it starts when you log in. To make it start at power-on without
-anyone logging in, see section 23.
+anyone logging in, see section 23. If the app was itself started at boot
+from outside your login (cron or rc.local on a Raspberry Pi), the tick box
+now works there too (4.45.39). If it still says **Failed to connect to
+user scope bus**, run `loginctl enable-linger $USER` once in a terminal,
+start the app from your own login, and tick the box again.
 
 On a Mac it also starts when you log in. If the Mac waits at the login
 screen after a restart (FileVault always does), the lights follow the
@@ -3400,13 +3419,17 @@ same router, or devices the router can reach directly).
 4. Tap **Start the show**. The bars move with the music and so do the lights.
    If the lights are off (in daylight, say), the app switches them on for
    the show first (4.45.38; before, nothing lit), and the log says so. When
-   the show ends the schedule decides again, so they go back off.
+   the show ends the schedule decides again, so they go back off. Just
+   before they do, a pattern shows for about a second (4.45.39): that takes
+   the controller out of music mode. Left in it, Trimlight's cloud could not
+   read the controller until the lights next came on.
    Music pattern and Sensitivity can be changed while it runs. If **Start the
    show** is grayed out, the line under it says why (no address yet, a show
    already on, or a page that can't hear sound). One page runs the show at a
    time: another page that presses Start is told so.
 5. Tap **Stop**. The app sends the scheduled pattern again, which ends
-   music mode on the controller.
+   music mode on the controller. When the schedule has the lights off, it
+   sends the pattern the **On** button would show and then "off" (4.45.39).
 
 While it runs, this app steps aside like any music show (no patterns, checks
 or timer copies). Keep the page open; a background tab is fine. The show ends
@@ -4347,7 +4370,8 @@ automatically, AI pattern ideas, version history and Setup and about.
     before, the audit log gets a line **Signed in from a new device** with
     the kind of browser and its address, and a phone alert goes out if
     alerts are on (section 14). The first sign-in from each of your own
-    devices after this version is reported once too. A private window, or
+    devices after this version is reported once too. Two new devices
+    within a minute each get their alert (4.45.39). A private window, or
     a browser whose stored data was cleared, counts as new each time.
     Signing in at the app computer itself is remembered and not reported.
     If one wasn't you or someone you expected: **Sign out all devices**,

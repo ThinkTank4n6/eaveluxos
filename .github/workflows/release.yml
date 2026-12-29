@@ -1,7 +1,7 @@
 # Publish a release with a version tag (for example v3.2.2), or push the tag
 # from the command line, and GitHub tests the code, then builds:
 #   Windows       EaveLuxOS-Windows.zip
-#   macOS         EaveLuxOS-macOS.dmg (Apple silicon), EaveLuxOS-macOS-Intel.dmg (Intel, 4.10.1)
+#   macOS         EaveLuxOS-macOS.dmg (Apple silicon; the Intel download ended with 4.45.38)
 #   Linux PC      eaveluxos_<ver>_amd64.deb + EaveLuxOS-Linux-x86_64.tar.gz
 #   Raspberry Pi  eaveluxos_<ver>_arm64.deb + EaveLuxOS-Linux-aarch64.tar.gz (64-bit Pi OS)
 #   Docker        ghcr.io/<owner>/eaveluxos:<ver> and :latest, for amd64 and arm64 (4.43.2)
@@ -33,8 +33,10 @@ jobs:
     strategy:
       matrix:
         # macOS 15 (4.7.3): the same Mac the tests run on, not a label that moves
-        # macos-15-intel (4.10.1): GitHub's Intel Mac, for the Intel download
-        os: [windows-latest, macos-15, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm]
+        # 4.45.39: no Intel Mac build (4.10.1 to 4.45.38). The encryption
+        # package has had no ready-made build for Intel Macs since 49.0.0, so
+        # that download shipped an older one with three published faults.
+        os: [windows-latest, macos-15, ubuntu-22.04, ubuntu-22.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6

@@ -177,11 +177,27 @@ def _legacy_paths():
     return [units / "lumaos.service", units / "trimlight-scheduler.service"]
 
 
+def _user_bus_env(environ=None, uid=None, isdir=os.path.isdir) -> dict:
+    """The environment for "systemctl --user". 4.45.39 (John's Raspberry Pi,
+    Dec 28): the app had been started at boot from outside his login (cron or
+    rc.local), where XDG_RUNTIME_DIR isn't set, and ticking Start
+    automatically failed with "Failed to connect to user scope bus". The
+    login's own folder is /run/user/<number>; when it's there, systemctl is
+    pointed at it. When it isn't (no login for this user, and lingering off),
+    nothing is changed and systemd's own message is shown as before."""
+    env = dict(os.environ if environ is None else environ)
+    if not env.get("XDG_RUNTIME_DIR") and (uid is not None or hasattr(os, "getuid")):
+        run = f"/run/user/{os.getuid() if uid is None else uid}"
+        if isdir(run):
+            env["XDG_RUNTIME_DIR"] = run
+    return env
+
+
 def _remove_legacy():
     for old in _legacy_paths():
         if old.exists():
             if old.suffix == ".service":
-                subprocess.run(["systemctl", "--user", "disable", old.name], capture_output=True)
+                subprocess.run(["systemctl", "--user", "disable", old.name], capture_output=True, env=_user_bus_env())
             old.unlink(missing_ok=True)
 
 
@@ -288,7 +304,7 @@ def set_enabled(app_dir: Path, enabled: bool) -> dict:
     _remove_legacy()
     if not enabled:
         if system == "Linux" and path.exists():
-            subprocess.run(["systemctl", "--user", "disable", f"{NAME}.service"], capture_output=True)
+            subprocess.run(["systemctl", "--user", "disable", f"{NAME}.service"], capture_output=True, env=_user_bus_env())
         path.unlink(missing_ok=True)
         return status(app_dir)
     if system == "Darwin":
@@ -327,7 +343,8 @@ RestartSec=10
 [Install]
 WantedBy=default.target
 """)
-        r = subprocess.run(["systemctl", "--user", "enable", f"{NAME}.service"], capture_output=True, text=True)
+        r = subprocess.run(["systemctl", "--user", "enable", f"{NAME}.service"], capture_output=True, text=True,
+                           env=_user_bus_env())
         if r.returncode != 0:
             path.unlink(missing_ok=True)
             raise RuntimeError("Couldn't register with systemd: " + (r.stderr.strip() or "unknown error"))

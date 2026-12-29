@@ -362,6 +362,7 @@ for _cls, _base in ((Photos, restore.Base), (OwnPassword, web.Web)):
     for _n in dir(_base):                   # (their own tests aren't run a second time from here)
         if _n.startswith("test_") and _n not in _cls.__dict__:
             setattr(_cls, _n, None)
+del _cls, _base, _n                      # 4.45.39: left in the module, the loader ran the last of each a second time
 
 
 if __name__ == "__main__":

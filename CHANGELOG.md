@@ -1,5 +1,99 @@
 # Changelog
 
+## 4.45.39: the controller is left in a pattern after a music show
+
+**Fixed: after a music show that ended with the lights going off,
+Trimlight's cloud could not read the controller.** Four shows of four in
+the owner's log: Dec 25 at 12:45 PM, Dec 27 at 11:34 AM and 12:02 PM, and
+Dec 28 at 3:29 PM on 4.45.38. Each time "Controller can't be read" (code
+12006, "unable to identify effect boundary") came within a minute of the
+show ending, and lasted until the lights next came on.
+
+- 4.45.38 asked which of two causes it was. The Dec 28 show switched the
+  lights on first and the cloud still lost the controller 30 seconds
+  after it ended. So it is not music mode started on a switched-off
+  controller. It is the show ending with "off" and nothing else, which
+  leaves the controller in music mode.
+- "Off" alone never cleared it: seven more that afternoon did nothing. A
+  pattern did, every time (Dec 27 at 11:59 AM; each sunset; Dec 28 at
+  4:45 PM, 45 seconds after the "on" and pattern).
+- Now, when the lights go off after a music show, the app first shows the
+  pattern the On button would show, then sends "off". It goes live over
+  the home network, as every pattern of this app's does: nothing is saved
+  on the controller and nothing goes through the cloud. The pattern shows
+  for about a second. If it can't be shown, "off" is sent as before. A
+  controller the app had switched off and left off (a second controller
+  the show wasn't on) gets no pattern.
+- Off, or a pattern, chosen on Home during a show from this computer was
+  sent while the show still held the one connection the controller
+  takes, so it went through Trimlight's cloud and left music mode on. The
+  show is now ended first and the change goes over the home network.
+- Not yet proven on a controller: that a pattern followed at once by
+  "off" clears music mode as a pattern left showing does. One daytime
+  show on 4.45.39 tells.
+- tests/repro_min_music_mode_left_on.py; tests/test_music44539.py.
+
+**Fixed: a second new device within a minute got no alert.** 4.45.38 held
+new-device alerts to one a minute for an account. That limit was meant
+for a device that doesn't say which it is (it looks new at every
+sign-in), and it also swallowed the alert for a second, different device
+signing in right behind the first. The limit now applies only to devices
+that don't name themselves. Every sign-in is still in the log and the
+audit log.
+
+**Fixed: Start automatically on a Raspberry Pi started outside a login.**
+John's Pi (Dec 28) ran the app from boot, outside his login, and ticking
+the box failed with "Failed to connect to user scope bus". The app now
+points systemctl at the login's own folder (/run/user/NUMBER) when it is
+there and the environment doesn't name it. With no such folder (no login
+and lingering off) systemd's message is shown as before, and the manual
+says what to run.
+
+**Audit: what stays on the server, and what the browser keeps** (asked
+for by the owner, Dec 28).
+
+- Every address the app answers (147) was asked as an Administrator, an
+  Editor, a Viewer and from the app computer, with made-up secrets saved
+  first. None of these came back to anyone: the Trimlight client secret,
+  the AI key, the camera's address and password, the MQTT password, the
+  calendar's private address, any password hash, another account's
+  session. That is now a test that runs with every build.
+- Three things are shown, to an Administrator only, because they have to
+  be copied somewhere: the webhook address, the phone-alert topic and
+  the Trimlight Client ID. An Editor or Viewer never gets them.
+- The browser keeps 13 kinds of thing. One is sensitive: the sign-in
+  token. The rest are conveniences (theme, folded sections, sort order,
+  this browser's name for the new-device check). No cookie, no
+  sessionStorage, no IndexedDB, and the offline copy never keeps an
+  answer from the app. A test now fails when a new one is added.
+- Not changed: where the sign-in token is kept. That is a decision for
+  the owner, laid out for him separately.
+
+**Ended: the Intel Mac download** (`EaveLuxOS-macOS-Intel.dmg`, 4.10.1 to
+4.45.38), by the owner's decision.
+
+- The encryption package has had no ready-made build for Intel Macs
+  since 49.0.0, so that one download was built with 48.0.1, which has
+  three published faults (GitHub's alerts 1 to 3). They are in parts this
+  app doesn't use, but every release carried them. All downloads are now
+  built with 50.0.1.
+- A copy already installed on an Intel Mac keeps working. It is told when
+  a newer version is out and sent to the release page; it is never
+  offered the Apple silicon file. From source the app still runs on an
+  Intel Mac.
+- The Apple silicon download (`EaveLuxOS-macOS.dmg`) is unchanged.
+
+**Housekeeping.**
+
+- The tests also run every night on GitHub (06:17 UTC), so one that
+  depends on the hour (4.45.37's failed only after sunset) shows within a
+  day.
+- Seven pieces of code nothing used were removed: controller.touch_override,
+  schedule.load_config, lanlink.same_record, store.end_user_sessions,
+  store.end_other_sessions, store.forget_devices, vault.MAX_FILE.
+- tests/test_audit44537.py ran six of its tests twice (two names left in
+  the module); it no longer does.
+
 ## 4.45.38: a music show in daylight, and three sign-in safeguards
 
 **Fixed: "Music from this computer" lit nothing when the lights were off.**

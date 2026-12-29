@@ -736,11 +736,6 @@ def state_payload(ports, patterns, head=b"\x01\x00\x00", tail=b"\x00" * 37) -> b
     return request(SUB_TIME, bytes(d + tail))
 
 
-def same_record(p: dict, rec: bytes) -> bool:
-    """Does a pattern read back from the controller hold exactly this record?"""
-    return read_record(rec) == p
-
-
 def check_address(addr) -> str:
     """A controller address: an IPv4 address on a home network."""
     import ipaddress

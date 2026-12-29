@@ -1531,10 +1531,3 @@ def read_toml(path: Path) -> dict:
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{path.name} has a syntax error: {e}") from None
 
-
-def load_config(path: Path, need_secrets: bool = True) -> Config:
-    """Legacy entry point: config.toml + .env."""
-    _load_dotenv(path.parent / ".env")
-    if not path.exists():
-        raise ConfigError(f"No config at {path}.")
-    return build_config(read_toml(path), {}, need_secrets)

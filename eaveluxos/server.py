@@ -768,12 +768,18 @@ class App:
             self.store.audit(who, "Signed in from a new device", where, role=user.get("role"), via=ip)
         except Exception:
             log.debug("the new-device sign-in wasn't added to the audit log", exc_info=True)
-        now = time.monotonic()
-        with self._device_lock:          # (its own: the app's lock can be held for seconds by a rebuild)
-            last = self._device_alerts.get(user["id"])
-            if last is not None and now - last < self.NEW_DEVICE_ALERT_EVERY:
-                return
-            self._device_alerts[user["id"]] = now
+        # 4.45.39: only a device that didn't say which it is (a script, storage
+        # turned off) is held to one alert a minute: it looks new at every
+        # sign-in. A named one is new once, and was losing its alert when it
+        # followed another new device within the minute (a second person
+        # signing in right behind the owner's new phone).
+        if not named:
+            now = time.monotonic()
+            with self._device_lock:          # (its own: the app's lock can be held for seconds by a rebuild)
+                last = self._device_alerts.get(user["id"])
+                if last is not None and now - last < self.NEW_DEVICE_ALERT_EVERY:
+                    return
+                self._device_alerts[user["id"]] = now
         al = self.alerts
         if al is None or not al.settings().get("enabled"):
             return
@@ -823,6 +829,7 @@ class App:
                 self.ctrl.show_running = lambda dev=None: (
                     self.lanshow.running() or self.local_busy.locked()
                     or (self._zones_hold(dev) if dev else any(z.running() for z in list(self.zoneshows.values()))))
+                self.ctrl.end_show = lambda: self.lanshow.stop(None, "app")      # 4.45.39
                 if self.started:
                     self._start_thread()
             else:

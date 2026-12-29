@@ -211,6 +211,8 @@ class Controller:
         self.noted_path = os.path.join(str(data_dir), "holiday-noted.txt") if data_dir else None
         self.alert_dismissed: dict = self._load_dismissed()   # warning name (lower) -> when dismissed (epoch)
         self.music = None                     # music show from the button: {"until": dt | None, "since": dt}
+        self.after_music = False              # 4.45.39: a music show was the last thing on the lights
+        self.end_show = None                  # 4.45.39 (server): ends a show from this computer still winding down
         self.holiday_noted = None             # the day the morning holiday note was written (3.19)
         self.music_skipped = None             # key of a show night stopped early (don't restart it)
         self.last_on = None                   # last pattern turned on by hand (for the On button)
@@ -1089,8 +1091,10 @@ class Controller:
         return {"ok": True}
 
     def _apply(self, on: bool, effect, levels: dict | None = None, timer_off: bool = False, delegated: bool = False,
-               skip=frozenset(), fade: float = 0, wish=None):
+               skip=frozenset(), fade: float = 0, wish=None, leave_music: bool = False):
         """timer_off: when off, use Timer mode (safety net) instead of Off.
+        leave_music (4.45.39): a music show was the last thing on the lights;
+        when they go off, a pattern is shown first (_leave_music).
         delegated: lights on, run by the controller's own timer (Timer mode).
         Returns whether the controllers are now switched on by this app; the
         caller records it (with applied_key) under the lock."""
@@ -1125,6 +1129,10 @@ class Controller:
                 # A split pattern can leave a controller off (3.17).
                 if fade and was_on:
                     self._fade(dev, prev, None, fade)       # 4.19: fade out first
+                if leave_music and self.lan_state.get(dev) != 0:
+                    # (not a controller this app switched off and left off: it
+                    # wasn't in the show, and a pattern would only flash it)
+                    self._leave_music(dev)
                 self._switch(dev, 2 if timer_off else 0)
                 some_off = True
                 continue
@@ -1175,6 +1183,31 @@ class Controller:
                 self.sent_effect[dev] = payload
         self.status_cache["at"] = 0.0
         return on and not some_off          # "all switched on": else the next pattern switches each one on
+
+    # 4.45.39 (Chris's log, four shows of four: Dec 25 12:45 PM, Dec 27 11:34 AM
+    # and 12:02 PM, Dec 28 3:29 PM): a music show that ended with the lights
+    # going off left the controller in music mode, and within a minute
+    # Trimlight's cloud could no longer read it ("unable to identify effect
+    # boundary"), until the next "on" and pattern hours later. "Off" alone,
+    # sent seven more times on Dec 28, never cleared it; a pattern did, each
+    # time. So when the lights go off after a show, a pattern goes first:
+    # the one the On button would show, live over the home network (nothing
+    # is saved, nothing goes through the cloud). It shows for about a second.
+    def _leave_music(self, dev: str):
+        try:
+            part = self.cfg.effects[self.default_on_effect(dev)].for_device(dev)
+            done = self.lan is not None and (
+                self.lan.show(dev, int(self._saved_effect(dev, part).get("id"))) if part.kind == "saved"
+                else self.lan.preview(dev, dict(part.payload)))
+        except Exception as e:      # no pattern to show, or it can't be read: "off" is still sent
+            log.info("After the music show, no pattern could be shown before \"off\": %s", e)
+            return
+        if not done:
+            log.info("After the music show, no pattern could be shown over the home network before \"off\".")
+            return
+        self._sent(dev, "pattern", True)
+        log.info("After the music show a pattern was shown for a moment before \"off\", so the controller "
+                 "leaves music mode (Trimlight's cloud couldn't read it otherwise).")
 
     def _safety_ready(self) -> bool:
         """Leave the controller in Timer mode between windows only when every
@@ -1535,6 +1568,8 @@ class Controller:
                 # 4.45.37 (EL36-04): and an on/off check still under way ends here
                 for d in list(self.switch_check):
                     self._confirm_dropped(d)
+                if t.reason == "music":
+                    self.after_music = True      # 4.45.39: see _leave_music
                 with self.lock:
                     if self.apply_gen == gen:
                         self.applied_key = t.key
@@ -1564,9 +1599,17 @@ class Controller:
                     # 4.45.21: a wait before a second try (12 s when the
                     # controller ignored the first) ends at once when a newer
                     # order is asked for, in place of holding it up
+                    if self.after_music and self.end_show is not None:
+                        # 4.45.39: Off (or a pattern) chosen on Home during a
+                        # show from this computer. The show still held the one
+                        # connection the controller takes, so the change went
+                        # through Trimlight's cloud and music mode was left on.
+                        self.end_show()
                     with newer.scope(lambda: (self.apply_gen, self.change_gen) != (gen, wish)):
                         switched_on = self._apply(t.on, t.effect, t.levels, timer_off=t.key == "off|timer",
-                                                  delegated=t.delegated, skip=skip, fade=fade, wish=(gen, wish))
+                                                  delegated=t.delegated, skip=skip, fade=fade, wish=(gen, wish),
+                                                  leave_music=self.after_music)
+                    self.after_music = False
                     with self.lock:
                         if self.apply_gen == gen:
                             self.applied_key = t.key
@@ -2380,16 +2423,6 @@ class Controller:
             self._kick()
         self.tick(maintenance=False)
         return True
-
-    def touch_override(self, effect_key: str, expires_min: int) -> bool:
-        """Push back when a pattern set for a while ends, without sending it
-        again (mood follow keeps its pattern while the music's mood holds)."""
-        with self.lock:
-            o = self.override
-            if not (o and o["on"] and o.get("effect") == effect_key and o.get("expires")):
-                return False
-            o["expires"] = time.time() + expires_min * 60
-            return True
 
     def default_on_effect(self, dev: str | None = None) -> str:
         """The pattern the On button uses: tonight's scheduled one (the window
