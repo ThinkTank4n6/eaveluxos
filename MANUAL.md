@@ -136,6 +136,9 @@ settings.*
 - **Start automatically on a Raspberry Pi** that was started at boot from
   outside your login (cron, rc.local) can now be turned on.
 - **The tests run every night** on GitHub, not only when a version is sent.
+- **Create keeps what you typed.** On a slow computer or phone, the
+  description and the AI boxes could be wiped a moment after the page
+  opened.
 - **No more Intel Mac download.** It had to be built with an older
   encryption package that has three published faults. An Intel Mac keeps
   4.45.38 or runs the app from source; Apple silicon Macs are unchanged.

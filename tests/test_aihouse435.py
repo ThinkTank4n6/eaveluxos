@@ -203,6 +203,11 @@ class CreateScreen(ServerBase):
         pg.fill("#tdesc", "red garage, green door")
         pg.check("#tai")
         pg.check("#thouse")
+        # 4.45.39: the answer about house photos can come now, and redraws the
+        # page. On GitHub's machine it did (Dec 27, Dec 29) and wiped all three.
+        pg.evaluate("VIEWS.createRender()")
+        self.assertEqual(pg.input_value("#tdesc"), "red garage, green door")
+        self.assertTrue(pg.is_checked("#tai") and pg.is_checked("#thouse"))
         pg.click("[data-tmake]")
         pg.wait_for_selector("#pstrip", timeout=15000)
         self.assertEqual(pg.eval_on_selector("input[name=pscope][value=house]", "e => e.checked"), True)

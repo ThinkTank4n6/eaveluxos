@@ -69,6 +69,19 @@ for by the owner, Dec 28).
 - Not changed: where the sign-in token is kept. That is a decision for
   the owner, laid out for him separately.
 
+**Fixed: Create could wipe a description as it was typed.** The Create
+page asks, after it opens, whether there is an AI key and whether there
+is a house photo, and redraws itself when each answer comes. The
+description and the "Use AI" and "Design it for my house" boxes were
+only remembered at Make it, so anything typed or ticked before a late
+answer was wiped, and Make it then said "Describe the pattern first."
+On a fast computer the answers come before anyone can type. On GitHub's
+test machine they came in between, which failed the browser test on
+Dec 27 (4.45.38) and Dec 29. The first time was put down to a slow
+machine; that was wrong. What is typed and ticked is now kept across
+the redraw, and the cursor stays in the box. The test now forces the
+redraw at the worst moment.
+
 **Ended: the Intel Mac download** (`EaveLuxOS-macOS-Intel.dmg`, 4.10.1 to
 4.45.38), by the owner's decision.
 

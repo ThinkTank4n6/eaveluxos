@@ -1700,7 +1700,21 @@ VIEWS.create = async (opts = {}) => {
     if (dd) dd.onchange = () => { S.designDev = dd.value; render(); };
     if (D.paint) painterDraw(D);
   };
-  VIEWS.createRender = render;
+  // 4.45.39: late answers (is there an AI key, is there a house photo) and
+  // Paint bulbs redraw this page from D, which only learned the description
+  // and the two AI boxes at Make it. Typed or ticked before the answer came,
+  // they were wiped: "Describe the pattern first." (GitHub's browser test,
+  // Dec 27 and Dec 29, on its slower machine.)
+  VIEWS.createRender = () => {
+    const t = $('#tdesc'), a = $('#tai'), h = $('#thouse'), p = $('#thousepic'), typing = t && document.activeElement === t;
+    if (t) D.desc = t.value;
+    if (a) D.useAi = a.checked;
+    if (h) D.forHouse = h.checked;
+    if (p) D.housePic = p.checked;
+    render();
+    const n = $('#tdesc');
+    if (typing && n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+  };
   m.onkeydown = e => { if (e.key === 'Enter' && e.target.id === 'tdesc') { e.preventDefault(); const b = $('[data-tmake]'); if (b) b.click(); } };
   // "crimson", "FF1493", "255 20 147", or a pasted list of colors (3.20).
   const setFromText = text => {
