@@ -28,6 +28,16 @@ show ending, and lasted until the lights next came on.
   sent while the show still held the one connection the controller
   takes, so it went through Trimlight's cloud and left music mode on. The
   show is now ended first and the change goes over the home network.
+- A second program's review of this fix (EL39-01, confirmed here): when
+  that pattern couldn't be shown at the moment the show ended, "off" was
+  sent all the same and the app forgot the controller was still in music
+  mode, so nothing tried again. It is now remembered for each controller
+  by itself until a pattern does reach it over the home network: the
+  next "on" does, and so does the next "off" (Off pressed again, or Run
+  the schedule), which shows the pattern first. Nothing is tried later by
+  itself, so lights that are off never flash minutes afterwards, and an
+  Off is never held up or undone. The log says when it is waiting.
+  tests/repro_min_music_recovery_forgotten.py.
 - Not yet proven on a controller: that a pattern followed at once by
   "off" clears music mode as a pattern left showing does. One daytime
   show on 4.45.39 tells.
@@ -104,6 +114,9 @@ redraw at the worst moment.
 - Seven pieces of code nothing used were removed: controller.touch_override,
   schedule.load_config, lanlink.same_record, store.end_user_sessions,
   store.end_other_sessions, store.forget_devices, vault.MAX_FILE.
+- tests/test_sound49.py's page test failed here about one run in eight
+  ("never: length saved"): it typed the clip's length before the page
+  had redrawn itself after saving the start. It now waits for the redraw.
 - tests/test_audit44537.py ran six of its tests twice (two names left in
   the module); it no longer does.
 

@@ -23,6 +23,12 @@ class Repro(unittest.TestCase):
         self.assertTrue(run().startswith("BUG"), run())
         self.assertTrue(run("--fixed").startswith("OK"), run("--fixed"))
 
+    def test_el39_01_prints_bug_then_ok(self):
+        run = lambda *a: subprocess.run([sys.executable, str(ROOT / "tests" / "repro_min_music_recovery_forgotten.py"), *a],
+                                        capture_output=True, text=True, encoding="utf-8", timeout=30).stdout
+        self.assertTrue(run().startswith("BUG"), run())
+        self.assertTrue(run("--fixed").startswith("OK"), run("--fixed"))
+
 
 class AfterTheShow(Base):
     """The whole app, with nothing scheduled: off at any hour."""
@@ -103,6 +109,64 @@ class AfterTheShow(Base):
         self.off_again()
         self.assertIn(L.SUB_POWER, self.sent(n))
         self.assertNotIn(L.SUB_PREVIEW, self.sent(n))
+
+    def broken_then_mended(self, how):
+        """The show ends while no pattern can be shown; then it can."""
+        self.show()
+        real = self.c.lan.preview
+        self.c.lan.preview = how
+        with self.assertLogs("eaveluxos", "INFO") as lg:
+            self.app.musiclink({"op": "stop", "tab": "t1"})
+            self.off_again()
+        self.assertTrue(any("tried again at the next" in m for m in lg.output), lg.output)
+        self.assertEqual(self.c.after_music, {DEV: True}, "EL39-01: 4.45.39 as first sent forgot it here")
+        self.c.lan.preview = real
+
+    def test_el39_01_it_is_tried_again_at_the_next_off(self):
+        for how in (lambda dev, payload: False, lambda dev, payload: (_ for _ in ()).throw(RuntimeError("no"))):
+            with self.subTest(how=how):
+                self.broken_then_mended(how)
+                n = self.mark()
+                self.settle()
+                self.c.tick()
+                self.assertNotIn(L.SUB_PREVIEW, self.sent(n), "nothing by itself: lights that are off don't flash later")
+                n = self.mark()
+                self.c.manual(False)                      # Off pressed again
+                self.settle()
+                got = [k for k in self.sent(n) if k in (L.SUB_PREVIEW, L.SUB_POWER)]
+                self.assertEqual(got[:2], [L.SUB_PREVIEW, L.SUB_POWER], got)
+                self.assertEqual(self.c.after_music, {})
+                self.assertEqual(self.ctl.switch, 0, "and the lights stayed off")
+
+    def test_el39_01_or_the_next_on_settles_it(self):
+        self.broken_then_mended(lambda dev, payload: False)
+        self.c.manual(True, "christmas")
+        self.settle()
+        self.assertEqual(self.c.after_music, {})
+        n = self.mark()
+        self.set(False)
+        self.assertNotIn(L.SUB_PREVIEW, self.sent(n), "and the off after that is an ordinary one")
+
+    def test_el39_01_each_controller_by_itself(self):
+        """One reached, one not: only the one not reached is still listed."""
+        self.c.after_music = {DEV: True, "TL-OTHER": True}
+        self.c._sent(DEV, "pattern", True)
+        self.assertEqual(set(self.c.after_music), {"TL-OTHER"})
+        self.c._sent("TL-OTHER", "pattern", False)        # through the cloud: not known to end music mode
+        self.assertEqual(set(self.c.after_music), {"TL-OTHER"})
+        self.c._sent("TL-OTHER", "switch", True)
+        self.assertEqual(set(self.c.after_music), {"TL-OTHER"})
+
+    def test_el39_01_with_no_home_network_nothing_is_kept_waiting(self):
+        self.show()
+        self.app.musiclink({"op": "stop", "tab": "t1"})
+        self.off_again()
+        self.c.after_music = {DEV: True}
+        lan, self.c.lan = self.c.lan, None
+        self.addCleanup(setattr, self.c, "lan", lan)
+        self.c.manual(False)
+        self.settle()
+        self.assertEqual(self.c.after_music, {})
 
     def test_a_controller_left_off_through_the_show_is_not_flashed(self):
         self.show()

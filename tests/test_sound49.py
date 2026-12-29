@@ -303,13 +303,19 @@ class Browser(TwoBase):
                     pg.locator(".soundrow").screenshot(path=f"{self.SHOTS}/sound-390.png")
                 continue
             pg.wait_for_selector("[data-gdsndsecs]")
-            pg.fill("[data-gdsndstart]", "3")
-            pg.dispatch_event("[data-gdsndstart]", "change")
-            until(lambda: team()["sound"]["start"] == 3, "start saved")
-            pg.wait_for_selector("[data-gdsndsecs]")
-            pg.fill("[data-gdsndsecs]", "15")
-            pg.dispatch_event("[data-gdsndsecs]", "change")
-            until(lambda: team()["sound"]["seconds"] == 15, "length saved")
+
+            def change(sel, value, saved, what):
+                # 4.45.39: the page redraws itself once a change is saved. The
+                # next box was sometimes filled in before that redraw (this
+                # computer, Dec 29: "never: length saved", about 1 run in 8),
+                # which put the old number back. Wait for the redrawn box.
+                pg.evaluate("s => { document.querySelector(s).dataset.old = '1'; }", sel)
+                pg.fill(sel, value)
+                pg.dispatch_event(sel, "change")
+                until(saved, what)
+                pg.wait_for_selector(f"{sel}:not([data-old])")
+            change("[data-gdsndstart]", "3", lambda: team()["sound"]["start"] == 3, "start saved")
+            change("[data-gdsndsecs]", "15", lambda: team()["sound"]["seconds"] == 15, "length saved")
             pg.click("[data-gdsndpc]")
             until(lambda: played == [15.0], "played on the app computer")
             with pg.expect_response(lambda r: "api/sound/clip" in r.url) as got:

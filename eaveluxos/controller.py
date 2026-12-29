@@ -211,7 +211,9 @@ class Controller:
         self.noted_path = os.path.join(str(data_dir), "holiday-noted.txt") if data_dir else None
         self.alert_dismissed: dict = self._load_dismissed()   # warning name (lower) -> when dismissed (epoch)
         self.music = None                     # music show from the button: {"until": dt | None, "since": dt}
-        self.after_music = False              # 4.45.39: a music show was the last thing on the lights
+        # 4.45.39: controllers a music show may have left in music mode, each
+        # with whether a pattern has been tried on it since (_leave_music)
+        self.after_music: dict[str, bool] = {}
         self.end_show = None                  # 4.45.39 (server): ends a show from this computer still winding down
         self.holiday_noted = None             # the day the morning holiday note was written (3.19)
         self.music_skipped = None             # key of a show night stopped early (don't restart it)
@@ -977,6 +979,8 @@ class Controller:
             self.lan_sent.pop(dev, None)
         self.cloud_seen.pop(dev, None)        # 4.16.6: the next read-back is the new baseline
         self.cloud_moving.pop(dev, None)
+        if what == "pattern" and local:
+            self.after_music.pop(dev, None)   # 4.45.39: a pattern over the home network ends music mode
 
     def _fade(self, dev: str, old, new, seconds: float):
         """4.19: a fade over the home network before the new pattern (or the
@@ -1091,10 +1095,10 @@ class Controller:
         return {"ok": True}
 
     def _apply(self, on: bool, effect, levels: dict | None = None, timer_off: bool = False, delegated: bool = False,
-               skip=frozenset(), fade: float = 0, wish=None, leave_music: bool = False):
+               skip=frozenset(), fade: float = 0, wish=None):
         """timer_off: when off, use Timer mode (safety net) instead of Off.
-        leave_music (4.45.39): a music show was the last thing on the lights;
-        when they go off, a pattern is shown first (_leave_music).
+        4.45.39: a controller a music show may have left in music mode
+        (after_music) is shown a pattern before it goes off (_leave_music).
         delegated: lights on, run by the controller's own timer (Timer mode).
         Returns whether the controllers are now switched on by this app; the
         caller records it (with applied_key) under the lock."""
@@ -1129,10 +1133,17 @@ class Controller:
                 # A split pattern can leave a controller off (3.17).
                 if fade and was_on:
                     self._fade(dev, prev, None, fade)       # 4.19: fade out first
-                if leave_music and self.lan_state.get(dev) != 0:
-                    # (not a controller this app switched off and left off: it
-                    # wasn't in the show, and a pattern would only flash it)
-                    self._leave_music(dev)
+                tried = self.after_music.get(dev)       # (.get, .pop: a preview on another thread can clear it)
+                if tried is not None:
+                    if self.lan is None or (not tried and self.lan_state.get(dev) == 0):
+                        # Nothing to do that way, or (at the first "off" after
+                        # the show) a controller this app had switched off and
+                        # left off: it wasn't in the show, and a pattern would
+                        # only flash it.
+                        self.after_music.pop(dev, None)
+                    else:
+                        self.after_music[dev] = True
+                        self._leave_music(dev)      # (stays listed until a pattern does get there)
                 self._switch(dev, 2 if timer_off else 0)
                 some_off = True
                 continue
@@ -1193,6 +1204,14 @@ class Controller:
     # time. So when the lights go off after a show, a pattern goes first:
     # the one the On button would show, live over the home network (nothing
     # is saved, nothing goes through the cloud). It shows for about a second.
+    #
+    # A second program's review of 4.45.39 (EL39-01): when that pattern
+    # couldn't be shown, "off" went all the same (as it must) and the app
+    # forgot the controller was still in music mode. It is now kept, for each
+    # controller by itself, until a pattern does reach it over the home
+    # network: the next "on", or the next "off" (Off pressed again, Run the
+    # schedule), which tries the pattern again first. Nothing is tried later
+    # by itself: lights that are off don't flash minutes afterwards.
     def _leave_music(self, dev: str):
         try:
             part = self.cfg.effects[self.default_on_effect(dev)].for_device(dev)
@@ -1200,10 +1219,12 @@ class Controller:
                 self.lan.show(dev, int(self._saved_effect(dev, part).get("id"))) if part.kind == "saved"
                 else self.lan.preview(dev, dict(part.payload)))
         except Exception as e:      # no pattern to show, or it can't be read: "off" is still sent
-            log.info("After the music show, no pattern could be shown before \"off\": %s", e)
+            log.info("After the music show, no pattern could be shown before \"off\" (%s). "
+                     "It is tried again at the next \"off\"; the next \"on\" does it too.", e)
             return
         if not done:
-            log.info("After the music show, no pattern could be shown over the home network before \"off\".")
+            log.info("After the music show, no pattern could be shown over the home network before \"off\". "
+                     "It is tried again at the next \"off\"; the next \"on\" does it too.")
             return
         self._sent(dev, "pattern", True)
         log.info("After the music show a pattern was shown for a moment before \"off\", so the controller "
@@ -1569,7 +1590,7 @@ class Controller:
                 for d in list(self.switch_check):
                     self._confirm_dropped(d)
                 if t.reason == "music":
-                    self.after_music = True      # 4.45.39: see _leave_music
+                    self.after_music.update((d["deviceId"], False) for d in self.devices)      # 4.45.39: see _leave_music
                 with self.lock:
                     if self.apply_gen == gen:
                         self.applied_key = t.key
@@ -1607,9 +1628,7 @@ class Controller:
                         self.end_show()
                     with newer.scope(lambda: (self.apply_gen, self.change_gen) != (gen, wish)):
                         switched_on = self._apply(t.on, t.effect, t.levels, timer_off=t.key == "off|timer",
-                                                  delegated=t.delegated, skip=skip, fade=fade, wish=(gen, wish),
-                                                  leave_music=self.after_music)
-                    self.after_music = False
+                                                  delegated=t.delegated, skip=skip, fade=fade, wish=(gen, wish))
                     with self.lock:
                         if self.apply_gen == gen:
                             self.applied_key = t.key

@@ -3425,7 +3425,10 @@ same router, or devices the router can reach directly).
    the show ends the schedule decides again, so they go back off. Just
    before they do, a pattern shows for about a second (4.45.39): that takes
    the controller out of music mode. Left in it, Trimlight's cloud could not
-   read the controller until the lights next came on.
+   read the controller until the lights next came on. If the pattern can't
+   be shown just then (the log says so), pressing **Lights off** again, or
+   **Run the schedule**, tries it again; the next time the lights come on
+   settles it too.
    Music pattern and Sensitivity can be changed while it runs. If **Start the
    show** is grayed out, the line under it says why (no address yet, a show
    already on, or a page that can't hear sound). One page runs the show at a
