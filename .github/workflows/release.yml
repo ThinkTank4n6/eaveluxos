@@ -20,7 +20,11 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        # The Mac download is for Apple silicon, and pull requests are tested on an Intel Mac.
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -29,7 +33,7 @@ jobs:
       - run: python -m pip install tzdata cryptography certifi pillow
       - run: python -m unittest
   # 4.45.40 (a second program's review of 4.45.39, EL39-02): the job above
-  # tests on Linux only. Windows, the Mac and the pages in a browser are
+  # tests on Linux and an Apple silicon Mac only. Windows and the pages in a browser are
   # tested by the Tests workflow on every push, and nothing made a release
   # wait for it: 4.45.38 was tagged while its browser test was failing on a
   # real fault (the Create page). Nothing is built now unless Tests has

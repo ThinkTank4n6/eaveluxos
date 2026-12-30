@@ -95,7 +95,7 @@ class WorkflowVersionTests(unittest.TestCase):
         it doesn't fail the run."""
         wf = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
         job = wf.split("\n  mac-two-controllers:\n", 1)[1]
-        self.assertIn("runs-on: macos-15", job)
+        self.assertRegex(job, r"runs-on: .*macos-15")
         for addr in ("127.0.0.2", "127.0.0.3"):
             self.assertIn(f"sudo ifconfig lo0 alias {addr} up", job)
         self.assertLess(job.index("ifconfig lo0 alias"), job.index("python -m unittest -v"), "the addresses first")
@@ -108,6 +108,13 @@ class WorkflowVersionTests(unittest.TestCase):
         for system in ("ubuntu-", "windows-", "macos-"):
             with self.subTest(system=system):
                 self.assertIn(system, line)
+
+    def test_a_release_waits_for_an_apple_silicon_mac(self):
+        """Pull requests are tested on an Intel Mac; the Mac download is for Apple silicon."""
+        wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        job = wf.split("\n  test:\n", 1)[1].split("\n  tested:\n", 1)[0]
+        self.assertIn("os: [ubuntu-24.04, macos-15]", job)
+        self.assertIn("runs-on: ${{ matrix.os }}", job)
 
     def test_no_moving_ubuntu_label(self):
         # ubuntu-latest moves to a new Ubuntu without warning; Python builds can lag behind it.
