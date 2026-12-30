@@ -1,0 +1,80 @@
+# Sends the iPhone app (mobile/) to TestFlight. Runs only when someone adds the
+# "testflight" label to a pull request, or by hand from the Actions page.
+# Needs the secrets APPLE_TEAM_ID, APPLE_API_ISSUER_ID, APPLE_API_KEY_ID and
+# APPLE_API_KEY (see mobile/README.md).
+name: TestFlight
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'testflight'
+    runs-on: macos-26-intel      # GitHub is often out of the newer Macs
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install briefcase==0.4.8 pillow && python icons.py
+      - run: bash briefcase-intel.sh
+      # Apple takes each build number once.
+      - run: briefcase create iOS --no-input -C 'build="${{ github.run_number }}"'
+      # Not signed here: the next job signs it. The dash gives the Python parts
+      # the stand-in signature that their build script asks for.
+      - run: |
+          xcodebuild archive -project build/eaveluxos_mobile/ios/xcode/EaveLuxOS.xcodeproj -scheme EaveLuxOS \
+            -configuration Release -destination generic/platform=iOS -archivePath EaveLuxOS.xcarchive -quiet \
+            CODE_SIGNING_ALLOWED=NO EXPANDED_CODE_SIGN_IDENTITY=-
+          plutil -p EaveLuxOS.xcarchive/Info.plist
+          plutil -p EaveLuxOS.xcarchive/Products/Applications/EaveLuxOS.app/Info.plist
+          tar -cf EaveLuxOS.xcarchive.tar EaveLuxOS.xcarchive
+      - uses: actions/upload-artifact@v6
+        with:
+          name: iPhone-archive
+          path: mobile/EaveLuxOS.xcarchive.tar
+  # A job of its own, so that nothing downloaded for the build runs next to the key.
+  upload:
+    needs: build
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: iPhone-archive
+      - name: Sign it and send it to Apple
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          for v in TEAM ISSUER KEY_ID KEY; do
+            [ -n "${!v}" ] || { echo "::error::The $v secret isn't in GitHub yet (mobile/README.md)."; exit 1; }
+          done
+          tar -xf EaveLuxOS.xcarchive.tar
+          (umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/key.p8")
+          trap 'rm -f "$RUNNER_TEMP/key.p8"' EXIT
+          plutil -create xml1 export.plist
+          plutil -insert method -string app-store-connect export.plist
+          plutil -insert destination -string export export.plist
+          plutil -insert signingStyle -string automatic export.plist
+          plutil -insert teamID -string "$(tr -d '[:space:]' <<< "$TEAM")" export.plist
+          send() {
+            xcodebuild -exportArchive -archivePath EaveLuxOS.xcarchive -exportOptionsPlist export.plist -exportPath "$1" \
+              -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" \
+              -authenticationKeyID "$(tr -d '[:space:]' <<< "$KEY_ID")" \
+              -authenticationKeyIssuerID "$(tr -d '[:space:]' <<< "$ISSUER")"
+          }
+          # First only here: without its own name in the signature the app can't use the iPhone's Keychain.
+          send look; unzip -q look/*.ipa -d look
+          codesign -d --entitlements - --xml look/Payload/EaveLuxOS.app > look/rights.plist
+          plutil -extract application-identifier raw look/rights.plist | grep -q 'com.thinktankforensics.eaveluxos-mobile$'
+          plutil -replace destination -string upload export.plist
+          send out

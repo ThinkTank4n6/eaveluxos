@@ -18,7 +18,7 @@ NODE24 = {"actions/checkout": 5, "actions/setup-python": 6, "actions/upload-arti
 class WorkflowVersionTests(unittest.TestCase):
     def test_found_the_workflows(self):
         self.assertEqual({p.name for p in WORKFLOWS}, {"release.yml", "tests.yml", "security.yml", "check.yml", "index.yml",
-                                                     "from-issue.yml"})
+                                                     "from-issue.yml", "mobile.yml", "testflight.yml"})
 
     def test_every_action_runs_on_node_24(self):
         seen = set()
@@ -68,6 +68,17 @@ class WorkflowVersionTests(unittest.TestCase):
         req = (ROOT / "packaging" / "requirements-release.txt").read_text(encoding="utf-8")
         self.assertIn("pillow==13.0.0", req, "when Pillow moves, take --ignore-vuln GHSA-rr9w-vmjp-9cg9 out of security.yml")
 
+    def test_the_apple_key_stays_in_its_own_job(self):
+        """The key can change the whole Apple account: no downloaded package runs beside it."""
+        wf = (ROOT / ".github" / "workflows" / "testflight.yml").read_text(encoding="utf-8")
+        build, upload = wf.split("\n  upload:\n", 1)
+        self.assertNotIn("secrets.", build)
+        self.assertEqual(upload.count("secrets.APPLE_"), 4)
+        self.assertNotIn("pip", upload)
+        self.assertNotIn("checkout", upload)
+        self.assertIn("types: [labeled]", build)
+        self.assertNotIn("pull_request_target", wf)
+
     def test_the_browser_job_counts(self):
         """4.45.30: the page tests fail the run (the second audit's EL-10)."""
         wf = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
@@ -84,7 +95,7 @@ class WorkflowVersionTests(unittest.TestCase):
         it doesn't fail the run."""
         wf = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
         job = wf.split("\n  mac-two-controllers:\n", 1)[1]
-        self.assertIn("runs-on: macos-15", job)
+        self.assertRegex(job, r"runs-on: .*macos-15")
         for addr in ("127.0.0.2", "127.0.0.3"):
             self.assertIn(f"sudo ifconfig lo0 alias {addr} up", job)
         self.assertLess(job.index("ifconfig lo0 alias"), job.index("python -m unittest -v"), "the addresses first")
@@ -97,6 +108,13 @@ class WorkflowVersionTests(unittest.TestCase):
         for system in ("ubuntu-", "windows-", "macos-"):
             with self.subTest(system=system):
                 self.assertIn(system, line)
+
+    def test_a_release_waits_for_an_apple_silicon_mac(self):
+        """Pull requests are tested on an Intel Mac; the Mac download is for Apple silicon."""
+        wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        job = wf.split("\n  test:\n", 1)[1].split("\n  tested:\n", 1)[0]
+        self.assertIn("os: [ubuntu-24.04, macos-15]", job)
+        self.assertIn("runs-on: ${{ matrix.os }}", job)
 
     def test_no_moving_ubuntu_label(self):
         # ubuntu-latest moves to a new Ubuntu without warning; Python builds can lag behind it.

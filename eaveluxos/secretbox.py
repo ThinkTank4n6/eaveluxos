@@ -19,6 +19,8 @@ such as malware running as your user. Keep the data folder private.
 
 AES needs the "cryptography" package. Without it the app keeps working and
 stores values as before, and the app shows a warning asking to install it.
+The iPhone and Android apps have no such package; they set PHONE_KEY, which
+encrypts with a key kept by the phone itself (mobile/).
 """
 import base64
 import binascii
@@ -31,6 +33,7 @@ except ImportError:  # pragma: no cover - depends on the computer
     AESGCM = None
 
 PREFIX = "enc1:"
+PHONE_KEY = None      # in the phone apps: has AESGCM's encrypt and decrypt (keystore.py)
 KEY_ENV = "EAVELUXOS_SECRET_KEY"
 
 
@@ -81,9 +84,9 @@ def load_key(data_dir: Path, restrict=None, create: bool = True) -> bytes | None
 
 
 class SecretBox:
-    def __init__(self, key: bytes | None):
+    def __init__(self, key: bytes | None, aead=None):
         self.key = key
-        self.aead = AESGCM(key) if (key and AESGCM) else None
+        self.aead = aead or (AESGCM(key) if (key and AESGCM) else None)
 
     @property
     def active(self) -> bool:

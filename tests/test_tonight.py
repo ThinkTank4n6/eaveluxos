@@ -61,7 +61,8 @@ class Tonight(unittest.TestCase):
     def test_screen(self):
         js = (Path(__file__).resolve().parent.parent / "eaveluxos" / "static" / "app.js").read_text(encoding="utf-8")
         self.assertIn("function tonightPanel", js)
-        self.assertIn("${tonightPanel(st)}", js)
+        # A phone whose schedule is paused has no countdown: it would promise something that won't happen.
+        self.assertIn("${S.session?.setup?.phone_app && st.target?.reason === 'paused' ? '' : tonightPanel(st)}", js)
 
 
 if __name__ == "__main__":

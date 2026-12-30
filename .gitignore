@@ -34,3 +34,8 @@ dist/
 # Your own files kept next to the code (downloads from Claude, notes): never
 # part of the project, so tests and releases don't pick them up (4.0.2).
 Claude outputs/
+
+# The phone apps' generated icons and logs (mobile/)
+mobile/icons/
+mobile/logs/
+mobile/shots/

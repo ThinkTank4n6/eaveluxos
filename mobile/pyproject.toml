@@ -1,0 +1,35 @@
+# The iPhone and Android apps, built with BeeWare Briefcase (see README.md).
+[tool.briefcase]
+project_name = "EaveLuxOS"
+bundle = "com.thinktankforensics"
+version = "0.1.0"
+url = "https://github.com/ThinkTank4n6/eaveluxos"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Christopher A. Tankelewicz", email = "319520761+ThinkTank4n6@users.noreply.github.com"}]
+
+[tool.briefcase.app.eaveluxos_mobile]
+formal_name = "EaveLuxOS"
+description = "Control Trimlight Edge lights"
+icon = "icons/icon"
+# EaveLuxOS itself goes in unchanged.
+sources = ["src/eaveluxos_mobile", "../eaveluxos", "../MANUAL.md", "../LICENSE"]
+requires = ["certifi", "tzdata", "pillow"]
+
+[tool.briefcase.app.eaveluxos_mobile.iOS]
+requires = ["toga-iOS~=0.6.0"]
+info.NSLocalNetworkUsageDescription = "EaveLuxOS talks to your light controller on your home Wi-Fi."
+info.NSAppTransportSecurity.NSAllowsLocalNetworking = true
+info.NSCameraUsageDescription = "For photos of your house and scanning share codes."
+info.NSPhotoLibraryUsageDescription = "For photos of your house."
+
+[tool.briefcase.app.eaveluxos_mobile.android]
+requires = ["toga-android~=0.6.0"]
+base_theme = "Theme.Material3.DayNight"
+build_gradle_dependencies = ["com.google.android.material:material:1.13.0", "androidx.webkit:webkit:1.15.0"]
+# So links to other sites can open in the phone's browser (app.py).
+build_gradle_extra_content = """
+chaquopy.defaultConfig.staticProxy("toga_android.widgets.internal.webview")
+"""
+# shortcut: Android 17 (37) asks permission for the home network; the app must ask for it before this goes up.
+target_os_version = "36"

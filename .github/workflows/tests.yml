@@ -17,14 +17,17 @@ jobs:
       matrix:
         # Windows: the app's most common home. macOS (4.7.2): the Mac build was
         # made but never tested; this also checks keep-awake on a real Mac.
-        os: [ubuntu-24.04, windows-latest, macos-15]
+        # Pull requests use an Intel Mac: GitHub is often out of Apple silicon ones
+        # and then cancels the job. Main, every night and each release use Apple silicon.
+        os: [ubuntu-24.04, windows-latest, "${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: python -m pip install tzdata cryptography certifi pillow
+      # (--prefer-binary: the newest cryptography has no ready-made build for Intel Macs)
+      - run: python -m pip install --prefer-binary tzdata cryptography certifi pillow
       - run: python -m unittest -v
   # 4.45.21: the page tests need a browser, which the three jobs above don't
   # have (they skip those tests). This job runs everything once more on Linux
@@ -50,14 +53,15 @@ jobs:
   # (the line under runs-on), as the browser job began. When it has passed on
   # GitHub, take that line out, and these tests count like the rest.
   mac-two-controllers:
-    runs-on: macos-15
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
     continue-on-error: true
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: python -m pip install tzdata cryptography certifi pillow
+      # (--prefer-binary: the newest cryptography has no ready-made build for Intel Macs)
+      - run: python -m pip install --prefer-binary tzdata cryptography certifi pillow
       - name: Loopback addresses for the pretend controllers
         run: |
           sudo ifconfig lo0 alias 127.0.0.2 up

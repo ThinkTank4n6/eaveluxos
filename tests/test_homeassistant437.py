@@ -78,7 +78,8 @@ class Bridge(unittest.TestCase):
     def connected(self):
         self.b.start()
         self.assertTrue(wait(lambda: self.b.st["connected"]), self.b.st)
-        self.assertTrue(wait(lambda: f"{self.b.base}/house/state" in self.broker.retained))
+        # sent after the house's and the schedule's, so those are there too (a slow Mac caught it halfway)
+        self.assertTrue(wait(lambda: f"{self.b.base}/showing" in self.broker.retained))
 
     def config(self, kind, oid):
         return json.loads(self.broker.retained[f"homeassistant/{kind}/{self.b.node}/{oid}/config"])
