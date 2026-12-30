@@ -64,7 +64,7 @@ class Commands(ServerBase):
             self.app.ctrl._switch(DEV, 0)
             self.app.ctrl._show_saved(DEV, 12)
         self.assertEqual([r.getMessage() for r in cm.records],
-                         ["Over the home network (127.0.0.1): lights off.",
+                         ["Over the home network (127.0.0.1): sent \"lights off\".",
                           "Over the home network (127.0.0.1): showed saved pattern 12."])
 
     def test_timer_mode_always_through_the_cloud(self):

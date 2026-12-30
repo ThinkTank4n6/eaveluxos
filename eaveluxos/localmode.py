@@ -588,6 +588,7 @@ class Commands:
     SETTLE = 20
     AGAIN_AT = (8.0, 16.0)
     AGAIN_WAIT = 7.0                        # how long that pattern waits for the connection (4.45.35)
+    dark = None                             # dark(dev): the controller says off when its colors were due again (4.45.41)
     TIMER = threading.Timer               # (tests: see tests/__init__.py)
     SAY_AGAIN = 3600                        # during a stretch of failures, a reminder this often
     LOOKS_FOR = 600                         # a look not on the controller: don't read it again for 10 minutes
@@ -685,7 +686,8 @@ class Commands:
         done = self._do(dev, lambda link: link.power(on) or True) is True
         if done:                        # each one in the log, so it can be seen working (4.4.1)
             self.power_sent[dev] = pg   # (its own number: Quit's hand-over right after it makes a check of it stale)
-            log.info("Over the home network (%s): lights %s.", self.host(dev), "on" if on else "off")
+            # 4.45.41 (Chris, Dec 30): this read "lights on." while they were dark. It is only ever what was sent.
+            log.info("Over the home network (%s): sent \"lights %s\".", self.host(dev), "on" if on else "off")
             if on:
                 self.on_at[dev] = (time.monotonic(), g)
             else:
@@ -725,13 +727,13 @@ class Commands:
         self.trouble.pop(dev, None)
         return True
 
-    def _once(self, dev, fn):
+    def _once(self, dev, fn, wait: float = 3):
         """4.45.35: (what fn(link) returned, why), on one connection and
         without a second try. For questions only (nothing is changed), where
         no answer must not count as a failure of the home network: the
         on/off check's first two questions and the report for the log. why:
         "" (answered), "busy" (not asked), "ignored" (asked, no usable answer)."""
-        if not self.usable(dev) or not self.io.acquire(timeout=3):
+        if not self.usable(dev) or not self.io.acquire(timeout=wait):
             return None, "busy"
         try:
             if self.blocked() or self._held(dev):
@@ -801,11 +803,19 @@ class Commands:
         self.gen[dev] = self.gen.get(dev, 0) + 1
         return self.gen[dev]
 
-    def _again_after_on(self, dev, send, what: str):
+    # 4.45.41 (Chris, Dec 30, three Wireshark captures): his controller
+    # refused "on" on 8 of 11 presses. Every "on" that didn't stick had a LIVE
+    # pattern (not a saved one, shown by number) sent between it and the
+    # controller's answer; "on" alone stuck each time. Sending the live
+    # pattern again blindly, 8 and 16 seconds on, was part of it. So a live
+    # pattern is now sent again only when the controller itself says its
+    # lights are on, asked on the same connection just before.
+    def _again_after_on(self, dev, send, what: str, live: bool = False):
         """4.34.5: right after "on", send this pattern again once the
         controller has finished starting (see AGAIN_AT). `send(link)` sends
         it on a connection. Nothing is sent again if anything else was sent
-        to this controller since."""
+        to this controller since. live: only while the controller says it's
+        on; and it is asked once more after the last one."""
         on = self.on_at.get(dev)
         if on is None:
             return
@@ -814,6 +824,17 @@ class Commands:
         if since > self.SETTLE:
             return
         g = self._bump(dev)
+        times = self.AGAIN_AT + ((self.AGAIN_AT[-1] * 1.5,) if live else ())
+
+        def ask(link, last):
+            if self.gen.get(dev) != g:
+                return None
+            sw = self._switch_kept(dev, link)
+            if self.gen.get(dev) != g:
+                return None                     # something newer was sent while it was being asked
+            if sw == 1 and not last:
+                send(link)
+            return sw
 
         def again(n):
             if self.gen.get(dev) != g:
@@ -825,15 +846,30 @@ class Commands:
             # do. Since 4.45.33 the controller is asked about the "on" 5
             # seconds after it; when it ignores that question the connection
             # is held for some seconds, and this pattern was then skipped.
-            if self._do(dev, lambda link: self.gen.get(dev) == g and (send(link) or True), wait=self.AGAIN_WAIT) is True \
-                    and n == 0:
+            if live:
+                last = n == len(self.AGAIN_AT)
+                sw, _ = self._once(dev, lambda link: ask(link, last), wait=self.AGAIN_WAIT)
+                if sw == 0 and self.dark is not None:
+                    self.dark(dev)
+                done = sw == 1
+            else:
+                done = self._do(dev, lambda link: self.gen.get(dev) == g and (send(link) or True), wait=self.AGAIN_WAIT) is True
+            if done and n == 0:
                 log.info("Over the home network (%s): sent %s again as the controller finished starting "
                          "(it can bring back its last pattern then).", self.host(dev), what)
 
-        for n, t in enumerate(self.AGAIN_AT):
+        for n, t in enumerate(times):
             tm = self.timer(max(0.0, t - since), again, args=(n,))
             tm.daemon = True
             tm.start()
+
+    def look_again(self, dev, payload: dict, late: bool = False):
+        """4.45.41: a live pattern was sent before "on": send it again while
+        the controller settles, as any pattern right after "on" (4.34.5).
+        late: the controller has only just come on, so count from now."""
+        if late:
+            self.on_at[dev] = (time.monotonic(), self.gen.get(dev, 0))
+        self._again_after_on(dev, lambda link: link.preview(payload), "the pattern", live=True)
 
     def timer_mode(self, dev) -> bool:
         """4.17: the controller's own timers take over (on Quit, when asked)."""
@@ -853,6 +889,26 @@ class Commands:
             self._again_after_on(dev, lambda link: link.show_saved(pid), f"saved pattern {pid}")
         return done
 
+    def _read_looks(self, dev, link):
+        st = link.state(self.now())
+        known = {}
+        for p in st["patterns"]:
+            known.setdefault(_look(p), []).append(p)
+        self.looks[dev] = (time.monotonic(), known)
+        return st, known
+
+    def holds(self, dev, payload: dict) -> bool:
+        """4.45.41: does the controller hold a saved pattern that looks like
+        this one (show_like then shows it by number)? Read at most once in
+        LOOKS_FOR; False when it isn't there or the controller didn't say."""
+        want = look_of(payload)
+        if want is None:
+            return False
+        at, known = self.looks.get(dev, (None, None))
+        if known is None or (want not in known and time.monotonic() - at >= self.LOOKS_FOR):
+            known = self._once(dev, lambda link: self._read_looks(dev, link)[1])[0]
+        return want in (known or ())
+
     def show_like(self, dev, payload: dict, name: str | None = None):
         """Show the pattern saved on the controller that looks exactly like
         this one, by its number (4.4.2), so this app's own copies of the
@@ -867,11 +923,7 @@ class Commands:
             return None                     # not on the controller a few minutes ago: don't read again
 
         def fn(link):
-            st = link.state(self.now())
-            known = {}
-            for p in st["patterns"]:
-                known.setdefault(_look(p), []).append(p)
-            self.looks[dev] = (time.monotonic(), known)
+            st, known = self._read_looks(dev, link)
             pid = pick_same_look(known.get(want) or [], name, st.get("effects"))
             if pid:
                 link.show_saved(pid)
@@ -901,7 +953,7 @@ class Commands:
                     else "a pattern of this app's")
             log.info("Over the home network (%s): showed %s, brightness %s, speed %s.", self.host(dev), what,
                      payload.get("brightness"), payload.get("speed"))
-            self._again_after_on(dev, lambda link: link.preview(payload), "the pattern")
+            self._again_after_on(dev, lambda link: link.preview(payload), "the pattern", live=True)
         return done
 
     def fade(self, dev, frames: list, every: float, sleep=None, cancel=None) -> bool:
@@ -974,7 +1026,7 @@ class Commands:
             log.info("Over the home network: started %d controllers together.", len(done))
             for dev, payload in items:
                 if dev in done:
-                    self._again_after_on(dev, lambda link, p=payload: link.preview(p), "the pattern")
+                    self._again_after_on(dev, lambda link, p=payload: link.preview(p), "the pattern", live=True)
         return done
 
     def switch(self, dev):

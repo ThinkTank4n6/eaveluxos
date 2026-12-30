@@ -1,5 +1,57 @@
 # Changelog
 
+## 4.45.41: the pattern first, "on" last, and a page that waits for the controller
+
+**Fixed (to be tried on the owner's controller before release): Off, then a
+pattern, and the lights stayed dark.** The owner's report, Dec 30: Off, then
+Flyers colors, and nothing lit, while a pattern saved on the controller lit
+it every time. Three network captures and his log from Dec 24 to 30 show
+why. Counted in that log, lights off and then "on":
+
+- followed by a live pattern (one of the app's own): refused 30 times of 45;
+- followed by a pattern saved on the controller, shown by its number:
+  refused 0 times of 13.
+
+In the captures every "on" that didn't last had a live pattern between it
+and the controller's next answer, and "on" alone lasted each time, for this
+app and for Trimlight's. The app sent the live pattern right after "on",
+then again 8 and 16 seconds later, and once more with each retry, so it kept
+undoing its own "on". (The bytes themselves are the same as Trimlight's
+app sends; the order is what differed.) What changes:
+
+- **The live pattern goes first, then "on", last and alone.** The
+  controller keeps a live pattern sent while it is off: twice that day a
+  later "on" by itself lit Flyers, sent before it.
+- **While the controller says off, only "on" is sent again**, never the
+  pattern. It is asked after 2, 6 and 14 seconds (5, 11 and 20 before).
+- **The pattern sent again 8 and 16 seconds after "on"** (4.34.5: a
+  controller can bring back its last pattern as it starts) goes only if the
+  controller, asked just before on the same connection, says it is on. It
+  is asked once more at 24 seconds. If it had said on and now says off,
+  "on" goes once more by itself, with no pattern after it.
+- A pattern saved on the controller, a split pattern and a fade in from
+  dark go in the same order as before.
+
+Not covered: "off" refused (3 times of 25 with the lights on, each 7 to 9
+seconds after "on"; the cause isn't known, and it is sent again as before);
+a controller that says on while its lights are dark; and a fade in from
+dark, where the pattern still follows "on" (if that is refused, "on" alone
+now follows).
+
+**Fixed: the page and the log said "on" for what was only sent.**
+
+- The header and Home's headline say **Checking** after a press, and
+  **Lights on** or **Lights off** only once the controller has said so. If
+  it says otherwise: **The lights may not be on**. If it couldn't be asked:
+  **Lights on, not confirmed**. The same line is on Schedule and Quick.
+- While a check runs the page reads the answer every 2 seconds (it waited
+  up to half a minute on Home and a minute elsewhere). Only the words
+  change; the page isn't redrawn.
+- Pressing a pattern or Off on Home, or Run the schedule, now updates the
+  header too; it kept its old words until the next regular read.
+- The log says *sent "lights on"* and Activity *Sent: lights on (…)*. The
+  log's *confirmed its lights are on* is the controller's own answer.
+
 ## 4.45.40: evidence when the controller refuses "on", and typing that survives a redraw
 
 **Not fixed, and now measured: the controller that refuses "on".** The

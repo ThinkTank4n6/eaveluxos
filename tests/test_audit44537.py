@@ -152,8 +152,8 @@ class HomeSays(unittest.TestCase):
 
     def subs(self, cases):
         src = (HERE.parent / "eaveluxos" / "static" / "app.js").read_text(encoding="utf-8")
-        i = src.index("function stateLine(st) {")
-        fn = src[i:src.index("return { head, sub };", i)] + "return { head, sub }; }"
+        i, k = src.index("function stateLine(st) {"), src.index("function lightsCheck(st) {")      # (4.45.41)
+        fn = src[k:src.index("\n}", k)] + "\n}\n" + src[i:src.index("return { head, sub };", i)] + "return { head, sub }; }"
         js = ("const ctlList = () => [];\n" + fn + "\nconsole.log(JSON.stringify(JSON.parse(process.argv[1]).map(c => stateLine(c).sub)))")
         out = subprocess.run(["node", "-e", js, json.dumps(cases)], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)

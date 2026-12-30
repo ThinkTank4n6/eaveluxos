@@ -32,6 +32,7 @@
 
   // What's new, newest first. tut: the tutorial that shows it (or null).
   const NEWS = [
+    { v: '4.45.41', items: [['Lights that stayed dark when a pattern was pressed soon after Off: the pattern is now sent first and \u201con\u201d last; the page says \u201cChecking\u201d until the controller itself says the lights are on or off', null]] },
     { v: '4.45.40', items: [['The header says \u201cNot confirmed\u201d when the controller answers otherwise, and the log keeps what it reported; what you are typing survives the page redrawing itself', null]] },
     { v: '4.45.39', items: [['After a music show that ends with the lights going off, a pattern shows for a second before \u201coff\u201d, so Trimlight\u2019s cloud can still read the controller; a second new device within a minute gets its own alert', null]] },
     { v: '4.45.38', items: [['Music from this computer switches the lights on for the show when they are off; a sign-in from a new device is reported; Editors and Viewers can be given hours (Setup \u203a Accounts & access)', null]] },

@@ -824,6 +824,7 @@ class App:
                     host=self._lan_address, io=self.lan_io,      # 4.5: each controller at its own address
                     blocked=lambda: self.lanshow.running() or self.local_busy.locked(), now=self.controller_now,
                     held=self._zones_hold)                       # 4.45.35
+                self.ctrl.lan.dark = self.ctrl.went_dark         # 4.45.41
                 # 4.45.34: for the on/off check (controller._confirm_step): Music zones count too
                 # (4.45.37, EL36-05: a Music zones show counts for its own controller; asked without one, for any)
                 self.ctrl.show_running = lambda dev=None: (

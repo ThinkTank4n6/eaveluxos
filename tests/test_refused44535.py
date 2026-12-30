@@ -76,7 +76,7 @@ class Refused(base.Base):
         _, said = self.step()
         self.assertTrue(any(r.startswith("WARNING") and "now says its lights are on. It had refused since" in r
                             for r in said), said)
-        self.assertTrue(any("Sending the pattern again" in r for r in said), said)
+        self.assertFalse(any("Sending the pattern again" in r for r in said), "4.45.41: no second \"on\" for a live pattern")
         self.assertNotIn(DEV, self.c.confirm_failed)
         self.assertEqual(self.c.switch_check[DEV]["state"], "confirmed")
 

@@ -179,7 +179,7 @@ class InTheApp(ServerBase):
         self.assertTrue(self.app._countdown_show(step_effect(NYE, "build", 1, 19), 32, "New Year's Eve"))
         notes = [e["msg"] for e in list(c.events)[:len(c.events) - n0]]
         self.assertEqual(sum("started" in m for m in notes), 1, notes)
-        self.assertLessEqual(sum("Lights on" in m for m in notes), 1, "the next steps aren't each noted")
+        self.assertLessEqual(sum("lights on" in m for m in notes), 1, "the next steps aren't each noted")
         from eaveluxos.triggers import flash_effect
         self.assertFalse(c.start_flash(seconds=20, effect=flash_effect({}, None, color="#FF0000"), label="Doorbell", kind="automation"))
 
