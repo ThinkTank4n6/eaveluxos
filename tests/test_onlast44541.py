@@ -126,6 +126,7 @@ class OnLast(base.Base):
         self.assertFalse(lan.holds(DEV, mine), "it didn't say")
         self.assertFalse(lan.holds(DEV, {"category": 0, "mode": 3}), "a built-in effect")
         lan._once = lambda dev, fn, wait=3: ({look_of(mine): []}, "")
+        lan.looks.clear()                           # (after sunset the schedule has read them already, in setUp)
         self.assertTrue(lan.holds(DEV, mine))
 
     def test_on_goes_whatever_happens_to_the_pattern(self):
