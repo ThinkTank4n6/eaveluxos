@@ -125,7 +125,7 @@ class ReleaseContents(unittest.TestCase):
         .gitignore, doesn't fail the tests; without git (a zip), the folders
         on disk."""
         import subprocess
-        known = {".git", ".github", "__pycache__", "eaveluxos", "packaging", "tests", "tools", "data", "build", "dist"}
+        known = {".git", ".github", "__pycache__", "eaveluxos", "packaging", "tests", "tools", "data", "build", "dist", "mobile"}
         root = HERE.parent
         try:
             r = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, timeout=30)
