@@ -12,7 +12,7 @@ permissions:
 jobs:
   build:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'testflight'
-    runs-on: macos-26-intel      # the newer Macs often have no free machine
+    runs-on: macos-26      # an Intel Mac fetches the wrong Pillow for the phone
     timeout-minutes: 60
     defaults:
       run:
@@ -41,7 +41,7 @@ jobs:
   # A job of its own, so that nothing downloaded for the build runs next to the key.
   upload:
     needs: build
-    runs-on: macos-26-intel
+    runs-on: macos-26-intel      # more often free
     timeout-minutes: 30
     steps:
       - uses: actions/download-artifact@v7
