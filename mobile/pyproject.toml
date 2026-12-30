@@ -6,8 +6,7 @@ version = "0.1.0"
 url = "https://github.com/ThinkTank4n6/eaveluxos"
 license = "MIT"
 license-files = ["LICENSE"]
-author = "Christopher A. Tankelewicz"
-author_email = "noreply@github.com"
+authors = [{name = "Christopher A. Tankelewicz", email = "319520761+ThinkTank4n6@users.noreply.github.com"}]
 
 [tool.briefcase.app.eaveluxos_mobile]
 formal_name = "EaveLuxOS"
