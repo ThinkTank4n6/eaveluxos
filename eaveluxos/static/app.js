@@ -1037,7 +1037,7 @@ VIEWS.home = async () => {
             <p class="small" id="homewho" hidden></p>
             ${st.error ? `<p class="callout warn" style="margin-top:10px">Can't reach the lights right now: ${esc(st.error)} <a class="btn small ghost" href="#health">What\u2019s wrong?</a></p>` : ''}
             ${st.cloud_down && !st.error ? `<p class="callout small" style="margin-top:10px">Trimlight\u2019s cloud can\u2019t be reached (no internet?). The lights run over your home network meanwhile, and this app asks the controllers themselves every 10 minutes whether they\u2019re on or off; weather and scores wait until it\u2019s back.</p>` : ''}</div>
-          ${tonightPanel(st)}
+          ${S.session?.setup?.phone_app && st.target?.reason === 'paused' ? '' : tonightPanel(st)}
           <div><div class="strip" aria-label="Today, midnight to midnight">${sky.join('')}</div>
             <div class="ticks"><span style="left:0">12 AM</span><span style="left:25%">6 AM</span><span style="left:50%">Noon</span><span style="left:75%">6 PM</span><span style="left:100%">12 AM</span></div>
             <div class="legend"><span>Sunrise <b>${esc(st.sun.sunrise ?? '—')}</b></span><span>Sunset <b>${esc(st.sun.sunset ?? '—')}</b></span><span>Now <b>${esc(st.now_label)} ${esc(st.tz)}</b></span></div>
@@ -1114,7 +1114,7 @@ function inWords(min) {
 }
 function tonightPanel(st) {
   const ev = st.tonight || [];
-  if (!ev.length || (S.session?.setup?.phone_app && st.target?.reason === 'paused')) return '';   // the phone app: no countdown to what won't happen
+  if (!ev.length) return '';
   const icons = { sunset: '\u263e', on: '\u25cf', switch: '\u21bb', off: '\u25cb' };
   const verb = { sunset: '', on: 'On: ', switch: 'Switches to ', off: 'Off: ' };
   const first = ev.find(e => e.kind !== 'sunset') || ev[0], t = st.target || {};
