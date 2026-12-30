@@ -34,5 +34,15 @@ briefcase run android     # or, on a Mac with Xcode: briefcase run iOS
 Android: download **EaveLuxOS-Android-test** from the run's page, unzip it,
 open the `.apk` on the phone and allow the install.
 
-iPhone: TestFlight needs a build signed with an Apple Developer account.
-`briefcase open iOS` opens the project in Xcode, to sign and upload.
+iPhone: add the **testflight** label to a pull request (take it off and add it
+again for another build). GitHub builds the app, signs it and sends it to
+TestFlight. It needs four repository secrets:
+
+| Secret | What it is |
+|---|---|
+| `APPLE_TEAM_ID` | Team ID, from the Apple Developer account page |
+| `APPLE_API_ISSUER_ID` | Issuer ID, from App Store Connect, Users and Access, Integrations |
+| `APPLE_API_KEY_ID` | Key ID of a team key with Admin access, same page |
+| `APPLE_API_KEY` | the text of that key's `.p8` file |
+
+The app's Bundle ID is `com.thinktankforensics.eaveluxos-mobile`.
