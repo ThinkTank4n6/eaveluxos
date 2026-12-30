@@ -620,11 +620,14 @@ function statusPill(st) {
 /* 4.45.41 (Chris, Dec 30): the page said "Lights on" as soon as Flyers was
    pressed, and the lights were dark. What the controller itself has said:
    'checking' (sent, no answer yet), 'otherwise', 'unknown' (it couldn't be
-   asked), or '' (it agrees, or there is nothing to ask: Trimlight's cloud). */
+   asked), or '' (it agrees, or there is nothing to ask: Trimlight's cloud).
+   tried: it was sent again and the controller still disagrees. Before that
+   it is still 'checking': "Not confirmed" had Chris press again while the
+   retry was on its way. */
 function lightsCheck(st) {
   const chk = Object.values(st.switch_check || {});
   if (st.target.applied === false && !st.error) return 'checking';
-  if (chk.some(c => c.state === 'failed' || (c.state === 'checking' && c.says != null && c.says !== c.want))) return 'otherwise';
+  if (chk.some(c => c.state === 'failed' || (c.state === 'checking' && c.tried && c.says != null && c.says !== c.want))) return 'otherwise';
   if (chk.some(c => c.state === 'checking')) return 'checking';
   return chk.some(c => c.state === 'unknown') ? 'unknown' : '';
 }
@@ -648,6 +651,7 @@ async function boot() {
   S.session = await api('session');
   const s = S.session;
   if (s.version) $('#legalver').textContent = `EaveLuxOS ${s.version}`;
+  if (s.version && s.test) $('#legalver').textContent += `, ${s.test}`;
   if (s.start) { try { localStorage.setItem('elx.start', JSON.stringify(s.start)); } catch (e) { /* private window */ } }
   if (inviteInLink()) return inviteGate(inviteInLink());   // 4.29: someone opening an invite link
   if (!s.authed) return gate();

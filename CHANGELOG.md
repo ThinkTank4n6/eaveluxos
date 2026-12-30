@@ -1,9 +1,45 @@
 # Changelog
 
-## 4.45.41: the pattern first, "on" last, and a page that waits for the controller
+## 4.45.41: room between a question and "on" or "off", the pattern first, and a page that waits for the controller
 
-**Fixed (to be tried on the owner's controller before release): Off, then a
-pattern, and the lights stayed dark.** The owner's report, Dec 30: Off, then
+**Fixed (second test version; to be tried on the owner's controller before
+release): "on" and "off" lost next to a question.** The first test version
+of 4.45.41, tried on Dec 30 at 6:21 PM, didn't cure it: Flyers lit on the
+first press in 4 rounds of 10, and one Off was enough in only 2. Its network
+capture, with the four before it and the log, shows the larger cause. The
+app asks the controller what it has after each on and off, and that question
+also sets its clock:
+
+- an on or off sent within a second of a question never took, 0 of 25.
+  Every automatic retry went out 0.6 seconds after one, so no retry could
+  work, in this version or before;
+- "on" sent 3 seconds or more after the last question took 7 times of 7;
+  sooner, 0 of 7;
+- the first test version asked 2 seconds after each press (5 before), and
+  "off" failed more often: three times with no question before it.
+
+Why the controller does this isn't known. What changes:
+
+- **At least 5 seconds between a question and an on or off, either way**,
+  for a press, the schedule, the retries and Trimlight's cloud as the last
+  resort. A press right after a question can wait up to 5 seconds. A
+  waiting question lets a press go first, and a newer press ends the wait.
+- **It is asked 5 seconds after each on or off** (2 in the first test
+  version), and sent again 5 seconds after an answer that disagrees.
+- **Fewer questions.** The pattern sent again at 8 seconds uses the answer
+  from the 5 second check, and each answer also updates what the app knows
+  of the patterns saved on the controller, so a press seldom has to ask.
+- **"Checking" stays until the retry has had its chance.** "Lights on? Not
+  confirmed" came up as the retry was on its way, and asked for a second
+  press.
+- The bottom of the page and the log say **test version 2**, as both test
+  versions are 4.45.41.
+
+Not covered: a music show that starts with the lights off, which asks and
+switches on in one connection, as before; the Trimlight app or its cloud
+asking the controller at the same moment.
+
+**Fixed: Off, then a pattern, and the lights stayed dark.** The owner's report, Dec 30: Off, then
 Flyers colors, and nothing lit, while a pattern saved on the controller lit
 it every time. Three network captures and his log from Dec 24 to 30 show
 why. Counted in that log, lights off and then "on":
@@ -23,7 +59,7 @@ app sends; the order is what differed.) What changes:
   controller keeps a live pattern sent while it is off: twice that day a
   later "on" by itself lit Flyers, sent before it.
 - **While the controller says off, only "on" is sent again**, never the
-  pattern. It is asked after 2, 6 and 14 seconds (5, 11 and 20 before).
+  pattern.
 - **The pattern sent again 8 and 16 seconds after "on"** (4.34.5: a
   controller can bring back its last pattern as it starts) goes only if the
   controller, asked just before on the same connection, says it is on. It
@@ -32,9 +68,7 @@ app sends; the order is what differed.) What changes:
 - A pattern saved on the controller, a split pattern and a fade in from
   dark go in the same order as before.
 
-Not covered: "off" refused (3 times of 25 with the lights on, each 7 to 9
-seconds after "on"; the cause isn't known, and it is sent again as before);
-a controller that says on while its lights are dark; and a fade in from
+Not covered: a controller that says on while its lights are dark; and a fade in from
 dark, where the pattern still follows "on" (if that is refused, "on" alone
 now follows).
 

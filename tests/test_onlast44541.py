@@ -157,14 +157,14 @@ class Page(unittest.TestCase):
         cut = lambda name: src[src.index(f"function {name}(st) {{"):].split("\n}\n")[0] + "\n}\n"
         js = ("const ctlList = () => [];\n" + cut("lightsCheck") + cut("stateLine") + "const st = (c, t) => ({ target: { on: true, "
               "effect: 'Flyers', reason: 'manual', applied: true, ...t }, switch_check: c });\n"
-              "const a = (state, says) => ({ a: { state, says, want: 1 } });\n"
-              "console.log(JSON.stringify([st({}), st(a('checking', null)), st(a('checking', 0)), st(a('failed', 0)), "
+              "const a = (state, says, tried) => ({ a: { state, says, tried, want: 1 } });\n"
+              "console.log(JSON.stringify([st({}), st(a('checking', null)), st(a('checking', 0, false)), st(a('checking', 0, true)), st(a('failed', 0)), "
               "st(a('unknown', null)), st(a('confirmed', 1)), st(a('confirmed', 1), { applied: false }), "
               "st({}, { on: false })].map(s => stateLine(s).head)))")
         out = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(json.loads(out.stdout), [
-            "The lights are on", "Checking the lights", "The lights may not be on", "The lights may not be on",
+            "The lights are on", "Checking the lights", "Checking the lights", "The lights may not be on", "The lights may not be on",
             "The lights should be on", "The lights are on", "Checking the lights", "The lights are off"])
 
 

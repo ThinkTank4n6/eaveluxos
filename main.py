@@ -198,8 +198,8 @@ def cmd_run(open_browser: bool):
             logging.getLogger("eaveluxos").info("Start automatically now starts this copy (%s).", HERE)
     except Exception:
         pass
-    from eaveluxos.version import VERSION as _V
-    log.info("EaveLuxOS %s is running. Open %s on this computer.", _V, url)
+    from eaveluxos.version import TEST, VERSION as _V
+    log.info("EaveLuxOS %s is running. Open %s on this computer.", f"{_V}, {TEST}" if TEST else _V, url)
     from eaveluxos.server import lan_addresses
     for ip in lan_addresses():
         log.info("On your phone (same Wi-Fi): %s://%s:%s/", app.scheme, ip, port)

@@ -4,7 +4,7 @@
 Dec 24 8:43 and 8:49 AM): the log said "Over the home network: lights on",
 Home said on, and the lights were dark until Run the schedule. The
 controller doesn't answer an on or off, and the app never asked it
-afterwards. Now it does: 5 seconds (2 since 4.45.41) after each one; wrong, the command
+afterwards. Now it does: 5 seconds after each one; wrong, the command
 again (twice); then through Trimlight's cloud as well; and once more after
 that. The pretend controller here keeps its own switch and can take in an
 on/off and do nothing, as his did."""
@@ -114,7 +114,7 @@ class Confirmed(Base):
         self.assertEqual(self.sent()[n:], [1])
         self.assertEqual(self.c.switch_check[DEV]["state"], "checking")
         delay, said = self.step()
-        self.assertEqual(delay, 2.0)
+        self.assertEqual(delay, 5.0)
         self.assertTrue(any("confirmed its lights are on" in r for r in said), said)
         self.assertEqual(self.sent()[n:], [1], "not sent again")
         self.assertEqual(self.cloud_switches(), [], "and not through Trimlight's cloud")
@@ -142,7 +142,7 @@ class Confirmed(Base):
         self.assertEqual(self.ctl.switch, 1, "lit")
         self.assertEqual(self.cloud_switches(), [])
         delay, said = self.step()
-        self.assertEqual(delay, 4.0, "6 seconds after the first")
+        self.assertEqual(delay, 5.0, "after the one sent again")
         self.assertTrue(any("now says its lights are on (after sending it 2 times over the home network)" in r
                             for r in said), said)
         self.assertEqual(self.c.switch_check[DEV]["sent"], 2)
@@ -175,7 +175,7 @@ class Confirmed(Base):
         self.assertEqual(self.sent()[n:], [1, 1, 1], "three times over the home network")
         self.assertEqual(self.cloud_switches(), [])
         delay, said = self.step()
-        self.assertEqual(delay, 8.0, "14 seconds after the first")
+        self.assertEqual(delay, 5.0, "after the second one sent again")
         self.assertEqual(self.cloud_switches(), [1], "then through Trimlight's cloud as well")
         self.assertTrue(any("sent it through Trimlight's cloud as well" in r and "(3 times)" in r for r in said), said)
         self.assertEqual(self.sent()[n:], [1, 1, 1], "(the switch only: nothing else went another way)")

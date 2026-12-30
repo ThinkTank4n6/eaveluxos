@@ -129,12 +129,15 @@ settings.*
   app sent "on" and then the pattern, and a Trimlight controller can drop
   an "on" when a live pattern follows it at once. The pattern now goes
   first and "on" last. If the controller still says off, only "on" is
-  sent again, and the pattern isn't sent again until it says on. The
-  lights can take a few seconds to come on.
+  sent again, and the pattern isn't sent again until it says on.
+- **"On" and "off" keep clear of the app's own questions.** A controller
+  can lose an on or off that comes right before or after the app asks it
+  what it has. At least 5 seconds now go between the two, so a press can
+  take up to 5 seconds to reach the lights.
 - **The page says what the controller says.** After a press, the header
   reads **Checking…** and Home **Checking the lights**; **Lights on** and
-  **Lights off** appear once the controller has answered, within a few
-  seconds and without reloading the page. If it couldn't be asked, they
+  **Lights off** appear once the controller has answered, about 5 to 10
+  seconds later and without reloading the page. If it couldn't be asked, they
   read **Lights on, not confirmed** and **The lights should be on**.
 - **The log and Activity say "Sent: lights on"** for what was only sent.
 
@@ -4177,11 +4180,12 @@ added to the account later shows up with an empty row.
    disagrees about whether the lights are on, the app asks the controller
    itself (4.5.1: only then, so the controller isn't read all night).
    **Each on and off is checked (4.45.33).** The controller doesn't answer
-   an on or off, so about 2 seconds after one the app asks it what it has.
+   an on or off, so 5 seconds after one the app asks it what it has.
    The log then says *confirmed its lights are on*. If it says something
-   else, the same command is sent again and it is asked again (6 seconds
-   after the first), then once more; if it still hasn't changed 14 seconds
-   after the first, or it doesn't answer at all, the on or off is sent
+   else, the same command is sent again 5 seconds after that answer and it
+   is asked again 5 seconds later, then once more; if it still hasn't
+   changed after about 25 seconds, or it doesn't answer at all, the on or
+   off is sent
    through Trimlight's cloud as well, and it is asked a last time 10
    seconds later. When the lights came on late this way, the pattern is
    sent again too, once the controller says they are on. If nothing worked, Home says **A controller says
@@ -4191,6 +4195,9 @@ added to the account later shows up with an empty row.
    schedule starts, and a paused schedule), and Home then says nothing
    about it. If the controller couldn't be asked for another reason, Home
    says **Not confirmed by the controller**.
+   **At least 5 seconds go between a question and an on or off
+   (4.45.41)**, either way, because a controller can lose one that comes
+   too close to the other. A press right after a question waits for it.
    **A pattern shown live goes before "on" (4.45.41)**, and "on" is the
    last thing sent, because a controller can drop an "on" that a live
    pattern follows at once. The pattern is sent again 8 and 16 seconds

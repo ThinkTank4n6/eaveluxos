@@ -114,6 +114,26 @@ ASK_AGAIN = 3.0            # no answer at all to a read this long: ask again on 
 DUMPS_KEPT = 5
 
 
+# 4.45.41, second test version (Chris, Dec 30, five Wireshark captures and his
+# log): an on or off sent within a second of a question ("what do you hold?",
+# which also sets the clock) never took, 0 of 25, and each automatic retry went
+# out 0.6 seconds after one. "On" 3 seconds or more after the last question
+# took 7 times of 7. A question 2.7 seconds after an "off" seems to undo it
+# too; one 5 seconds after never did. So this long between the two, either way.
+GAP = 5.0
+_last = {}                              # (address, "read" or "power") -> when
+
+
+def note(host: str, kind: str):
+    _last[(host, kind)] = time.monotonic()
+
+
+def gap_left(host: str, kind: str) -> float:
+    """Seconds until a question ("read") or an on/off ("power") may go."""
+    at = _last.get((host, "power" if kind == "read" else "read"))
+    return 0.0 if at is None else max(0.0, GAP - (time.monotonic() - at))
+
+
 class LinkError(Exception):
     pass
 
@@ -884,6 +904,13 @@ class Link:
     def read_all(self, now: datetime) -> bytes:
         """Set the clock (as the Trimlight app does on opening) and get back
         what the controller holds."""
+        note(self.host, "read")
+        try:
+            return self._read_all(now)
+        finally:
+            note(self.host, "read")
+
+    def _read_all(self, now: datetime) -> bytes:
         req = frame(CMD_REQUEST, time_payload(now))
         self._send(req)
         want = lambda m: m[0] == "frame" and m[2][:1] == bytes([SUB_TIME])
@@ -973,11 +1000,13 @@ class Link:
         self._write(SUB_PORT, bytes([port]) + start.to_bytes(2, "big") + end.to_bytes(2, "big") + bytes([1 if on else 0]))
 
     def power(self, on: bool):
+        note(self.host, "power")
         self._send(frame(CMD_REQUEST, request(SUB_POWER, b"\x01" if on else b"\x00")))
 
     def timer_mode(self):
         """Hand the lights to the controller's own daily timers (the Trimlight
         app's Settings › Timer; 4.17, from the Nov 21, 2026 capture)."""
+        note(self.host, "power")
         self._send(frame(CMD_REQUEST, request(SUB_POWER, bytes([POWER_TIMER]))))
 
     def preview(self, e: dict):

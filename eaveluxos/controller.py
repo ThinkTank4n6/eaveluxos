@@ -51,9 +51,10 @@ LAN_WATCH_EVERY = 600
 # it has: this many seconds after the command, and again after each time the
 # command had to be sent again. Still wrong at the last one: the command goes
 # through Trimlight's cloud as well, and it is asked once more after that.
-# 4.45.41: sooner (5, 11 and 20 to 4.45.40). Chris's controller says "on"
-# within a second or so of taking it, and dark lights are noticed at once.
-CONFIRM_AT = (2.0, 6.0, 14.0)
+# 4.45.41: 5 seconds after each one sent, and what is sent again goes 5
+# seconds after the answer (lanlink.GAP). Sooner either way, the question
+# itself kept Chris's controller from taking it (Dec 30).
+CONFIRM_AT = (5.0, 10.0, 15.0)
 CONFIRM_AFTER_CLOUD = 10.0
 CONFIRM_REDO_MAX, CONFIRM_REDO_WINDOW = 2, 600      # the pattern sent again after a late "on": this often at most
 # 4.45.35: after a round that ended with the controller still refusing, the
@@ -719,9 +720,13 @@ class Controller:
         tm.daemon = True
         tm.start()
 
-    def _confirm_run(self, dev, state, step, sent, pg):
+    def _confirm_run(self, dev, state, step, sent, pg, said=None):
+        """said: (what the controller answered,), when only the sending is left."""
         try:
-            self._confirm_step(dev, state, step, sent, pg)
+            if said is not None:
+                self._confirm_act(dev, state, step, sent, pg, said[0])
+            else:
+                self._confirm_step(dev, state, step, sent, pg)
         except Exception:                   # (a thread of its own: never silently)
             log.exception("Checking the lights over the home network failed")
 
@@ -839,6 +844,27 @@ class Controller:
                 log.info("%s couldn't be asked whether its lights are %s (the home network was in use or set aside).",
                          name, word)
             return
+        # 4.45.41: what goes next waits until the question is out of the way.
+        # On its own timer: a press meanwhile isn't kept waiting for this.
+        # tried: it has been sent again and still says otherwise (the page
+        # says "Checking" until then).
+        self._confirm_mark(dev, pg, state="checking", says=sw, tried=step > 0)
+        gap = getattr(lan, "gap_left", None)
+        left = gap(dev, "power") if gap is not None else 0.0
+        if left > 0:
+            tm = lan.timer(left, self._confirm_run, args=(dev, state, step, sent, pg, (sw,)))
+            tm.daemon = True
+            tm.start()
+            return
+        self._confirm_act(dev, state, step, sent, pg, sw)
+
+    def _confirm_act(self, dev, state, step, sent, pg, sw):
+        """The controller said sw, not state (None: no answer): send it again,
+        or through Trimlight's cloud."""
+        if self._confirm_stale(dev, pg):
+            return
+        lan, name, word = self.lan, self._dev_name(dev), SWITCH_WORD[state]
+        last = step == len(CONFIRM_AT) - 1
         if sw is not None and not last:
             # It answered, and has something else: the same command once more.
             with self.apply_lock.turn(SCHEDULE, "the on/off check"):

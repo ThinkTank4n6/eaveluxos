@@ -111,7 +111,7 @@ def doc_path(name: str) -> Path | None:
         if f.is_file():
             return f
     return None
-from .version import VERSION  # noqa: E402  (kept importable from here)
+from .version import TEST, VERSION  # noqa: E402  (kept importable from here)
 COOKIE = "tls_session"
 MAX_BODY = 2_000_000
 UNSIGNED_BODY_MAX = 64_000      # 4.45.28: from someone not signed in (see _read_raw)
@@ -2911,6 +2911,8 @@ class App:
         if self.local_busy.locked():
             raise ApiError("A change to the controller over the home network is running. Try again when it's done.", 409)
         self.safety.hold()      # no backup-timer writes next to local-link use (4.2.1)
+        if read:
+            time.sleep(lanlink.gap_left(addr, "read"))      # 4.45.41: not right after an on or off
         if not self.lan_io.acquire(timeout=20):
             raise ApiError("The connection to the controller is busy. Try again in a moment.", 409)
         try:
@@ -5354,7 +5356,7 @@ def make_server(app: App, host: str, port: int):
                     st = app.setup_state()
                     authed = self._authed()
                     out = {"authed": authed, "local": self._local(), "password_set": st["password"],
-                           "setup_open": not st["password"] and not st["wizard_done"], "version": VERSION}
+                           "setup_open": not st["password"] and not st["wizard_done"], "version": VERSION, "test": TEST}
                     if authed:
                         u = self._user()
                         out["setup"] = st
@@ -5501,7 +5503,7 @@ def make_server(app: App, host: str, port: int):
                 out = {"password_set": app.store.has_users(), "addresses": lan_addresses(),
                        "scheme": getattr(app, "scheme", "http"),
                        "port": app.store.settings.get("service", {}).get("web_port", 8787),
-                       "version": VERSION, "user": {"username": u["username"], "role": u["role"],
+                       "version": VERSION, "test": TEST, "user": {"username": u["username"], "role": u["role"],
                                                     "local": bool(u.get("local")), "setup": bool(u.get("setup"))}}
                 if u["role"] != "admin" or u.get("token"):
                     return out   # no credentials, webhook token or folders for Editors, Viewers and API tokens (4.17)

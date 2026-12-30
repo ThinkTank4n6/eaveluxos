@@ -44,6 +44,9 @@ class FakeController:
         self.switch = 1                  # 4.45.33: its own switch (1 on, 0 off, 2 Timer mode), as its answer's first byte says
         self.deaf_power = 0              # takes in this many on/off commands and does nothing (Chris's, Dec 19-24)
         self.live_undoes_on = False      # 4.45.41: a live pattern right after "on" puts it off again (Chris's, Dec 30),
+        self.needs_gap = 0.0             # 4.45.41: a question this close to an on/off, either side, loses it (Dec 30)
+        self._read_at = self._power_at = -1e9
+        self._before = 1
         self._settled = True             # until it has answered a question with its lights on
         self.powers = []                 # (when, value) of every on/off/Timer it got
         self.needs_ping = False
@@ -160,6 +163,9 @@ class FakeController:
         elif kind == "frame" and cmd == L.CMD_REQUEST and body[:1] == bytes([L.SUB_TIME]) and self.silent_reads:
             self.silent_reads -= 1
         elif kind == "frame" and cmd == L.CMD_REQUEST and body[:1] == bytes([L.SUB_TIME]):
+            self._read_at = time.monotonic()
+            if self._read_at - self._power_at < self.needs_gap:
+                self.switch = self._before
             self._settled = self._settled or self.switch == 1
             if self.holds is None:
                 c.sendall(L.frame(L.CMD_REQUEST, L.request(L.SUB_TIME, bytes([self.switch]) + DUMP[1:])))
@@ -188,6 +194,9 @@ class FakeController:
         elif kind == "frame" and cmd == L.CMD_REQUEST and body[:1] == bytes([L.SUB_POWER]) and len(body) == 4:
             with self.lock:
                 self.powers.append((time.monotonic(), body[3]))
+                if time.monotonic() - self._read_at < self.needs_gap:
+                    return
+                self._power_at, self._before = time.monotonic(), self.switch
                 if self.deaf_power and body[3] in (0, 1):
                     self.deaf_power -= 1
                 elif body[3] in (0, 1, 2) and body[0] not in self.ignore:
