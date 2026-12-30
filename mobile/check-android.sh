@@ -11,8 +11,9 @@ echo "The phone started."
 timeout 300 adb install -r dist/*.apk
 shows() {
   for _ in $(seq 40); do
+    adb shell rm -f /sdcard/ui.xml      # a failed look would leave the last one
     timeout 30 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
-    if adb shell cat /sdcard/ui.xml | grep -q "Get started"; then return 0; fi
+    if adb shell cat /sdcard/ui.xml 2> /dev/null | grep -q "Get started"; then return 0; fi
     sleep 3
   done
   echo "The setup page didn't show. On the screen:"
