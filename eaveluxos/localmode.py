@@ -572,6 +572,7 @@ class Commands:
         self.trouble = {}                   # dev -> (since, last said): a stretch of failures, said once an hour (4.4.3)
         self.on_at = {}                     # dev -> when the lights were last switched on this way (4.34.5)
         self.gen = {}                       # dev -> bumped by every command, so a later send cancels a pending one
+        self.said = {}                      # dev -> the controller's last answer to "on or off?" (4.45.40)
         self.pgen = {}                      # dev -> bumped by every on, off and Timer mode: an older check of one gives way (4.45.33)
         self.power_sent = {}                # dev -> pgen of the last on/off that was sent (the one a check is for)
         self.timer = self.TIMER
@@ -758,7 +759,24 @@ class Commands:
         again at the on/off check's next step, in place of the connection
         being held for 12 seconds and a second try while the pattern is due
         to be sent again."""
-        return self._once(dev, lambda link: link.switch_now(self.now()))
+        return self._once(dev, lambda link: self._switch_kept(dev, link))
+
+    # 4.45.40 (Chris's log, Dec 25 and Dec 29, 3:20 to 3:23 PM): while his
+    # controller refused "on", the separate read for the log's "While
+    # refusing" line came back empty each time, so there was never anything
+    # to compare with a well controller. But every "it says off" was itself a
+    # full answer, read and then thrown away for its one switch byte. The
+    # last answer is now kept, and that is what the log describes.
+    def _switch_kept(self, dev, link):
+        body = link.read_all(self.now())
+        self.said[dev] = bytes(body)
+        return L.read_switch(body)
+
+    def said_brief(self, dev):
+        """What the controller last answered when asked its switch, as one
+        line for the log (lanlink.brief), or None if it hasn't been asked."""
+        body = self.said.get(dev)
+        return L.brief(body) if body else None
 
     def switch_why(self, dev):
         """4.45.33: (switch, why). The switch as the controller itself says
@@ -963,4 +981,4 @@ class Commands:
         """1 on, 0 off, as the controller itself says; None if unknown."""
         # 4.36: the switch alone; a full read refused a controller whose
         # answer was cut short (Jeff's), and so did this
-        return self._do(dev, lambda link: link.switch_now(self.now()))
+        return self._do(dev, lambda link: self._switch_kept(dev, link))

@@ -813,7 +813,7 @@ class Controller:
                           "times over the home network and once through Trimlight's cloud. Check the controller "
                           "(its power, and the Trimlight app). The app keeps asking it, and tries all of this again "
                           "in half an hour or when you press a pattern or Run the schedule.", logging.WARNING)
-                self._confirm_report(dev, name, "While refusing")
+                self._confirm_report(dev, name, "While refusing", said=True)
             self.last_verify = min(self.last_verify, time.time() - VERIFY_EVERY + 30)
             return
         if quiet and sw is not None:
@@ -849,6 +849,10 @@ class Controller:
                 self._confirm_mark(dev, pg, state="checking", says=sw, sent=sent + 1)
                 log.warning("%s says its lights are %s, %d seconds after \"%s\" was sent over the home network: sent "
                             "it again.", name, SWITCH_WORD.get(sw, sw), self._confirm_age(dev), word)
+                if sent == 1:
+                    # 4.45.40: at the first sign, from that very answer (often
+                    # a round is cut short by the next press: Dec 29, 3:20 PM)
+                    self._confirm_report(dev, name, "While saying otherwise", said=True)
                 self._confirm_later(dev, state, step + 1, sent + 1, pg)
                 return
             if lan.blocked():
@@ -910,9 +914,11 @@ class Controller:
         except Exception:               # (the app's own check must never break this one)
             return ""
 
-    def _confirm_report(self, dev, name, when: str):
-        """One line: what the controller reports about itself (4.45.35)."""
-        brief = getattr(self.lan, "state_brief", None)
+    def _confirm_report(self, dev, name, when: str, said: bool = False):
+        """One line: what the controller reports about itself (4.45.35).
+        said (4.45.40): from the answer it has just given to "on or off?",
+        not from a new read, which a refusing controller left unanswered."""
+        brief = getattr(self.lan, "said_brief" if said else "state_brief", None)
         try:
             text = brief(dev) if brief is not None else None
         except Exception:
@@ -1212,15 +1218,33 @@ class Controller:
     # network: the next "on", or the next "off" (Off pressed again, Run the
     # schedule), which tries the pattern again first. Nothing is tried later
     # by itself: lights that are off don't flash minutes afterwards.
+    #
+    # 4.45.40 (the same review, EL39-03): a pattern saved on the controller
+    # is shown by its number, which the app learns from Trimlight's cloud:
+    # the one thing that can't be read at exactly this moment, if the app was
+    # restarted since. So when tonight's pattern can't be shown that way, the
+    # first pattern the app holds in full itself is shown in its place.
     def _leave_music(self, dev: str):
+        effects, done, tried, why = self.cfg.effects, False, False, "there is no pattern to show"
         try:
-            part = self.cfg.effects[self.default_on_effect(dev)].for_device(dev)
-            done = self.lan is not None and (
-                self.lan.show(dev, int(self._saved_effect(dev, part).get("id"))) if part.kind == "saved"
-                else self.lan.preview(dev, dict(part.payload)))
-        except Exception as e:      # no pattern to show, or it can't be read: "off" is still sent
+            first = [self.default_on_effect(dev)]
+        except Exception:            # (no patterns at all)
+            first = []
+        for key in dict.fromkeys(first + [k for k, e in effects.items() if e.kind != "saved"]):
+            try:
+                part = effects[key].for_device(dev)
+                if part is None:
+                    continue         # (a split pattern with this controller off)
+                done = self.lan is not None and (
+                    self.lan.show(dev, int(self._saved_effect(dev, part).get("id"))) if part.kind == "saved"
+                    else self.lan.preview(dev, dict(part.payload)))
+                tried = True
+                break                # sent, or the home network isn't there: another pattern changes nothing
+            except Exception as e:   # it can't be read just now: the next one; "off" is sent whatever happens
+                why = str(e)
+        if not tried:
             log.info("After the music show, no pattern could be shown before \"off\" (%s). "
-                     "It is tried again at the next \"off\"; the next \"on\" does it too.", e)
+                     "It is tried again at the next \"off\"; the next \"on\" does it too.", why)
             return
         if not done:
             log.info("After the music show, no pattern could be shown over the home network before \"off\". "

@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.39 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.40 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,21 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.40: evidence when the controller refuses "on", and typing that survives a redraw**
+- **When the controller says its lights are off after "on"**, the header
+  now reads **Lights on? Not confirmed** (it used to go on saying "Lights
+  on"), and the log records what the controller reported in that very
+  answer. This doesn't cure the refusal; it gathers what is needed to
+  find its cause.
+- **What you are typing survives the page redrawing itself.** A box with
+  the cursor in it keeps its text when something else is saved or an
+  answer arrives at that moment.
+- **After a music show**, if tonight's pattern is one saved on the
+  controller and can't be looked up just then, another pattern is shown
+  in its place before "off".
+- **A release is built only when all the tests passed** on that exact
+  version: Windows, Mac, Linux and the pages in a browser.
 
 **4.45.39: the controller is left in a pattern after a music show**
 - **After a music show that ends with the lights going off**, the app now
@@ -3426,7 +3441,8 @@ same router, or devices the router can reach directly).
    before they do, a pattern shows for about a second (4.45.39): that takes
    the controller out of music mode. Left in it, Trimlight's cloud could not
    read the controller until the lights next came on. If the pattern can't
-   be shown just then (the log says so), pressing **Lights off** again, or
+   be shown just then (the log says so; a pattern saved on the controller
+   gives way to one the app holds itself, 4.45.40), pressing **Lights off** again, or
    **Run the schedule**, tries it again; the next time the lights come on
    settles it too.
    Music pattern and Sensitivity can be changed while it runs. If **Start the

@@ -164,6 +164,23 @@ class StartAutomaticallyOutsideALogin(unittest.TestCase):
             self.assertIn("env=_user_bus_env()", c)
 
 
+class ReleaseWaitsForTests(unittest.TestCase):
+    """4.45.40 (EL39-02): nothing is built unless Tests passed on that commit."""
+    WF = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+
+    def test_the_build_needs_it(self):
+        self.assertIn("  build:\n    needs: [test, tested]\n", self.WF)
+        self.assertRegex(self.WF, r"(?m)^  publish:\n    needs: build$")
+
+    def test_it_asks_about_this_commit_and_counts_only_passes(self):
+        job = self.WF.split("  tested:\n")[1].split("  build:\n")[0]
+        self.assertIn("actions/workflows/tests.yml/runs?head_sha=$GITHUB_SHA", job)
+        self.assertIn('select(.head_sha == env.GITHUB_SHA and .conclusion == "success")', job)
+        self.assertIn("exit 1", job)
+        self.assertIn("      actions: read\n", job)
+        self.assertNotIn("uses:", job, "no code is checked out or run for it")
+
+
 class Nightly(unittest.TestCase):
     def test_the_tests_also_run_every_night(self):
         wf = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")

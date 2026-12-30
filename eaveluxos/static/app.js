@@ -124,6 +124,46 @@ const TYPES_TEXT = /^(text|search|email|password|number|url|tel|date|time)$/;
 const typing = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && TYPES_TEXT.test(el.type)));
 document.addEventListener('focusin', e => { if (typing(e.target)) document.body.classList.add('typing'); });
 document.addEventListener('focusout', () => setTimeout(() => { if (!typing(document.activeElement)) document.body.classList.remove('typing'); }, 0));
+
+// 4.45.40: pages redraw themselves when something is saved or an answer
+// arrives, and a box being typed in at that moment was drawn again with its
+// old value: the typing was lost (the Create page, 4.45.39; a sound clip's
+// length, the same day). What is being typed now survives a redraw: the box
+// that had the cursor is found again in the new page (by its id or its data-
+// attributes, only if exactly one fits) and gets the typed text and the
+// cursor back. Not once the typing is finished (Enter, a change, a tap
+// elsewhere, moving on): the page is then meant to show what was saved. Not
+// if the page's own value for that box changed meanwhile. Never a password.
+const KEEP = { el: null };
+const keepKey = el => el.id ? '#' + CSS.escape(el.id)
+  : (a => a.length ? el.tagName.toLowerCase() + a.map(x => `[${x.name}="${CSS.escape(x.value)}"]`).join('') : null)([...el.attributes].filter(x => x.name.startsWith('data-')));
+const keepNote = e => {
+  const el = e.target;
+  if (!typing(el) || el.type === 'password') { KEEP.el = null; return; }
+  const key = keepKey(el);
+  KEEP.el = key && $$(key).length === 1 ? el : null;
+  KEEP.key = key; KEEP.value = el.value; KEEP.was = el.defaultValue;
+};
+document.addEventListener('input', keepNote, true);
+// (A box that is drawn over also gets "change" and "focusout", just before it
+// goes. So those only count if the box is still there a moment later.)
+const keepDone = e => { const el = e.target; if (el === KEEP.el) setTimeout(() => { if (el.isConnected && KEEP.el === el) KEEP.el = null; }, 0); };
+document.addEventListener('change', keepDone, true);
+document.addEventListener('focusout', keepDone, true);
+document.addEventListener('pointerdown', e => { if (e.target !== KEEP.el) KEEP.el = null; }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Tab' || (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA')) KEEP.el = null; }, true);
+new MutationObserver(() => {
+  const old = KEEP.el;
+  if (!old || old.isConnected) return;
+  KEEP.el = null;
+  const now = $$(KEEP.key);
+  if (now.length !== 1 || !typing(now[0]) || now[0].defaultValue !== KEEP.was) return;
+  const el = now[0];
+  el.value = KEEP.value;
+  el.focus();
+  try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* (a number box has no cursor to place) */ }
+  KEEP.el = el;
+}).observe(document.documentElement, { childList: true, subtree: true });
 const onOff = (on, text) => on ? text : 'Off';
 const shortDay = d => new Date(d + 'T12:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -556,6 +596,10 @@ function statusPill(st) {
   else if (st.target.reason === 'music') setPill('ok', 'Music show');
   else if (st.target.reason === 'paused') setPill('', 'Schedule paused');
   else if (st.error) setPill('bad', "Can't reach lights");
+  // 4.45.40 (Chris, Dec 29, 3:20 PM): "Lights on" stood here for three
+  // minutes while the controller answered "off" 13 times and the lights
+  // were dark. The log said so; this didn't.
+  else if (Object.values(st.switch_check || {}).some(c => c.state === 'failed' || (c.state === 'checking' && c.says != null && c.says !== c.want))) setPill('bad', st.target.on ? 'Lights on? Not confirmed' : 'Lights off? Not confirmed');
   else setPill('ok', st.target.on ? 'Lights on' : 'Lights off');
   // The header On/Off. 4.21.1 (review #1): both always work. "Lights off"
   // is what this app wants, not a reading: the lights can be on anyway (the

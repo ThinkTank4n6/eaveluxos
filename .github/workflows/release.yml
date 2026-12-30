@@ -28,8 +28,28 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install tzdata cryptography certifi pillow
       - run: python -m unittest
+  # 4.45.40 (a second program's review of 4.45.39, EL39-02): the job above
+  # tests on Linux only. Windows, the Mac and the pages in a browser are
+  # tested by the Tests workflow on every push, and nothing made a release
+  # wait for it: 4.45.38 was tagged while its browser test was failing on a
+  # real fault (the Create page). Nothing is built now unless Tests has
+  # passed, all of it, on this very commit. If it hasn't yet: wait for it
+  # (Actions, Tests), then "Re-run failed jobs" here.
+  tested:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # (counted from the runs themselves, so a filter GitHub ignored can't let one through)
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=20" --jq '[.workflow_runs[] | select(.head_sha == env.GITHUB_SHA and .conclusion == "success")] | length')
+          if [ "$passed" -ge 1 ]; then echo "Tests passed on $GITHUB_SHA."; exit 0; fi
+          echo "::error::Tests has not passed on this commit ($GITHUB_SHA). Wait for Actions > Tests to turn green on it (Windows, Mac, Linux and browser), then press Re-run failed jobs here."
+          exit 1
   build:
-    needs: test
+    needs: [test, tested]
     strategy:
       matrix:
         # macOS 15 (4.7.3): the same Mac the tests run on, not a label that moves

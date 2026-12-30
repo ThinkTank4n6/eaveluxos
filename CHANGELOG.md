@@ -1,5 +1,81 @@
 # Changelog
 
+## 4.45.40: evidence when the controller refuses "on", and typing that survives a redraw
+
+**Not fixed, and now measured: the controller that refuses "on".** The
+owner's log, Dec 29, 3:20 to 3:23 PM, on 4.45.39: after the first music
+show of the afternoon, "on" was sent 13 times over the home network and
+twice through Trimlight's cloud, and each time the controller answered
+that its lights were off. The same happened on Dec 25 (4:42 to 5:27 PM).
+It happened a third time that evening (6:30 PM), and that one was
+caught in a network capture of everything between the app and the
+controller. What is known from the three:
+
+- It needs no update and no music show before it. The evening one had
+  neither: "off" by hand, then Run the schedule 7 seconds later. (The
+  first note of this, that an update restart came before each, was
+  wrong.)
+- The "on" reached the controller (its connection answered before and
+  after it), and it then reported its lights off 22, 30, 44 and 57
+  seconds later. Those reports are the same as a well
+  controller's, byte for byte, but for the on/off byte and the clock. So
+  the cause isn't in what the controller says of itself.
+- Both of Dec 29's began when "on" followed "off" within seconds, just
+  after the app had also told Trimlight's cloud "off" (6 and 18 seconds
+  before). At 3:25 PM "on" followed "off" by 20 seconds with nothing
+  told to the cloud, and was confirmed. That is a lead, not a cause.
+- All three ended when a music show was started and stopped.
+
+The cause isn't known, and nothing is sent on a guess. What changes is
+what is recorded:
+
+- The log's "While refusing" line, added in 4.45.35 for exactly this,
+  was never written: it asked the controller again for its report, and
+  a refusing controller left that one read unanswered each time (0
+  bytes; Dec 25 twice, Dec 29 at 3:22:06 PM). But every "it says off"
+  was itself a full report, read and dropped for its one switch byte.
+  That answer is now kept, and the log describes it: once at the first
+  sign ("While saying otherwise"), and again when the round ends in a
+  refusal.
+- The report shows all of what follows the patterns, up to 256 bytes
+  (96 before; a well controller of his holds 190 there).
+- The header went on saying "Lights on" for those three minutes. It now
+  says "Lights on? Not confirmed" (or "Lights off? Not confirmed") from
+  the moment the controller answers otherwise until it agrees.
+- 4.45.39's own fix held that afternoon: three shows, a pattern before
+  "off" each time, and Trimlight's cloud could read the controller after
+  every one.
+
+**Fixed: what was being typed was lost when the page redrew itself.**
+Pages redraw when something is saved or an answer arrives. A box being
+typed in at that moment came back with its old value (4.45.39 found
+this on the Create page; a sound clip's length was lost the same way in
+a test). The box that has the cursor is now found again in the redrawn
+page and gets the typed text and the cursor back. Only while typing:
+after Enter, Tab, a tap elsewhere or a change, the page shows what it
+holds, as before. Not if the page's own value for that box changed
+meanwhile, never a password box, and only a box that can be told apart
+from every other (by its id or data- attributes). A box that was typed
+in and then left, with nothing saved yet, is not covered by this; the
+Create page keeps those since 4.45.39.
+
+**Fixed (a second program's review of 4.45.39, EL39-03): the pattern
+shown after a music show could depend on Trimlight's cloud.** A pattern
+saved on the controller is shown by its number, which the app learns
+from the cloud, and after a restart that lookup is the one thing that
+can fail at that moment. Tonight's pattern is still tried first; if it
+can't be looked up, the first pattern the app holds in full is shown in
+its place.
+
+**Changed (the same review, EL39-02): a release is built only when Tests
+passed on that commit.** The release workflow tested on Linux only, and
+4.45.38 was tagged while its browser test was failing on a real fault.
+Its build now waits for a job that asks GitHub whether the Tests
+workflow (Windows, Mac, Linux, browser) has passed on the very commit
+being released, and stops with instructions if it hasn't. Security
+scans are not part of the gate: on Dec 29 GitHub's own code-scanning
+status failed on a clean scan.
+
 ## 4.45.39: the controller is left in a pattern after a music show
 
 **Fixed: after a music show that ended with the lights going off,

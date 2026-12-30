@@ -177,6 +177,32 @@ class AfterTheShow(Base):
         self.assertNotIn(L.SUB_PREVIEW, self.sent(n))
         self.assertFalse(self.c.after_music)
 
+    def test_el39_03_a_saved_pattern_that_cannot_be_looked_up_gives_way_to_one_the_app_holds(self):
+        """4.45.40: its number comes from Trimlight's cloud, unreadable just then."""
+        from eaveluxos.schedule import Effect
+        self.show()
+        self.c.cfg.effects["on_the_controller"] = Effect("on_the_controller", "Saved there", "saved", saved_name="X")
+        self.c.default_on_effect = lambda dev=None: "on_the_controller"
+        self.c._saved_effect = lambda dev, e: (_ for _ in ()).throw(RuntimeError("Trimlight's cloud can't read it"))
+        n = self.mark()
+        self.app.musiclink({"op": "stop", "tab": "t1"})
+        self.off_again()
+        got = [k for k in self.sent(n) if k in (L.SUB_PREVIEW, L.SUB_SHOW, L.SUB_POWER)]
+        self.assertEqual(got[:2], [L.SUB_PREVIEW, L.SUB_POWER], got)
+        self.assertEqual(self.c.after_music, {})
+
+    def test_el39_03_with_only_saved_patterns_it_waits_as_before(self):
+        from eaveluxos.schedule import Effect
+        self.show()
+        self.c.cfg.effects.clear()
+        self.c.cfg.effects["on_the_controller"] = Effect("on_the_controller", "Saved there", "saved", saved_name="X")
+        self.c._saved_effect = lambda dev, e: (_ for _ in ()).throw(RuntimeError("Trimlight's cloud can't read it"))
+        with self.assertLogs("eaveluxos", "INFO") as lg:
+            self.app.musiclink({"op": "stop", "tab": "t1"})
+            self.off_again()
+        self.assertTrue(any("can't read it" in m and "tried again at the next" in m for m in lg.output), lg.output)
+        self.assertEqual(self.c.after_music, {DEV: True})
+
     def test_nothing_is_asked_through_trimlights_cloud_for_it(self):
         self.show()
         before = len(self.F.STATE["log"])

@@ -557,7 +557,7 @@ def brief(body: bytes) -> str:
             out.append(f"says {d[22]} patterns and holds {len(recs)}" + (" (some in the short layout)" if compact else ""))
             rest = d[pos:]
         out.append("start " + d[:HEAD].hex(" "))
-        out.append(f"after the patterns ({len(rest)} bytes) " + rest[:96].hex(" "))
+        out.append(f"after the patterns ({len(rest)} bytes) " + rest[:256].hex(" "))      # (96 to 4.45.39)
         return ", ".join(out)
     except Exception as e:              # (a line for the log: never the reason something else fails)
         return f"an answer that couldn't be described ({type(e).__name__})"
