@@ -9,7 +9,14 @@ import json, sys
 print(next(d['udid'] for k, v in json.load(sys.stdin)['devices'].items() if 'iOS' in k for d in v if 'iPhone' in d['name']))")
 xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
 xcrun simctl install "$id" "$(find build -name '*.app' -path '*iphonesimulator*' | head -1)"
-trap 'cat shots/text.txt || true; xcrun simctl io "$id" screenshot shots/iphone-last.png || true; xcrun simctl spawn "$id" log show --last 5m --predicate "process == \"EaveLuxOS\"" > shots/iphone-log.txt || true' EXIT
+finish() {
+  code=$?
+  xcrun simctl io "$id" screenshot shots/iphone-last.png || true
+  xcrun simctl spawn "$id" log show --last 10m --predicate 'process == "EaveLuxOS"' > shots/iphone-log.txt || true
+  [ $code = 0 ] || { echo "On the screen:"; shots/read shots/iphone-last.png || true
+    grep -E "Traceback|Error|File \"|eaveluxos|couldn.t" shots/iphone-log.txt | tail -40 || true; }
+}
+trap finish EXIT
 refused() {
   for _ in $(seq 40); do
     code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/api/settings || true)

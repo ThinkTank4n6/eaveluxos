@@ -80,7 +80,7 @@ class IPhoneKey:
         from ctypes import byref
         from rubicon.objc import ObjCInstance, ns_from_py, objc_id
         why = objc_id()
-        got = getattr(self.lib, function)(*[ns_from_py(a) for a in args], *([byref(why)] if says_why else []))
+        got = getattr(self.lib, function)(*[a if isinstance(a, int) else ns_from_py(a) for a in args], *([byref(why)] if says_why else []))
         if not got.value:
             raise OSError(f"{function}: {ObjCInstance(why)}")
         return ObjCInstance(got, _implicitly_owned=True)
