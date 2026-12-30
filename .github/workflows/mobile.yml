@@ -54,7 +54,7 @@ jobs:
             mobile/shots/
             mobile/logs/
   iphone:
-    runs-on: macos-26      # Briefcase needs Xcode 26
+    runs-on: xcode-27      # Apple takes nothing older from April 2027
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
