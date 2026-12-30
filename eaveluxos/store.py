@@ -603,6 +603,16 @@ class Store:
 
     # ---------------------------------------------------------------- encryption at rest
     def _open_secretbox(self):
+        if secretbox.PHONE_KEY:
+            box = secretbox.SecretBox(None, secretbox.PHONE_KEY)
+            for k, v in self.con.execute("SELECT key, value FROM secrets"):
+                try:
+                    box.open(k, v)
+                except secretbox.SecretKeyError:      # the files came from another phone, in a backup
+                    self.warnings.append("Your saved Trimlight details can only be read on the phone they were "
+                                         "entered on. Enter them again in Setup.")
+                    break
+            return box
         if not secretbox.available():
             self.warnings.append("Your Trimlight secret is stored unencrypted because the \"cryptography\" package "
                                  "isn't installed. Install it (python3 -m pip install cryptography, or on Raspberry Pi "

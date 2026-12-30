@@ -14,10 +14,11 @@ brightness, and showing patterns.
 - Nothing runs while the app is closed.
 - The other tabs are there but haven't been checked in the app.
 
+**Saved secrets** are encrypted with a key that the phone makes and keeps in
+its own secure storage (`keystore.py`). Without that the app doesn't start.
+After moving to a new phone, enter the Trimlight details again.
+
 **Before it goes to customers**
-- The Trimlight Client Secret is kept in the app's private folder but not
-  encrypted: the encryption package has no iPhone or Android version. It
-  belongs in the phone's own key store. An iPhone backup can include it.
 - Targeting Android 17 needs a permission question for the home network.
 
 ## Build it

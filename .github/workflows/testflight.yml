@@ -23,12 +23,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install briefcase==0.4.8 pillow && python icons.py
-      # shortcut: on an Intel Mac, Briefcase 0.4.8 looks for Intel parts for the
-      # phone, which don't exist; take this out when Briefcase is fixed.
-      - run: |
-          f=$(python -c 'import briefcase.platforms.iOS.xcode as x; print(x.__file__)')
-          sed -i '' 's/^            platform = "iphoneos"$/            platform, arch = "iphoneos", "arm64"/' "$f"
-          grep -q 'platform, arch = "iphoneos", "arm64"' "$f"
+      - run: bash briefcase-intel.sh
       # Apple takes each build number once.
       - run: briefcase create iOS --no-input -C 'build="${{ github.run_number }}"'
       # Not signed here: the next job signs it. The dash gives the Python parts
@@ -68,10 +63,18 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/key.p8"' EXIT
           plutil -create xml1 export.plist
           plutil -insert method -string app-store-connect export.plist
-          plutil -insert destination -string upload export.plist
+          plutil -insert destination -string export export.plist
           plutil -insert signingStyle -string automatic export.plist
           plutil -insert teamID -string "$(tr -d '[:space:]' <<< "$TEAM")" export.plist
-          xcodebuild -exportArchive -archivePath EaveLuxOS.xcarchive -exportOptionsPlist export.plist -exportPath out \
-            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" \
-            -authenticationKeyID "$(tr -d '[:space:]' <<< "$KEY_ID")" \
-            -authenticationKeyIssuerID "$(tr -d '[:space:]' <<< "$ISSUER")"
+          send() {
+            xcodebuild -exportArchive -archivePath EaveLuxOS.xcarchive -exportOptionsPlist export.plist -exportPath "$1" \
+              -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" \
+              -authenticationKeyID "$(tr -d '[:space:]' <<< "$KEY_ID")" \
+              -authenticationKeyIssuerID "$(tr -d '[:space:]' <<< "$ISSUER")"
+          }
+          # First only here: without its own name in the signature the app can't use the iPhone's Keychain.
+          send look; unzip -q look/*.ipa -d look
+          codesign -d --entitlements - --xml look/Payload/EaveLuxOS.app > look/rights.plist
+          plutil -extract application-identifier raw look/rights.plist | grep -q 'com.thinktankforensics.eaveluxos-mobile$'
+          plutil -replace destination -string upload export.plist
+          send out

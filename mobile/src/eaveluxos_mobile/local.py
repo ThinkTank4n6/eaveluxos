@@ -12,6 +12,8 @@ from datetime import datetime
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 
+from eaveluxos_mobile.keystore import phone_key
+
 log = logging.getLogger("eaveluxos.mobile")
 HOST, PORT, TRIES = "127.0.0.1", 8787, 20
 COOKIE = "eaveluxos_app"
@@ -51,11 +53,16 @@ class Phone:
         os.environ["EAVELUXOS_DATA_DIR"] = str(data)
         os.environ["EAVELUXOS_UPDATE_CHECK"] = "0"       # the app stores bring updates
         os.environ["EAVELUXOS_PHONE_APP"] = "1"
+        from eaveluxos import secretbox
         from eaveluxos.server import App
         from eaveluxos.store import has_install
+        secretbox.PHONE_KEY = phone_key()
         first = not has_install(data)
         self.key = secrets.token_urlsafe(32)
         self.app = App(Path(data), start=False)
+        rows = self.app.store.con.execute("SELECT value FROM secrets").fetchall()
+        log.info("Saved secrets: %d, encrypted: %d, readable here: %d.", len(rows),
+                 sum(secretbox.is_sealed(v) for (v,) in rows), len(self.app.store.secrets))
         if first:
             # The phone is open only now and then, and a home computer may be
             # running the schedule: until someone resumes it here, this copy

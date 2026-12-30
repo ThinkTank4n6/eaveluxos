@@ -1114,7 +1114,7 @@ function inWords(min) {
 }
 function tonightPanel(st) {
   const ev = st.tonight || [];
-  if (!ev.length) return '';
+  if (!ev.length || (S.session?.setup?.phone_app && st.target?.reason === 'paused')) return '';   // the phone app: no countdown to what won't happen
   const icons = { sunset: '\u263e', on: '\u25cf', switch: '\u21bb', off: '\u25cb' };
   const verb = { sunset: '', on: 'On: ', switch: 'Switches to ', off: 'Off: ' };
   const first = ev.find(e => e.kind !== 'sunset') || ev[0], t = st.target || {};
@@ -2905,6 +2905,8 @@ VIEWS.schedule = async () => {
   whenOpen('fades', () => fadePanel($('#fadebox')));
   m.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if ((d.pausesched !== undefined || d.runsched !== undefined) && S.settings.paused && S.session?.setup?.phone_app
+      && !await confirmBox('Run the schedule on this phone?', 'It runs only while this app is open, so the lights may not turn off on time. If EaveLuxOS also runs on a home computer, the two can change the lights against each other.', 'Run it')) return;
     if (d.pausesched !== undefined) {
       // 4.16.6: stop (or restart) everything automatic until resumed
       const n = clone(S.settings), was = !!n.paused;

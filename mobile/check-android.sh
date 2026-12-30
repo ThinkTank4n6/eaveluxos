@@ -24,4 +24,21 @@ adb forward tcp:18787 tcp:8787
 code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18787/api/settings || true)
 [ "$code" = 403 ] || { echo "Another program on the phone got $code, not 403."; exit 1; }
 adb shell input keyevent HOME; sleep 20; start; shows
-echo "Android: the page shows, other programs are refused, and it comes back."
+
+# A secret saved readable by the first test version is encrypted at the next
+# start, and can still be read at the one after.
+in_app() { adb shell "run-as $app $1"; }
+db=$(in_app "find . -name eaveluxos.db" | tr -d '\r'); [ -n "$db" ]
+pull() { rm -f shots/check.db*; for x in "" -wal; do adb exec-out run-as "$app" cat "$db$x" > "shots/check.db$x"; done; }
+stop() { adb shell am force-stop "$app"; sleep 2; }
+stop; pull; python3 check-secrets.py plant shots/check.db
+in_app "rm -f $db-wal $db-shm"; adb shell "run-as $app sh -c 'cat > $db'" < shots/check.db
+in_app "grep -rl readable-1234 ." | grep -q . || { echo "The readable secret wasn't put in."; exit 1; }
+start; shows; stop; pull; python3 check-secrets.py check shots/check.db
+if in_app "grep -rl readable-1234 ." | grep .; then echo "Still readable there."; exit 1; fi
+adb logcat -c; start; shows
+line=$(adb logcat -d | grep -o "Saved secrets: .*" | tail -1); echo "$line"
+[[ "$line" =~ Saved\ secrets:\ ([1-9][0-9]*),\ encrypted:\ ([0-9]+),\ readable\ here:\ ([0-9]+) ]]
+[ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[3]}" ]
+rm -f shots/check.db*
+echo "Android: the page shows, other programs are refused, it comes back, and secrets are encrypted."
