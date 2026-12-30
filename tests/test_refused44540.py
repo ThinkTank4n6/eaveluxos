@@ -104,7 +104,8 @@ class Header(test_local43.ServerBase):
         pg.wait_for_function("() => typeof S !== 'undefined' && S.status && S.status.target")
         pill = lambda on, check: pg.evaluate(
             """([on, check]) => { const st = structuredClone(S.status); st.error = null; st.target.on = on;
-                 st.target.reason = 'manual'; st.switch_check = check ? { a: check } : {};
+                 st.target.reason = 'manual'; st.target.applied = true;      // (4.45.41: not sent yet is Checking too)
+                 st.switch_check = check ? { a: check } : {};
                  statusPill(st); const p = document.querySelector('#pill'); return [p.textContent, p.className]; }""",
             [on, check])
         self.assertEqual(pill(True, None), ["Lights on", "pill ok"])
