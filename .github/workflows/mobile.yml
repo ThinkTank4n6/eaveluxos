@@ -38,12 +38,14 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          # one place for both tools: left alone, they look in different ones
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-35;google_apis;x86_64"
           yes | "$sdk/sdkmanager" "$image" emulator platform-tools > /dev/null
           echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6
           "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
-          PATH="$ANDROID_HOME/platform-tools:$PATH" bash check-android.sh
+          PATH="$ANDROID_HOME/platform-tools:$PATH" bash check-android.sh || { tail -40 emulator.log; exit 1; }
       - uses: actions/upload-artifact@v6
         if: always()
         with:

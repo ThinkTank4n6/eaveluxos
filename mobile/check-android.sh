@@ -5,7 +5,7 @@ set -eu
 app=com.thinktankforensics.eaveluxos_mobile
 mkdir -p shots
 trap 'timeout 60 adb exec-out screencap -p > shots/android-last.png || true; timeout 60 adb logcat -d > shots/android-log.txt || true; grep -E "python|AndroidRuntime|chromium" shots/android-log.txt | tail -40 || true' EXIT
-timeout 300 adb wait-for-device
+timeout 120 adb wait-for-device
 timeout 300 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 echo "The phone started."
 timeout 300 adb install -r dist/*.apk

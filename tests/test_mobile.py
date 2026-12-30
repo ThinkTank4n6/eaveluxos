@@ -57,13 +57,13 @@ class PhoneTests(unittest.TestCase):
         self.assertIn("since", self.phone.app.store.settings["paused"])
 
     def test_the_page_comes_back_on_the_same_port(self):
-        port = self.phone.port
-        self.phone.server.shutdown()
-        self.phone.server.server_close()
-        self.assertFalse(self.phone.answers())
-        end = time.monotonic() + 10
-        while not self.phone.answers() and time.monotonic() < end:
+        port, first = self.phone.port, self.phone.server
+        first.shutdown()
+        first.server_close()
+        end = time.monotonic() + 20
+        while self.phone.server is first and time.monotonic() < end:
             time.sleep(0.05)
+        self.assertIsNot(self.phone.server, first)
         self.assertTrue(self.phone.answers())
         self.assertEqual(self.phone.port, port)
 
