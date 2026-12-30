@@ -627,7 +627,7 @@ async function boot() {
   $('#who').hidden = !!u.local;
   $('#who').textContent = u.local ? '' : `${u.username} · ${ROLE_NAMES[u.role] || u.role}`;
   $('#viewonly').hidden = u.role !== 'viewer';
-  buildQuick(u.role !== 'viewer', !!s.local);
+  buildQuick(u.role !== 'viewer', !!s.local && !s.setup.phone_app);
   if (!$('#ribbon').children.length) { buildRibbon(); setupSearch(); }
   await Promise.all([loadSettings(), loadCatalog()]);
   if (!s.setup.wizard_done && u.role === 'admin') return wizard(0);
@@ -639,7 +639,7 @@ async function boot() {
   clearInterval(boot._pill);
   boot._pill = setInterval(() => { if (!document.hidden) refreshStatus().catch(() => {}); }, 60000);
   go((location.hash || '#home').slice(1), undefined, true);
-  pwaStart();
+  if (!s.setup.phone_app) pwaStart();
 }
 /* "A new version is out" bar under the header (3.14). The app computer asks
    GitHub once a day; hiding the bar lasts until the next version. */
@@ -912,7 +912,7 @@ async function wizard(step) {
   const m = $('#main');
   const shell = body => `<div class="wizard"><div class="steps">${WIZ.map((_, i) => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>
     <div class="panel stack"><p class="small muted">Step ${step + 1} of ${WIZ.length}</p>${body}</div></div>`;
-  const next = () => wizard(step + 1);
+  const next = () => wizard(step + 1), phone = !!S.session?.setup?.phone_app;
   if (step === 0) {
     m.innerHTML = shell(`<h1 style="font-size:1.6rem">Welcome</h1>
       <p>This app runs your Trimlight Edge lights on true sunrise and sunset times, handles daylight saving time correctly, and lets you design patterns and schedules from any phone or computer at home.</p>
@@ -958,7 +958,8 @@ async function wizard(step) {
     $('#wnext').onclick = e => busy(e.currentTarget, async () => {
       const next2 = clone(S.settings); next2.location = loc.value();
       if (!next2.location.latitude && !next2.location.longitude) throw new Error('Choose your town or enter latitude and longitude.');
-      await saveSettings(next2); next();
+      await saveSettings(next2);
+      if (phone) wizard(5); else next();                     // in the phone app there's no other phone to set up
     }).catch(() => {});
   } else if (step === 4) {
     const acct = await api('account');
@@ -982,8 +983,10 @@ async function wizard(step) {
   } else {
     const n = clone(S.settings); n.setup_done = true; await saveSettings(n, 'Setup complete');
     m.innerHTML = shell(`<h2>You're set</h2>
+      ${phone ? `<p>On, Off, brightness and your patterns work now, whenever this phone can reach your lights.</p>
+      <p class="callout"><b>This app doesn't run a schedule yet.</b> The schedule is paused, so your lights change only when you ask. Keep the timers in the Trimlight Edge app, or the EaveLuxOS on your home computer, as they are.</p>` : `
       <p>The app now runs your lights. It already has starter patterns and a schedule (every night from 15 minutes after sunset until 11 PM, plus holiday seasons) that you can change on the Schedule tab.</p>
-      <p class="callout"><b>One step in the Trimlight Edge app:</b> set the controller to <b>Manual</b> and turn off its own timers, so the two schedules don't fight.</p>
+      <p class="callout"><b>One step in the Trimlight Edge app:</b> set the controller to <b>Manual</b> and turn off its own timers, so the two schedules don't fight.</p>`}
       <div class="row"><button class="primary" id="wdone">Go to Home</button></div>`);
     $('#wdone').onclick = () => go('home');
   }

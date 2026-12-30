@@ -18,7 +18,7 @@ NODE24 = {"actions/checkout": 5, "actions/setup-python": 6, "actions/upload-arti
 class WorkflowVersionTests(unittest.TestCase):
     def test_found_the_workflows(self):
         self.assertEqual({p.name for p in WORKFLOWS}, {"release.yml", "tests.yml", "security.yml", "check.yml", "index.yml",
-                                                     "from-issue.yml"})
+                                                     "from-issue.yml", "mobile.yml"})
 
     def test_every_action_runs_on_node_24(self):
         seen = set()

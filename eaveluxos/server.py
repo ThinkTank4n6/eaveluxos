@@ -894,6 +894,7 @@ class App:
                 "location": not (float(loc.get("latitude", 0) or 0) == 0 and float(loc.get("longitude", 0) or 0) == 0),
                 "password": self.store.has_users(),
                 "wizard_done": bool(self.store.settings.get("setup_done")),
+                "phone_app": os.environ.get("EAVELUXOS_PHONE_APP") == "1",      # inside the iPhone or Android app (mobile/)
                 "running": self.ctrl is not None and self.problem is None,
                 "warnings": list(self.store.warnings),
                 "problem": self.problem}
