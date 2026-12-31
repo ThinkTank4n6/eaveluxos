@@ -926,9 +926,13 @@ class Commands:
     def look_again(self, dev, payload: dict, late: bool = False):
         """4.45.41: a live pattern was sent before "on": send it again while
         the controller settles, as any pattern right after "on" (4.34.5).
-        late: the controller has only just come on, so count from now."""
+        late: it has just said "on" after refusing, so count from the "on"
+        that took; past 8 seconds, now (counted from the answer, Chris saw
+        the last pattern for 23 seconds: Dec 31, 12:27 PM)."""
         if late:
-            self.on_at[dev] = (time.monotonic(), self.gen.get(dev, 0))
+            now = time.monotonic()
+            took = L._last.get((self.host(dev), "power"), now)
+            self.on_at[dev] = (max(took, now - self.AGAIN_AT[0]), self.gen.get(dev, 0))
         self._again_after_on(dev, lambda link: link.preview(payload), "the pattern", live=True)
 
     def timer_mode(self, dev) -> bool:

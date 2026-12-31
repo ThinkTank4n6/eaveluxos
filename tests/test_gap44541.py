@@ -396,6 +396,20 @@ class OnPatternOn(base.Base):
         self.assertTrue(any("sending it 1 time over the home network and once through" in r for r in said), said)
         self.assertNotIn(DEV, self.c.since_show)
 
+    def test_the_right_pattern_follows_the_clouds_on(self):
+        """Dec 31, 12:27:01 PM: the last pattern for 23 seconds after it."""
+        self.show()
+        self.ctl.deaf_power = 9
+        self.set(True)
+        self.step()
+        self.ctl.deaf_power, self.ctl.switch = 0, 1
+        lan = self.c.lan
+        L._last[(lan.host(DEV), "power")] = time.monotonic() - 10        # (the check comes 10 seconds after it)
+        with mock.patch.object(lan, "timer", wraps=lan.timer) as timer:
+            self.step()
+        waits = [k.args[0] for k in timer.call_args_list if k.args[1] != self.c._confirm_well]
+        self.assertLess(min(waits), 0.1, "sent now, not 8 seconds after the answer")
+
     def test_and_over_the_home_network_when_the_cloud_is_down(self):
         self.show()
         self.ctl.deaf_power = 1

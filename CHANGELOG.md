@@ -52,6 +52,10 @@ on and off took the first time it was sent. Two things were left:
   "on" after a music show now goes through the cloud as soon as the
   controller says it is still off, and over the home network again if the
   cloud can't be reached. Why the controller refuses then isn't known.
+- **The last pattern stayed for 23 seconds after a late "on"** (the owner's
+  camera, 12:27:01 to 12:27:24 PM). The right one was sent again 8 seconds
+  after the controller said on; that is now 8 seconds after the "on" that
+  took, so at once when the controller has already had that long.
 - **The controller isn't asked twice** when a page has just read it, so a
   press soon after Stop waits less.
 
