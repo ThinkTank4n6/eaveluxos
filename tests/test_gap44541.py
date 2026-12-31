@@ -46,7 +46,8 @@ class Gap(base.Base):
 
     def test_without_the_gap_it_is_lost(self):
         """The pretend controller does what Chris's did."""
-        self.ctl.needs_gap, L.GAP = 0.3, 0
+        self.ctl.needs_gap, L.GAP = 30, 0          # (30: a slow computer took more than 0.3 seconds between the two)
+        self.ctl._power_at, self.ctl.switch = -1e9, 1
         self.lan.switch(DEV)
         self.lan.power(DEV, False)
         self.assertEqual(self.ctl.switch, 1)
@@ -215,6 +216,7 @@ class SecondLook(base.Base):
     def test_a_flash_seconds_after_on(self):
         self.ctl.live_undoes_on = True
         self.set(True)
+        L._last.pop((self.lan.host(DEV), "read"), None)      # (setUp's; "on" would wait for it, past the flash's end)
         with mock.patch.object(L, "GAP", 5.0):
             n = len(self.ctl.powers)
             self.c.start_flash(seconds=5, label="Test", effect=self.c.cfg.effects["christmas"])
@@ -283,6 +285,7 @@ class SecondLook(base.Base):
     def test_back_to_the_schedule_with_fades_seconds_after_on(self):
         self.ctl.live_undoes_on = True
         self.set(True)
+        L._last.pop((self.lan.host(DEV), "read"), None)
         with mock.patch.object(L, "GAP", 5.0):
             self.c._apply(True, self.c.cfg.effects["christmas"], fade=2)
         self.assertEqual(self.ctl.switch, 1)
