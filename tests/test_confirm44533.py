@@ -99,7 +99,7 @@ class Base(ServerBase):
         """Each on/off; "on", a live pattern, "on" counts once."""
         out, last = [], None
         for at, v in self.ctl.powers:
-            if not (v == 1 and last and last[1] == 1 and any(last[0] < p < at for p in self.ctl.previews) and at - last[0] < 1):
+            if not (v == 1 and last and last[1] == 1 and any(last[0] < p < at for p in self.ctl.previews)):
                 out.append(v)
             last = (at, v)
         return out
