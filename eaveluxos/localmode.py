@@ -791,8 +791,20 @@ class Commands:
         new connection ("0 bytes came", which it does now and then) is asked
         again at the on/off check's next step, in place of the connection
         being held for 12 seconds and a second try while the pattern is due
-        to be sent again."""
+        to be sent again. 4.45.41: a page that has just read the controller
+        (heard) got the same answer, so it isn't asked twice: each question
+        holds up the next on or off."""
+        when, sw = self.said_at.get(dev, (0.0, None))
+        sent = L._last.get((self.host(dev), "power"))
+        if sent is not None and when - sent >= L.GAP and time.monotonic() - when < L.GAP:
+            return sw, ""
         return self._once(dev, lambda link: self._switch_kept(dev, link))
+
+    def heard(self, dev, st: dict):
+        """4.45.41: what a page has just read from this controller."""
+        self.said[dev] = bytes.fromhex(st["raw"])
+        self.said_at[dev] = (time.monotonic(), st["switch"])
+        self._keep_looks(dev, st)
 
     # 4.45.40 (Chris's log, Dec 25 and Dec 29, 3:20 to 3:23 PM): while his
     # controller refused "on", the separate read for the log's "While
@@ -1001,11 +1013,12 @@ class Commands:
             return pid
         return None
 
-    def preview(self, dev, payload: dict) -> bool:
+    def preview(self, dev, payload: dict, again: bool = True) -> bool:
         """Show this app's own pattern (or a built-in effect) live over the
         home network, as the Trimlight app does while editing (4.6). Like
         the cloud's preview, it isn't saved on the controller. False when it
-        can't go this way (then the cloud is used)."""
+        can't go this way (then the cloud is used). again: once more when
+        the controller has settled (not when "on" follows: 4.45.41)."""
         try:
             L.preview_message(payload)
         except (ValueError, TypeError, KeyError):
@@ -1017,7 +1030,8 @@ class Commands:
                     else "a pattern of this app's")
             log.info("Over the home network (%s): showed %s, brightness %s, speed %s.", self.host(dev), what,
                      payload.get("brightness"), payload.get("speed"))
-            self._again_after_on(dev, lambda link: link.preview(payload), "the pattern", live=True)
+            if again:
+                self._again_after_on(dev, lambda link: link.preview(payload), "the pattern", live=True)
         return done
 
     def fade(self, dev, frames: list, every: float, sleep=None, cancel=None) -> bool:

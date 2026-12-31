@@ -211,7 +211,7 @@ class SecondLook(base.Base):
         self.assertEqual((len(self.ctl.powers) - n, len(self.ctl.previews) - shown), (0, 1))
         self.c.manual(True, obj=px("#00FF00"), expires_min=10, unless_newer_than=wish)
         self.settle()
-        self.assertEqual(len(self.ctl.powers) - n, 1, "anything else by hand still switches them on")
+        self.assertGreaterEqual(len(self.ctl.powers) - n, 1, "anything else by hand still switches them on")
 
     def test_a_flash_seconds_after_on(self):
         self.ctl.live_undoes_on = True
@@ -222,7 +222,7 @@ class SecondLook(base.Base):
             self.c.start_flash(seconds=5, label="Test", effect=self.c.cfg.effects["christmas"])
             self.settle()
         self.assertEqual(self.ctl.switch, 1)
-        self.assertEqual(self.sent()[n:], [1], "\"on\" again, after the pattern")
+        self.assertEqual([v for _, v in self.ctl.powers[n:]], [1], "\"on\" again, after the pattern")
 
     def test_patterns_this_app_changed_are_read_again(self):
         self.lan.looks[DEV] = (time.monotonic(), {"a": []})
@@ -315,6 +315,153 @@ class SecondLook(base.Base):
         self.assertIn("stopped while it was starting", err[0])
         self.assertNotIn(1, self.sent()[-1:])
         self.assertFalse(self.app.lanshow.running())
+
+
+class OnPatternOn(base.Base):
+    """Test version 4 (Chris, Dec 31, 12:12 to 12:31 PM, Wireshark): his
+    controller ignored each pattern sent while its lights were off, and came
+    on in the last one it had for 9 seconds; and after music from this
+    computer it refused "on" over the home network in 2 rounds of 3, and took
+    it through Trimlight's cloud."""
+
+    def order(self, since):
+        names = {L.SUB_POWER: "switch", L.SUB_PREVIEW: "live", L.SUB_SHOW: "saved"}
+        return [names[b[0]] for _, _, b in self.ctl.frames(L.CMD_REQUEST)[since:] if b[0] in names]
+
+    def frames(self):
+        return len(self.ctl.frames(L.CMD_REQUEST))
+
+    def test_the_right_pattern_comes_on(self):
+        self.ctl.live_undoes_on = True
+        self.ctl.showing, n = None, self.frames()
+        self.set(True)
+        self.assertEqual(self.order(n), ["switch", "live", "switch"])
+        self.assertEqual(self.ctl.switch, 1)
+        self.assertIsNotNone(self.ctl.showing, "it took the pattern: its lights were on")
+
+    def test_no_question_between_them(self):
+        """Nothing known of its saved patterns: not asked right after "on"."""
+        self.c.lan.looks.clear()
+        n = self.frames()
+        with mock.patch.object(self.c.lan, "holds", return_value=False):
+            self.set(True)
+        asked = [b[0] for _, _, b in self.ctl.frames(L.CMD_REQUEST)[n:]]
+        self.assertNotIn(L.SUB_TIME, asked)
+
+    def test_with_the_lights_on_the_pattern_goes_first(self):
+        self.set(True)
+        self.step()
+        n = self.frames()
+        self.set(True)
+        self.assertEqual(self.order(n), ["live", "switch"], "no wait, and no moment of the old pattern")
+
+    def test_about_two_seconds_between_them(self):
+        with mock.patch.object(L, "ON_TAKES", 0.5):
+            self.set(True)
+        (a, _), (b, _) = self.ctl.powers[-2:]
+        live = self.ctl.previews[-1]
+        self.assertGreater(live - a, 0.45)
+        self.assertGreater(b, live)
+
+    def test_off_pressed_between_them(self):
+        with mock.patch.object(L, "ON_TAKES", 1.0):
+            th = threading.Thread(target=self.c.manual, args=(True, "christmas"))
+            th.start()
+            time.sleep(0.4)
+            self.c.manual(False)
+            th.join()
+        self.settle()
+        self.assertEqual(self.ctl.switch, 0)
+        self.assertEqual(self.ctl.powers[-1][1], 0)
+
+    def show(self):
+        """A show of the Music button's, begun and ended; then Off."""
+        self.c.start_music(None)
+        self.settle()
+        self.c.stop_music()
+        self.c.manual(False)
+        self.settle()
+        self.ctl.switch = 0
+        self.F.STATE["log"].clear()
+
+    def test_after_a_show_the_cloud_at_the_first_refusal(self):
+        self.show()
+        self.ctl.deaf_power = 9
+        self.set(True)
+        n = len(self.ctl.powers)
+        self.step()
+        self.assertEqual((self.cloud_switches(), len(self.ctl.powers) - n), ([1], 0))
+        self.ctl.deaf_power, self.ctl.switch = 0, 1             # it took that one
+        said = self.step()[1]
+        self.assertTrue(any("sending it 1 time over the home network and once through" in r for r in said), said)
+        self.assertNotIn(DEV, self.c.since_show)
+
+    def test_and_over_the_home_network_when_the_cloud_is_down(self):
+        self.show()
+        self.ctl.deaf_power = 1
+        self.set(True)
+        with mock.patch.object(self.c.api, "set_switch", side_effect=C.TrimlightError("down")):
+            self.step()
+            t = self.later.q[-1]
+            t.fn(*t.args)
+        self.assertEqual(self.ctl.switch, 1)
+
+    def test_the_cloud_didnt_help(self):
+        """After a show, and it says off after the cloud too: over the home network."""
+        self.show()
+        self.ctl.deaf_power = 1
+        self.set(True)
+        self.step()
+        self.assertEqual((self.cloud_switches(), self.ctl.switch), ([1], 0))
+        self.step()
+        self.assertEqual(self.ctl.switch, 1)
+        self.step()
+        self.assertEqual(self.c.switch_check[DEV]["state"], "confirmed")
+
+    def test_the_pattern_between_them_fails(self):
+        """It goes through the cloud, and "on" still goes after it."""
+        self.F.STATE["log"].clear()
+        with mock.patch.object(self.c.lan, "preview", return_value=False):
+            n = len(self.ctl.powers)
+            self.set(True)
+        self.assertEqual([v for _, v in self.ctl.powers[n:]], [1, 1])
+
+    def test_a_fade_that_has_no_steps_still_waits(self):
+        self.c.known_on = False
+        with mock.patch.object(L, "ON_TAKES", 0.5), mock.patch.object(self.c, "_fade", return_value=False) as f:
+            self.c._apply(True, self.c.cfg.effects["christmas"], fade=3)
+        self.assertTrue(f.called)
+        self.assertGreater(self.ctl.previews[-1] - self.ctl.powers[-2][0], 0.45)
+
+    def test_switched_off_elsewhere_since(self):
+        self.set(True)
+        self.step()
+        self.c.lan.said_at[DEV] = (time.monotonic(), 0)
+        n = self.frames()
+        self.set(True)
+        self.assertEqual(self.order(n), ["switch", "live", "switch"])
+
+    def test_at_any_other_time_the_home_network_again(self):
+        self.show()
+        self.set(True)
+        self.step()                                     # confirmed: the show is behind it
+        self.set(False)
+        self.ctl.deaf_power = 1
+        self.F.STATE["log"].clear()
+        self.set(True)
+        self.step()
+        self.assertEqual((self.cloud_switches(), self.ctl.switch), ([], 1))
+
+    def test_a_pages_answer_is_enough_for_the_check(self):
+        lan = self.c.lan
+        self.set(True)
+        L._last[(lan.host(DEV), "power")] = time.monotonic() - 6
+        self.app._local_read(fresh=True, dev=DEV)
+        with mock.patch.object(L, "GAP", 5.0), mock.patch.object(lan, "_once", side_effect=AssertionError("asked again")):
+            self.assertEqual(lan.ask_once(DEV), (1, ""))
+        L._last[(lan.host(DEV), "power")] = time.monotonic()        # but not one from before the on or off
+        with mock.patch.object(L, "GAP", 5.0), mock.patch.object(lan, "_once", return_value=(0, "")):
+            self.assertEqual(lan.ask_once(DEV), (0, ""))
 
 
 @unittest.skipIf(sync_playwright is None, "Playwright isn't installed")

@@ -176,7 +176,7 @@ class Target:
     part_keys: dict | None = None  # 4.8: deviceId -> what that controller shows, as a key (unchanged: not sent again)
 
 
-from . import newer  # noqa: E402
+from . import lanlink, newer  # noqa: E402
 from .commandgate import BUTTON, HOUSEKEEPING, SCHEDULE, CommandGate  # noqa: E402
 
 
@@ -217,6 +217,10 @@ class Controller:
         # 4.45.39: controllers a music show may have left in music mode, each
         # with whether a pattern has been tried on it since (_leave_music)
         self.after_music: dict[str, bool] = {}
+        # 4.45.41: controllers that haven't said "on" since a music show. Chris's
+        # refused "on" over the home network 4 times of 5 then (Dec 31), and
+        # took it through Trimlight's cloud both times: see _confirm_act.
+        self.since_show: set = set()
         self.end_show = None                  # 4.45.39 (server): ends a show from this computer still winding down
         self.holiday_noted = None             # the day the morning holiday note was written (3.19)
         self.music_skipped = None             # key of a show night stopped early (don't restart it)
@@ -795,6 +799,8 @@ class Controller:
         quiet = bool((self.switch_check.get(dev) or {}).get("quiet"))
         if sw == state:
             self._confirm_mark(dev, pg, state="confirmed", says=sw, sent=sent)
+            if state == 1:
+                self.since_show.discard(dev)
             refused = self.confirm_failed.pop(dev, None)
             if refused is not None:
                 log.warning("%s now says its lights are %s. It had refused since %s.", name, word,
@@ -814,11 +820,15 @@ class Controller:
                         tm.start()
                 return
             log.warning("%s now says its lights are %s (after %s).", name, word,
-                        f"sending it {sent} times over the home network" + (" and once through Trimlight's cloud"
+                        f"sending it {sent} time{'' if sent == 1 else 's'} over the home network" + (" and once through Trimlight's cloud"
                                                                            if after_cloud else ""))
             if state == 1:
                 self._came_on_late(dev, name, pg)
             return
+        if after_cloud and sw is not None and state == 1 and dev in self.since_show:
+            # after a music show the cloud went first: now as at any other time
+            self.since_show.discard(dev)
+            step, after_cloud = 0, False
         if after_cloud:
             self._confirm_mark(dev, pg, state="unknown" if sw is None else "failed", says=sw, sent=sent)
             if sw is None:
@@ -876,7 +886,7 @@ class Controller:
             return
         lan, name, word = self.lan, self._dev_name(dev), SWITCH_WORD[state]
         last = step == len(CONFIRM_AT) - 1
-        if sw is not None and not last:
+        if sw is not None and not last and not (state == 1 and dev in self.since_show):
             # It answered, and has something else: the same command once more.
             with self.apply_lock.turn(SCHEDULE, "the on/off check"):
                 if self._confirm_stale(dev, pg) or self._confirm_show(dev):
@@ -913,6 +923,13 @@ class Controller:
                 self._cloud_switch(dev, state)
                 self.cloud_switch[dev] = state
             except TrimlightError as e:
+                if sw is not None and not last and state == 1 and dev in self.since_show:
+                    # no internet: over the home network again, as at any other time
+                    self.since_show.discard(dev)
+                    tm = lan.timer(0, self._confirm_run, args=(dev, state, step, sent, pg, (sw,)))
+                    tm.daemon = True
+                    tm.start()
+                    return
                 self._confirm_mark(dev, pg, state="failed", says=sw, sent=sent)
                 self.note(f"{name} {said} after \"{word}\" was sent over the home network, and Trimlight's cloud "
                           f"couldn't be told either ({e}).", logging.WARNING)
@@ -1061,12 +1078,12 @@ class Controller:
         if what == "pattern" and local:
             self.after_music.pop(dev, None)   # 4.45.39: a pattern over the home network ends music mode
 
-    def _fade(self, dev: str, old, new, seconds: float):
+    def _fade(self, dev: str, old, new, seconds: float) -> bool:
         """4.19: a fade over the home network before the new pattern (or the
-        switch-off) is sent; nothing when it can't be done that way."""
+        switch-off) is sent; nothing (False) when it can't be done that way."""
         from . import transitions
         if not seconds or self.lan is None or not hasattr(self.lan, "fade"):
-            return
+            return False
         # Review #2 (4.19): controllers fade one after another (one
         # command at a time), so together they take the fade's length
         n = max(1, len(self.devices))
@@ -1079,6 +1096,7 @@ class Controller:
                 raise                       # 4.45.21: dropped for something newer, not a fade that failed
             except Exception as e:          # a fade never stops the change itself
                 log.warning("Fade on %s failed: %s", dev, e)
+        return bool(fr)
 
     # --- Studio (4.20): play a show's keyframes on the lights ---------------------
     show_stop = None
@@ -1235,7 +1253,7 @@ class Controller:
             if effect.part_levels is not None:
                 lv = dict(effect.part_levels.get(dev) or {})    # 4.8: this controller's own rule's levels
             # (switch-on is skipped when we already turned it on; effect calls follow)
-            live = None
+            live, first, relight = None, False, False
             # 4.45.41: a flash, or the schedule again, seconds after "on": its
             # live pattern could undo that "on", so "on" goes again after it.
             just_on = getattr(self.lan, "just_on", None)
@@ -1246,8 +1264,12 @@ class Controller:
                 again = False                   # (only a live pattern does that)
             if not self.known_on or (effect.kind == "split") or again:
                 if effect.kind != "split" and not fade and not (effect_d.kind == "saved" and not lv):
-                    live = self._pattern_first(dev, effect_d, lv)
+                    live, first = self._pattern_first(dev, effect_d, lv, again)
                 self._switch(dev, 1)
+                if live is None and (first or (fade and effect.kind != "split")) and "switch" in self.lan_sent.get(dev, ()):
+                    relight = True              # "on" again after the live pattern below
+                    if not fade:
+                        newer.wait(lanlink.ON_TAKES)
             if live is not None and "switch" in self.lan_sent.get(dev, ()):
                 self.lan.look_again(dev, live)
                 self.sent_effect[dev] = live
@@ -1266,20 +1288,29 @@ class Controller:
                     payload.update(lv)
                 if fade and effect.kind != "split":
                     # 4.19: from what was showing (or from dark, when the lights just came on)
-                    self._fade(dev, prev if was_on else None, payload, fade)
+                    faded = self._fade(dev, prev if was_on else None, payload, fade)
+                    if relight and not faded:
+                        newer.wait(lanlink.ON_TAKES)
                 # 4.4.2: the same as a pattern saved on the controller? Show
                 # that one over the home network, by its number.
                 pid = (self.lan.show_like(dev, payload, name=getattr(effect_d, "label", None))
-                       if self.lan is not None and effect.kind != "split" else None)
+                       if self.lan is not None and effect.kind != "split" and not first else None)      # (holds() has said)
                 if pid:
                     self._sent(dev, "pattern", True)
                     self.sent_effect[dev] = {**payload, "id": pid}
+                    if relight:                 # (the fade's frames were live patterns)
+                        self._switch(dev, 1)
                     continue
                 # 4.6: otherwise shown live over the home network, as the
                 # Trimlight app previews; the cloud only when that can't be done.
-                if self.lan is not None and effect.kind != "split" and self.lan.preview(dev, payload):
+                if self.lan is not None and effect.kind != "split" and (
+                        self.lan.preview(dev, payload, again=False) if relight else self.lan.preview(dev, payload)):
                     self._sent(dev, "pattern", True)
                     self.sent_effect[dev] = payload
+                    if relight:
+                        self._switch(dev, 1)
+                        if "switch" in self.lan_sent.get(dev, ()) and hasattr(self.lan, "look_again"):
+                            self.lan.look_again(dev, payload)
                     continue
                 # 4.23: the cloud lists animations 0-16 only; api.py shows a
                 # newer one as its closest older one until the home network answers
@@ -1287,33 +1318,43 @@ class Controller:
                 self.api.preview_effect(dev, payload)
                 self._sent(dev, "pattern", False)       # this one went through the cloud
                 self.sent_effect[dev] = payload
+                if relight:
+                    self._switch(dev, 1)
         self.status_cache["at"] = 0.0
         return on and not some_off          # "all switched on": else the next pattern switches each one on
 
     # 4.45.41 (Chris, Dec 30: Off, then Flyers, and the lights stayed dark on
-    # 8 of 11 presses): "on" went first and the live pattern a moment after it,
-    # and the controller dropped the "on". It keeps a live pattern sent while
-    # it is off (twice that day "on" alone then lit it), so the pattern goes
-    # first and "on" last, with nothing after it until the controller says on.
+    # 8 of 11 presses): "on" went first and a live pattern a moment after it,
+    # and the controller dropped the "on". Sent before "on" (test versions 1
+    # to 3), it was ignored: the controller doesn't take a pattern while its
+    # lights are off (4 times of 4 on Dec 31), and came on in the last one it
+    # had, for 9 seconds. "On", the pattern, then "on" again lit it 5 times of
+    # 5 (Dec 30, the app's own retries). So that order when the lights are
+    # off; the pattern, then "on", when the controller has said they are on.
     # Not for a pattern saved on the controller, shown by its number: that has
     # worked after "on" every time, and it survives a power cut.
-    def _pattern_first(self, dev: str, effect_d, lv: dict):
-        """Shows it live over the home network before "on"; what was sent, or
-        None (then "on" goes first and the pattern after it, as before)."""
+    def _pattern_first(self, dev: str, effect_d, lv: dict, just_on: bool):
+        """Before "on": (what was shown live over the home network, or None;
+        whether "on" goes again after the pattern)."""
         if not hasattr(self.lan, "look_again"):
-            return None
+            return None, False
+        c = self.switch_check.get(dev) or {}
+        lit = just_on or (c.get("want") == 1 and c.get("state") == "confirmed"
+                          and getattr(self.lan, "said_at", {}).get(dev, (0, 1))[1] == 1)        # (not off since)
         try:
             payload = {**(self._payload_from_saved(self._saved_effect(dev, effect_d)) if effect_d.kind == "saved"
                           else effect_d.payload), **lv}
-            if self.lan.holds(dev, payload) or not self.lan.preview(dev, payload):
-                return None
+            if self.lan.holds(dev, payload):
+                return None, False
+            if not lit or not self.lan.preview(dev, payload):
+                return None, True
         except newer.Newer:
             raise
         except Exception as e:              # "on" must go whatever happens; the usual way then says what's wrong
             log.debug("the pattern couldn't go before \"on\": %s", e)
-            return None
+            return None, False
         self._sent(dev, "pattern", True)
-        return payload
+        return payload, False
 
     # 4.45.39 (Chris's log, four shows of four: Dec 25 12:45 PM, Dec 27 11:34 AM
     # and 12:02 PM, Dec 28 3:29 PM): a music show that ended with the lights
@@ -1729,6 +1770,7 @@ class Controller:
                     self._confirm_dropped(d)
                 if t.reason == "music":
                     self.after_music.update((d["deviceId"], False) for d in self.devices)      # 4.45.39: see _leave_music
+                    self.since_show.update(d["deviceId"] for d in self.devices)
                 with self.lock:
                     if self.apply_gen == gen:
                         self.applied_key = t.key

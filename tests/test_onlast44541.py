@@ -55,13 +55,13 @@ class OnLast(base.Base):
     def test_off_then_a_pattern_and_the_lights_come_on(self):
         n = len(self.ctl.frames(L.CMD_REQUEST))
         self.set(True)
-        self.assertEqual(self.order(n), ["live", "switch"], "\"on\" last, with nothing after it")
+        self.assertEqual(self.order(n), ["switch", "live", "switch"], "\"on\" last, with nothing after it")
         self.assertEqual(self.ctl.switch, 1)
         self.step()
         self.assertEqual(self.c.switch_check[DEV]["state"], "confirmed")
         for _ in range(3):
             self.due()
-        self.assertEqual(self.order(n), ["live", "switch", "live", "live"], "again at 8 and 16 seconds, as since 4.34.5")
+        self.assertEqual(self.order(n), ["switch", "live", "switch", "live", "live"], "again at 8 and 16 seconds, as since 4.34.5")
         self.assertEqual(self.ctl.switch, 1)
 
     def test_only_on_is_sent_again_while_it_says_off(self):
@@ -70,15 +70,15 @@ class OnLast(base.Base):
         self.set(True)
         self.step()
         self.due()                                  # due at 8 seconds: it says off, so no colors
-        self.assertEqual(self.order(n), ["live", "switch", "switch"])
+        self.assertEqual(self.order(n), ["switch", "live", "switch", "switch"])
         self.step()
-        self.assertEqual(self.order(n), ["live", "switch", "switch", "switch"])
+        self.assertEqual(self.order(n), ["switch", "live", "switch", "switch", "switch"])
         self.assertEqual(self.ctl.switch, 1)
         self.later.q = self.checks()
         self.step()
         self.assertEqual(self.c.switch_check[DEV]["state"], "confirmed")
         self.due()
-        self.assertEqual(self.order(n)[4:], ["live"], "and the colors once it has said on")
+        self.assertEqual(self.order(n)[5:], ["live"], "and the colors once it has said on")
         self.assertEqual(self.ctl.switch, 1)
 
     def test_dark_again_after_it_said_on(self):

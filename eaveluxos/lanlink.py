@@ -123,6 +123,7 @@ DUMPS_KEPT = 5
 # took 7 times of 7. A question 2.7 seconds after an "off" seems to undo it
 # too; one 5 seconds after never did. So this long between the two, either way.
 GAP = 5.0
+ON_TAKES = 1.4                          # seconds from "on" to connecting for its live pattern (about 2 in all, as on Dec 30)
 _last = {}                              # (address, "read", "power" or "patterns" (changed by this app)) -> when
 
 

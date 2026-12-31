@@ -1,8 +1,8 @@
 # Changelog
 
-## 4.45.41: room between a question and "on" or "off", the pattern first, and a page that waits for the controller
+## 4.45.41: room between a question and "on" or "off", "on" last, and a page that waits for the controller
 
-**Fixed (third test version; to be tried on the owner's controller before
+**Fixed (fourth test version; to be tried on the owner's controller before
 release): "on" and "off" lost next to a question.** The first test version
 of 4.45.41, tried on Dec 30 at 6:21 PM, didn't cure it: Flyers lit on the
 first press in 4 rounds of 10, and one Off was enough in only 2. Its network
@@ -32,8 +32,28 @@ Why the controller does this isn't known. What changes:
 - **"Checking" stays until the retry has had its chance.** "Lights on? Not
   confirmed" came up as the retry was on its way, and asked for a second
   press.
-- The bottom of the page and the log say **test version 3**, as every test
+- The bottom of the page and the log say **test version 4**, as every test
   version is 4.45.41. The builder refuses to make a release that still says so.
+
+**Changed in the fourth test version.** The owner tried the third on Dec 31,
+12:12 to 12:31 PM, with a network capture. In the rounds without music every
+on and off took the first time it was sent. Two things were left:
+
+- **The last pattern came on first, for about 9 seconds.** The controller
+  ignored each live pattern sent while its lights were off (4 of 4), so the
+  "on" after it brought back the one before. The third test version was
+  built on the belief that it keeps such a pattern, which was wrong. With
+  the lights off, the app now sends "on", then the pattern about 2 seconds
+  later, then "on" again, the order that lit them 5 times of 5 on Dec 30.
+  With the lights already on it is the pattern, then "on".
+- **After a show from this computer the controller refused "on"** in 2
+  rounds of 3, twice each, with no question near. Trimlight's cloud lit it
+  both times, but the app turned to it only after about a minute. The first
+  "on" after a music show now goes through the cloud as soon as the
+  controller says it is still off, and over the home network again if the
+  cloud can't be reached. Why the controller refuses then isn't known.
+- **The controller isn't asked twice** when a page has just read it, so a
+  press soon after Stop waits less.
 
 **Changed in the third test version.** A review of the second, before it was
 tried on the owner's controller, found these in it:
@@ -89,9 +109,9 @@ then again 8 and 16 seconds later, and once more with each retry, so it kept
 undoing its own "on". (The bytes themselves are the same as Trimlight's
 app sends; the order is what differed.) What changes:
 
-- **The live pattern goes first, then "on", last and alone.** The
-  controller keeps a live pattern sent while it is off: twice that day a
-  later "on" by itself lit Flyers, sent before it.
+- **"On" is the last thing sent, after the live pattern.** (The first three
+  test versions sent the pattern, then "on"; the fourth sends an "on" before
+  it too, see above.)
 - **While the controller says off, only "on" is sent again**, never the
   pattern.
 - **The pattern sent again 8 and 16 seconds after "on"** (4.34.5: a

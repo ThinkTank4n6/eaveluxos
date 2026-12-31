@@ -127,8 +127,9 @@ settings.*
 **4.45.41: lights that stayed dark after Off and then a pattern**
 - **Off, then one of your own patterns, and the lights stayed dark.** The
   app sent "on" and then the pattern, and a Trimlight controller can drop
-  an "on" when a live pattern follows it at once. The pattern now goes
-  first and "on" last. If the controller still says off, only "on" is
+  an "on" when a live pattern follows it at once. The app now sends "on",
+  the pattern, then "on" again, so the last pattern may show for about 2
+  seconds first. If the controller still says off, only "on" is
   sent again, and the pattern isn't sent again until it says on.
 - **"On" and "off" keep clear of the app's own questions.** A controller
   can lose an on or off that comes right before or after the app asks it
@@ -4192,7 +4193,8 @@ added to the account later shows up with an empty row.
    changed after about 25 seconds, or it doesn't answer at all, the on or
    off is sent
    through Trimlight's cloud as well, and it is asked a last time 10
-   seconds later. When the lights came on late this way, the pattern is
+   seconds later. After a music show, "on" goes through the cloud after the
+   first answer that says off (4.45.41). When the lights came on late this way, the pattern is
    sent again too, once the controller says they are on. If nothing worked, Home says **A controller says
    otherwise** and Activity has the line. That is one short read for each
    on or off, not a read all night. Nothing is asked or sent during a
@@ -4203,9 +4205,11 @@ added to the account later shows up with an empty row.
    **At least 5 seconds go between a question and an on or off
    (4.45.41)**, either way, because a controller can lose one that comes
    too close to the other. A press right after a question waits for it.
-   **A pattern shown live goes before "on" (4.45.41)**, and "on" is the
-   last thing sent, because a controller can drop an "on" that a live
-   pattern follows at once. The pattern is sent again 8 and 16 seconds
+   **"On" is sent again after a pattern shown live (4.45.41)**, because a
+   controller can drop an "on" that a live pattern follows at once, and
+   ignores a pattern sent while its lights are off. So it is "on", the
+   pattern about 2 seconds later, then "on"; with the lights already on,
+   the pattern and then "on". The pattern is sent again 8 and 16 seconds
    later only if the controller then says its lights are on. A pattern
    saved on the controller still goes after "on", by its number. So does
    a pattern the schedule fades in from dark (Schedule › Fades).

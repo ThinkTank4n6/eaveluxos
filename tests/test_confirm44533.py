@@ -82,7 +82,9 @@ class Base(ServerBase):
         self.settle()
 
     def checks(self):
-        return [t for t in self.later.q if t.fn == self.c._confirm_run]
+        """Not the first "on"'s of a pair ("on", the pattern, "on": 4.45.41),
+        which does nothing."""
+        return [t for t in self.later.q if t.fn == self.c._confirm_run and t.args[4] == self.c.lan.pgen.get(DEV)]
 
     def step(self):
         """The next check, as its timer would run it. Returns what was logged."""
@@ -94,7 +96,13 @@ class Base(ServerBase):
         return t.delay, cm.output[1:]
 
     def sent(self):
-        return [v for _, v in self.ctl.powers]
+        """Each on/off; "on", a live pattern, "on" counts once."""
+        out, last = [], None
+        for at, v in self.ctl.powers:
+            if not (v == 1 and last and last[1] == 1 and any(last[0] < p < at for p in self.ctl.previews) and at - last[0] < 1):
+                out.append(v)
+            last = (at, v)
+        return out
 
     def cloud_switches(self):
         return [b["payload"]["switchState"] for p, b in self.F.STATE["log"]
@@ -403,7 +411,7 @@ class Pieces(Base):
         self.c._confirm_later(DEV, 1)
         n = len(self.sent())
         self.ctl.switch = 0
-        t = self.checks()[0]
+        t = self.later.q[0]
         t.fn(*t.args)
         self.assertEqual(self.sent()[n:], [], "the on isn't sent again after the hand-over")
 

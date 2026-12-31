@@ -2261,6 +2261,9 @@ class App:
             except localmode.LocalError as e:
                 raise ApiError(str(e), 502) from None
             self._local_seen = (time.time(), st, loc.host)    # review #3: only for this address
+            heard = getattr(self.ctrl.lan, "heard", None) if self.ctrl is not None else None
+            if heard is not None:
+                heard(dev, st)
         return loc, dev, st
 
     def resync_cloud(self) -> dict:
