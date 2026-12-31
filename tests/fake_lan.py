@@ -50,6 +50,7 @@ class FakeController:
         self._lost = None
         self.showing = None              # the last live pattern it took
         self._settled = True             # until it has answered a question with its lights on
+        self.power_after = []            # for each of those: how many live patterns came before it (Windows' clock can't tell)
         self.powers = []                 # (when, value) of every on/off/Timer it got
         self.needs_ping = False
         self.silent_reads = 0            # don't answer this many clock requests
@@ -198,6 +199,7 @@ class FakeController:
         elif kind == "frame" and cmd == L.CMD_REQUEST and body[:1] == bytes([L.SUB_POWER]) and len(body) == 4:
             with self.lock:
                 self.powers.append((time.monotonic(), body[3]))
+                self.power_after.append(len(self.previews))
                 if time.monotonic() - self._read_at < self.needs_gap:
                     return
                 self._power_at, self._before = time.monotonic(), self.switch

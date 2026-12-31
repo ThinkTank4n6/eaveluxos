@@ -361,7 +361,7 @@ class OnPatternOn(base.Base):
         (a, _), (b, _) = self.ctl.powers[-2:]
         live = self.ctl.previews[-1]
         self.assertGreater(live - a, 0.45)
-        self.assertGreater(b, live)
+        self.assertGreaterEqual(b, live)
 
     def test_off_pressed_between_them(self):
         with mock.patch.object(L, "ON_TAKES", 1.0):

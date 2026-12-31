@@ -98,10 +98,10 @@ class Base(ServerBase):
     def sent(self):
         """Each on/off; "on", a live pattern, "on" counts once."""
         out, last = [], None
-        for at, v in self.ctl.powers:
-            if not (v == 1 and last and last[1] == 1 and any(last[0] < p < at for p in self.ctl.previews)):
+        for (_, v), n in zip(self.ctl.powers, self.ctl.power_after):
+            if not (v == 1 and last and last[1] == 1 and n > last[0]):
                 out.append(v)
-            last = (at, v)
+            last = (n, v)
         return out
 
     def cloud_switches(self):
