@@ -120,7 +120,7 @@ class Confirmed(Base):
         self.assertEqual(self.cloud_switches(), [], "and not through Trimlight's cloud")
         self.assertEqual(self.checks(), [], "one check, and done")
         self.assertEqual(self.c.switch_check[DEV]["state"], "confirmed")
-        self.assertEqual(self.c.status()["switch_check"][DEV], {"want": 1, "state": "confirmed", "says": 1, "sent": 1})
+        self.assertEqual(self.c.status()["switch_check"][DEV], {"want": 1, "state": "confirmed", "says": 1, "sent": 1, "tried": None})
 
     def test_and_an_ordinary_off(self):
         self.set(True)

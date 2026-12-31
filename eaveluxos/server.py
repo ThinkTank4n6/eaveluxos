@@ -2993,8 +2993,9 @@ class App:
             raise ApiError("Minutes must be from 0 (until stopped) to 360.")
         # Review #1 (4.3.6): start only when no read or change holds the
         # connection (the controller answers one at a time), and before the
-        # app steps aside for the show.
-        if not self.lan_io.acquire(timeout=20):
+        # app steps aside for the show. 4.45.41: the show asks the controller
+        # first, so not right after an on or off.
+        if not lanlink.take(self.lan_io, addr, "read", 20):
             raise ApiError("The connection to the controller is busy. Try again in a moment.", 409)
         try:
             fresh = not self.lanshow.running()
@@ -3123,7 +3124,7 @@ class App:
             busy = self._zone_busy()
             if busy:
                 raise ApiError(busy, 409)
-            if not self.lan_io.acquire(timeout=20):
+            if not lanlink.take(self.lan_io, addr, "read", 20):
                 raise ApiError("The connection to the controller is busy. Try again in a moment.", 409)
             sid = "t" + secrets.token_hex(4)
             try:
@@ -3165,7 +3166,9 @@ class App:
         busy = self._zone_busy()
         if busy:
             raise ApiError(busy, 409)
-        if not self.lan_io.acquire(timeout=20):
+        # 4.45.41: not right after an on or off, on any of them
+        last = max((self._lan_address(d) for d in devs), key=lambda h: lanlink.gap_left(h, "read"))
+        if not lanlink.take(self.lan_io, last, "read", 20):
             raise ApiError("The connection to the controller is busy. Try again in a moment.", 409)
         sid = "z" + secrets.token_hex(4)
         started = []

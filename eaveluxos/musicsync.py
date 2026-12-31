@@ -205,7 +205,7 @@ class ZoneStreamer:
             if clock is not None:
                 link.read_all(clock())
             link.ping()
-            if power_on:
+            if power_on and not stop_evt.is_set():      # (4.45.41: Off pressed while it connected)
                 link.power(True)
                 link.ping()              # taken in before the first frame (it handles requests in order)
         except BaseException:

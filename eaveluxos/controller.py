@@ -683,7 +683,18 @@ class Controller:
         self._sent(dev, "switch", False)
         self._lan_superseded(dev)
         self._confirm_dropped(dev)
+        self._cloud_switch(dev, state)
+
+    def _cloud_switch(self, dev: str, state: int):
+        """4.45.41: through Trimlight's cloud, with the same room as over the
+        home network: not next to a question, and none right after it."""
+        gap, noted = getattr(self.lan, "gap_left", None), getattr(self.lan, "noted", None)
+        left = gap(dev, "power") if gap is not None else 0.0
+        if left > 0:
+            newer.wait(left)
         self.api.set_switch(dev, state)
+        if noted is not None:
+            noted(dev)
 
     # 4.45.33 (Chris's log and what he saw: Dec 19 10:05 PM, Dec 23 8:08 PM,
     # Dec 24 8:43 and 8:49 AM): "Over the home network: lights on" was in the
@@ -899,7 +910,7 @@ class Controller:
             if self._confirm_stale(dev, pg) or self._confirm_show(dev):
                 return
             try:
-                self.api.set_switch(dev, state)
+                self._cloud_switch(dev, state)
                 self.cloud_switch[dev] = state
             except TrimlightError as e:
                 self._confirm_mark(dev, pg, state="failed", says=sw, sent=sent)
@@ -1004,7 +1015,7 @@ class Controller:
             self.lan.superseded(dev)        # (nor the colors still waiting)
             self._confirm_mark(dev, pg, state="checking", says=0, dark=True)
         log.warning("%s had confirmed its lights are on and now says they are off.", self._dev_name(dev))
-        self._confirm_run(dev, 1, 0, cur.get("sent") or 1, pg)
+        self._confirm_run(dev, 1, 0, 1, pg)
 
     def _confirm_pattern_again(self, name: str):
         """The lights came on late: a pattern sent after the first "on" went
@@ -1176,7 +1187,7 @@ class Controller:
         if delegated:
             for d in self.devices:
                 self._confirm_dropped(d["deviceId"])
-                self.api.set_switch(d["deviceId"], 2)
+                self._cloud_switch(d["deviceId"], 2)
                 self.sent_effect.pop(d["deviceId"], None)   # the controller's timer picks the pattern
             self.status_cache["at"] = 0.0
             return False
@@ -1228,7 +1239,9 @@ class Controller:
             # 4.45.41: a flash, or the schedule again, seconds after "on": its
             # live pattern could undo that "on", so "on" goes again after it.
             just_on = getattr(self.lan, "just_on", None)
-            again = (self.known_on and not fade and just_on is not None and just_on(dev))
+            again = bool(self.known_on and just_on is not None and just_on(dev))
+            if again:
+                fade = 0                        # (its frames are live patterns too)
             if again and (effect.kind == "split" or (effect_d.kind == "saved" and not lv)):
                 again = False                   # (only a live pattern does that)
             if not self.known_on or (effect.kind == "split") or again:

@@ -622,6 +622,11 @@ class Commands:
         at = self.on_at.get(dev)
         return at is not None and time.monotonic() - at[0] < L.GAP
 
+    def noted(self, dev):
+        """4.45.41: an on or off went to it through Trimlight's cloud."""
+        if self.host(dev):
+            L.note(self.host(dev), "power")
+
     def _known(self, dev):
         """(when, looks) of the last answer; nothing once this app has changed
         the patterns on the controller since (4.45.41)."""
@@ -946,18 +951,21 @@ class Commands:
 
     def holds(self, dev, payload: dict) -> bool:
         """4.45.41: does the controller hold a saved pattern that looks like
-        this one (show_like then shows it by number)? Read only when the last
-        answer is too old: before "on", as a question right after it can undo
-        it. When the controller doesn't say, by what it last said."""
+        this one (show_like then shows it by number)? Asked only when that
+        isn't known, or it did and its number may have changed: "on" waits 5
+        seconds after a question. Each on/off's own check keeps this up to
+        date. When the controller doesn't say, by what it last said."""
         want = look_of(payload)
         if want is None:
             return False
         at, known = self._known(dev)
         if self.gap_left(dev, "read") > 0:          # ("on" has just gone: asking would hold this up, and the next "on")
             return want in (known or ())
-        if known is None or time.monotonic() - at >= (self.LOOKS_FRESH if want in known else self.LOOKS_FOR):
+        if known is None or (want in known and time.monotonic() - at >= self.LOOKS_FRESH):
             now = self._once(dev, lambda link: self._read_looks(dev, link)[1])[0]
             # (no answer is not "it isn't there": sent live, it would be lost in a power cut)
+            if now is None and known is None:
+                self.looks[dev] = (time.monotonic(), {})        # (not asked again with every press)
             known = now if now is not None else known
         return want in (known or ())
 

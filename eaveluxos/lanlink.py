@@ -1194,6 +1194,8 @@ class Streamer:
                 except LinkError:        # an answer that doesn't say (the read itself worked, as before)
                     says = None
             link.ping()
+            if not wanted():            # 4.45.41: Off was pressed while it connected
+                raise LinkError("The show was stopped while it was starting.")
             if power_on and says != 1:
                 # Only when the controller doesn't say its lights are on
                 # already: on an ordinary evening the show opens exactly as

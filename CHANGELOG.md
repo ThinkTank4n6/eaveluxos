@@ -59,9 +59,18 @@ tried on the owner's controller, found these in it:
   before it is shown by its number, and a controller that doesn't answer no
   longer counts as one that hasn't got the pattern.
 - Lights that go off a second time after "on" are now in Activity.
+- **An on or off through Trimlight's cloud keeps the same 5 seconds** from
+  the app's questions as one over the home network.
+- **The first press of an evening doesn't ask first.** It asked which
+  patterns the controller holds, then waited 5 seconds before "on".
+- **A music show asks the controller first**, so one started within 5
+  seconds of an on or off waits. Off pressed while a show is connecting no
+  longer has the show switch the lights on after it.
+- Back to the schedule within 5 seconds of "on" doesn't fade.
 
 Not covered: a music show that starts with the lights off, which asks and
-switches on in one connection, as before; the Trimlight app or its cloud
+switches on in one connection, as before; a pattern split over controllers
+or chosen for one of several, where "on" still goes first; the Trimlight app or its cloud
 asking the controller at the same moment.
 
 **Fixed: Off, then a pattern, and the lights stayed dark.** The owner's report, Dec 30: Off, then

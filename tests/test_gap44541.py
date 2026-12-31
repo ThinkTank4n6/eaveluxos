@@ -161,7 +161,7 @@ class SecondLook(base.Base):
         cut = src[src.index("function lightsCheck(st) {"):].split("\n}\n")[0] + "\n}\n"
         st = json.dumps({k: v for k, v in self.c.status().items() if k in ("switch_check", "target", "error")})
         return subprocess.run(["node", "-e", f"{cut}console.log(lightsCheck({st}))"], capture_output=True, text=True,
-                              timeout=30).stdout.strip()
+                              encoding="utf-8", timeout=30).stdout.strip()
 
     def test_a_page_opened_as_on_is_being_sent(self):
         self.gap()
@@ -255,6 +255,63 @@ class SecondLook(base.Base):
         self.addCleanup(self.app.zoneshows.clear)
         self.c.end_show()
         self.assertEqual(z.why, "app")
+
+    # The fresh read of the third test version (Dec 31)
+
+    def test_the_cloud_keeps_the_same_distance(self):
+        self.gap()
+        self.lan.ask_once(DEV)                          # a question, just now
+        t = time.monotonic()
+        with mock.patch.object(self.lan, "power", return_value=False):      # the home network can't be used
+            self.c._switch(DEV, 1)
+        self.assertGreater(time.monotonic() - t, GAP * 0.7)
+        self.assertEqual(self.cloud_switches()[-1:], [1])
+        self.assertGreater(L.gap_left(self.lan.host(DEV), "read"), 0, "and no question right after it")
+
+    def test_a_first_press_doesnt_ask_first(self):
+        px = [{"index": 0, "count": 4, "color": 0xFF0000, "disable": False}]
+        mine = {"category": 1, "mode": 1, "speed": 60, "brightness": 113, "pixels": px}
+        self.lan.looks[DEV] = (time.monotonic() - 9000, {"other": []})
+        with mock.patch.object(self.lan, "_once", return_value=(None, "ignored")) as asked:
+            self.assertFalse(self.lan.holds(DEV, mine))
+            self.assertFalse(asked.called)
+            self.lan.looks.clear()
+            for _ in range(3):
+                self.assertFalse(self.lan.holds(DEV, mine))
+            self.assertEqual(asked.call_count, 1, "never answered: asked once, not at every press")
+
+    def test_back_to_the_schedule_with_fades_seconds_after_on(self):
+        self.ctl.live_undoes_on = True
+        self.set(True)
+        with mock.patch.object(L, "GAP", 5.0):
+            self.c._apply(True, self.c.cfg.effects["christmas"], fade=2)
+        self.assertEqual(self.ctl.switch, 1)
+
+    def test_a_show_isnt_started_right_after_a_press(self):
+        self.gap()
+        self.lan.power(DEV, True)
+        self.assertEqual(self.ctl.switch, 1)
+        self.app.musiclink({"op": "start", "tab": "t1", "pattern": 0, "sensitivity": 8})
+        self.addCleanup(self.app.lanshow.stop)
+        self.assertEqual(self.ctl.switch, 1)
+
+    def test_off_while_a_show_is_connecting(self):
+        self.ctl.greet_delay = 0.4
+        err = []
+
+        def start():
+            try:
+                self.app.musiclink({"op": "start", "tab": "t1", "pattern": 0, "sensitivity": 8})
+            except Exception as e:
+                err.append(str(e))
+        th = threading.Thread(target=start)
+        th.start()
+        time.sleep(0.15)
+        self.c.manual(False)
+        th.join()
+        self.assertIn("stopped while it was starting", err[0])
+        self.assertNotIn(1, self.sent()[-1:])
+        self.assertFalse(self.app.lanshow.running())
 
 
 @unittest.skipIf(sync_playwright is None, "Playwright isn't installed")
