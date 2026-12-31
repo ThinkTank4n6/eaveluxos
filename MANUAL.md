@@ -139,6 +139,11 @@ settings.*
   **Lights off** appear once the controller has answered, about 5 to 10
   seconds later and without reloading the page. If it couldn't be asked, they
   read **Lights on, not confirmed** and **The lights should be on**.
+  When the lights don't answer, the page says **Lights on? Not confirmed**
+  once a second try has failed too.
+- **Off or a pattern on Home during Music zones or My pattern** ends the
+  show and goes over your home network. It went only through Trimlight's
+  cloud before.
 - **The log and Activity say "Sent: lights on"** for what was only sent.
 
 **4.45.40: evidence when the controller refuses "on", and typing that survives a redraw**

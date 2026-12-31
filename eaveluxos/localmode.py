@@ -237,8 +237,7 @@ class Local:
         """Connect, greet, and have a keep-alive answered before anything
         else (4.3.6: as Test connection does, which read the controller when
         a plain read didn't)."""
-        time.sleep(L.gap_left(self.host, "read"))        # 4.45.41: not right after an on or off
-        if self.io is not None and not self.io.acquire(timeout=20):   # review #4: a page never waits a minute
+        if self.io is not None and not L.take(self.io, self.host, "read", 20):   # review #4: a page never waits a minute
             raise LocalError("The connection to the controller is busy. Try again in a moment.")
         if self.blocked is not None and self.blocked():
             # Checked with the connection held: a show can't start in between (4.3.6).
@@ -615,19 +614,20 @@ class Commands:
         return L.gap_left(self.host(dev), kind)
 
     def _take(self, dev, wait: float, kind: str | None) -> bool:
-        """The connection, once enough time has passed between a question and
-        an on/off (4.45.41). Waited out without holding it, so a press isn't
-        kept behind a question that is waiting. Gives way to something newer."""
-        for _ in range(4):                  # (something else can go first each time; never for good)
-            left = self.gap_left(dev, kind) if kind else 0.0
-            if left > 0:
-                newer.wait(left)
-            if not self.io.acquire(timeout=wait):
-                return False
-            if not kind or self.gap_left(dev, kind) <= 0:
-                return True
-            self.io.release()
-        return False
+        """The connection, clear of a question or an on/off (4.45.41: lanlink.take)."""
+        return L.take(self.io, self.host(dev), kind, wait)
+
+    def just_on(self, dev) -> bool:
+        """4.45.41: "on" went so lately that a live pattern could undo it."""
+        at = self.on_at.get(dev)
+        return at is not None and time.monotonic() - at[0] < L.GAP
+
+    def _known(self, dev):
+        """(when, looks) of the last answer; nothing once this app has changed
+        the patterns on the controller since (4.45.41)."""
+        at, known = self.looks.get(dev, (None, None))
+        changed = L._last.get((self.host(dev), "patterns"))
+        return (None, None) if at is None or (changed is not None and changed >= at) else (at, known)
 
     def _do(self, dev, fn, wait: float = 3, kind: str | None = None):
         """kind: "read" when fn asks what the controller holds, "power" when
@@ -948,13 +948,17 @@ class Commands:
         """4.45.41: does the controller hold a saved pattern that looks like
         this one (show_like then shows it by number)? Read only when the last
         answer is too old: before "on", as a question right after it can undo
-        it. False when it isn't there or the controller didn't say."""
+        it. When the controller doesn't say, by what it last said."""
         want = look_of(payload)
         if want is None:
             return False
-        at, known = self.looks.get(dev, (None, None))
+        at, known = self._known(dev)
+        if self.gap_left(dev, "read") > 0:          # ("on" has just gone: asking would hold this up, and the next "on")
+            return want in (known or ())
         if known is None or time.monotonic() - at >= (self.LOOKS_FRESH if want in known else self.LOOKS_FOR):
-            known = self._once(dev, lambda link: self._read_looks(dev, link)[1])[0]
+            now = self._once(dev, lambda link: self._read_looks(dev, link)[1])[0]
+            # (no answer is not "it isn't there": sent live, it would be lost in a power cut)
+            known = now if now is not None else known
         return want in (known or ())
 
     def show_like(self, dev, payload: dict, name: str | None = None):
@@ -967,7 +971,7 @@ class Commands:
         want = look_of(payload)
         if want is None or not self.usable(dev):
             return None
-        at, known = self.looks.get(dev, (None, None))
+        at, known = self._known(dev)
         if known is not None and want not in known and time.monotonic() - at < self.LOOKS_FOR:
             return None                     # not on the controller a few minutes ago: don't read again
 

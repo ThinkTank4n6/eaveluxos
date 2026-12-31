@@ -830,7 +830,8 @@ class App:
                 self.ctrl.show_running = lambda dev=None: (
                     self.lanshow.running() or self.local_busy.locked()
                     or (self._zones_hold(dev) if dev else any(z.running() for z in list(self.zoneshows.values()))))
-                self.ctrl.end_show = lambda: self.lanshow.stop(None, "app")      # 4.45.39
+                # 4.45.39; 4.45.41: Music zones and My pattern too (Off then went through Trimlight's cloud only)
+                self.ctrl.end_show = lambda: [z.stop(None, "app") for z in (self.lanshow, *list(self.zoneshows.values()))]
                 if self.started:
                     self._start_thread()
             else:
@@ -2911,9 +2912,7 @@ class App:
         if self.local_busy.locked():
             raise ApiError("A change to the controller over the home network is running. Try again when it's done.", 409)
         self.safety.hold()      # no backup-timer writes next to local-link use (4.2.1)
-        if read:
-            time.sleep(lanlink.gap_left(addr, "read"))      # 4.45.41: not right after an on or off
-        if not self.lan_io.acquire(timeout=20):
+        if not lanlink.take(self.lan_io, addr, "read" if read else None, 20):     # 4.45.41: not right after an on or off
             raise ApiError("The connection to the controller is busy. Try again in a moment.", 409)
         try:
             with lanlink.Link(addr) as link:

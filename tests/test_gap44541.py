@@ -3,6 +3,7 @@
 """4.45.41, second test version (Chris, Dec 30, 6:21 PM, Wireshark): an on or
 off next to a question ("what do you hold?") is lost, so lanlink.GAP seconds
 go between the two, either way, and the retries too."""
+import json
 import subprocess
 import sys
 import threading
@@ -12,7 +13,14 @@ from pathlib import Path
 from unittest import mock
 
 from eaveluxos import controller as C, lanlink as L, newer
+from eaveluxos.localmode import look_of
+from eaveluxos.server import make_server
 from tests import test_confirm44533 as base
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:                     # pragma: no cover
+    sync_playwright = None
 
 HERE, DEV = Path(__file__).resolve().parent, base.DEV
 GAP = 0.4
@@ -128,6 +136,158 @@ class Gap(base.Base):
 
     def test_the_real_numbers(self):
         self.assertGreaterEqual(C.CONFIRM_AT[0], 5.0)
+
+
+class SecondLook(base.Base):
+    """The production review of test version 2 (Dec 30): faults its own tests missed."""
+
+    def setUp(self):
+        super().setUp()
+        L._last.clear()
+        self.addCleanup(L._last.clear)
+        self.lan = self.c.lan
+
+    def gap(self, needs=0.3):
+        p = mock.patch.object(L, "GAP", GAP)
+        p.start()
+        self.addCleanup(p.stop)
+        self.ctl.needs_gap = needs
+        self.ctl._read_at = -1e9                        # (what setUp asked is long ago)
+        self.assertNotEqual(self.ctl.switch, 1)
+
+    def shown(self):
+        """What the page says, from what the app really sends it."""
+        src = (HERE.parent / "eaveluxos" / "static" / "app.js").read_text(encoding="utf-8")
+        cut = src[src.index("function lightsCheck(st) {"):].split("\n}\n")[0] + "\n}\n"
+        st = json.dumps({k: v for k, v in self.c.status().items() if k in ("switch_check", "target", "error")})
+        return subprocess.run(["node", "-e", f"{cut}console.log(lightsCheck({st}))"], capture_output=True, text=True,
+                              timeout=30).stdout.strip()
+
+    def test_a_page_opened_as_on_is_being_sent(self):
+        self.gap()
+        self.ctl.greet_delay = 0.15
+        loc, _ = self.app.local(write=False, dev=DEV)
+        th = threading.Thread(target=self.lan.power, args=(DEV, True))
+        th.start()
+        time.sleep(0.05)                                # it has the connection; the page waits for it
+        loc.read()
+        th.join()
+        self.assertEqual(self.ctl.switch, 1)
+
+    def test_and_test_connection(self):
+        self.gap()
+        self.lan.power(DEV, True)
+        with mock.patch.object(L, "take", wraps=L.take) as took, mock.patch.object(L, "TCP_PORT", self.ctl.port):
+            self.app.musiclink_test("127.0.0.1", read=True)
+        self.assertEqual(took.call_args[0][2], "read")
+        self.assertEqual(self.ctl.switch, 1)
+
+    def test_the_page_says_checking_until_a_retry_failed(self):
+        self.ctl.deaf_power = 9
+        self.set(True)
+        self.assertEqual(self.shown(), "checking")
+        self.step()
+        self.assertEqual(self.shown(), "checking", "sent again just now")
+        self.step()
+        self.assertEqual(self.shown(), "otherwise", "the retry failed too")
+
+    def test_no_retry_is_claimed_that_wasnt_sent(self):
+        self.ctl.deaf_power = 9
+        self.set(True)
+        self.lan.ask_once = lambda dev: (None, "ignored")
+        self.step()                                     # it didn't answer: nothing was sent again
+        del self.lan.ask_once
+        self.step()
+        self.assertFalse(self.c.switch_check[DEV]["tried"])
+
+    def test_a_shows_next_look_sends_only_the_pattern(self):
+        self.set(True)
+        self.lan.on_at.clear()                          # (switched on a while ago)
+        n, shown = len(self.ctl.powers), len(self.ctl.previews)
+        px = lambda c: C.Effect.from_config("x", {"colors": [c], "counts": [4]})
+        wish = self.c.manual(True, obj=px("#FF0000"), expires_min=10, keep_on=True)
+        self.settle()
+        self.assertEqual((len(self.ctl.powers) - n, len(self.ctl.previews) - shown), (0, 1))
+        self.c.manual(True, obj=px("#00FF00"), expires_min=10, unless_newer_than=wish)
+        self.settle()
+        self.assertEqual(len(self.ctl.powers) - n, 1, "anything else by hand still switches them on")
+
+    def test_a_flash_seconds_after_on(self):
+        self.ctl.live_undoes_on = True
+        self.set(True)
+        with mock.patch.object(L, "GAP", 5.0):
+            n = len(self.ctl.powers)
+            self.c.start_flash(seconds=5, label="Test", effect=self.c.cfg.effects["christmas"])
+            self.settle()
+        self.assertEqual(self.ctl.switch, 1)
+        self.assertEqual(self.sent()[n:], [1], "\"on\" again, after the pattern")
+
+    def test_patterns_this_app_changed_are_read_again(self):
+        self.lan.looks[DEV] = (time.monotonic(), {"a": []})
+        self.assertEqual(self.lan._known(DEV)[1], {"a": []})
+        L.note(self.lan.host(DEV), "patterns")
+        self.assertIsNone(self.lan._known(DEV)[1])
+
+    def test_no_answer_isnt_not_there(self):
+        px = [{"index": 0, "count": 4, "color": 0xFF0000, "disable": False}]
+        mine = {"category": 1, "mode": 1, "speed": 60, "brightness": 113, "pixels": px}
+        self.lan.looks[DEV] = (time.monotonic() - 3000, {look_of(mine): []})
+        self.lan._once = lambda dev, fn, wait=3: (None, "ignored")
+        self.assertTrue(self.lan.holds(DEV, mine))
+
+    def test_dark_twice_is_said(self):
+        self.set(True)
+        self.step()
+        self.c._confirm_mark(DEV, self.lan.power_sent[DEV], dark=True)
+        self.c.went_dark(DEV)
+        self.assertIn("off again", self.c.events[0]["msg"])
+
+    def test_off_during_music_zones_ends_the_show_first(self):
+        class Show:
+            why, last_error = None, ""
+
+            def stop(self, tab, why):
+                self.why = why
+
+            def running(self):
+                return self.why is None
+        z = self.app.zoneshows[DEV] = Show()
+        self.addCleanup(self.app.zoneshows.clear)
+        self.c.end_show()
+        self.assertEqual(z.why, "app")
+
+
+@unittest.skipIf(sync_playwright is None, "Playwright isn't installed")
+class PageAndApp(base.Base):
+    def test_lights_that_never_answer_to_on(self):
+        """The real page, server and app; only the controller is pretend.
+        Test version 2's own tests gave the page made-up answers, and passed."""
+        srv = make_server(self.app, "127.0.0.1", 0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        try:
+            pw = sync_playwright().start()
+            br = pw.chromium.launch()
+        except Exception as e:
+            raise unittest.SkipTest(f"Chromium can't start: {e}")
+        self.addCleanup(pw.stop)
+        self.addCleanup(br.close)
+        pg = br.new_page()
+        pg.goto(f"http://127.0.0.1:{srv.server_address[1]}/#home")
+        pg.wait_for_function("() => typeof S !== 'undefined' && S.status && S.status.target")
+        pill = lambda: pg.evaluate("async () => { await refreshStatus(); return document.querySelector('#pill').textContent; }")
+        self.ctl.deaf_power = 9
+        self.set(True)
+        self.assertEqual(pill(), "Checking\u2026")
+        self.step()
+        self.assertEqual(pill(), "Checking\u2026", "sent again just now")
+        self.step()
+        self.assertEqual(pill(), "Lights on? Not confirmed")
+        self.ctl.deaf_power = 0
+        self.set(True)
+        self.step()
+        self.assertEqual(pill(), "Lights on")
 
 
 if __name__ == "__main__":

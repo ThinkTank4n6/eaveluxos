@@ -2,7 +2,7 @@
 
 ## 4.45.41: room between a question and "on" or "off", the pattern first, and a page that waits for the controller
 
-**Fixed (second test version; to be tried on the owner's controller before
+**Fixed (third test version; to be tried on the owner's controller before
 release): "on" and "off" lost next to a question.** The first test version
 of 4.45.41, tried on Dec 30 at 6:21 PM, didn't cure it: Flyers lit on the
 first press in 4 rounds of 10, and one Off was enough in only 2. Its network
@@ -32,8 +32,33 @@ Why the controller does this isn't known. What changes:
 - **"Checking" stays until the retry has had its chance.** "Lights on? Not
   confirmed" came up as the retry was on its way, and asked for a second
   press.
-- The bottom of the page and the log say **test version 2**, as both test
-  versions are 4.45.41.
+- The bottom of the page and the log say **test version 3**, as every test
+  version is 4.45.41. The builder refuses to make a release that still says so.
+
+**Changed in the third test version.** A review of the second, before it was
+tried on the owner's controller, found these in it:
+
+- **A page opened just as "on" was being sent could still put the lights
+  off.** The controller's saved patterns and Test connection waited their 5
+  seconds, then for the connection, and asked at once when they got it,
+  even if an "on" had gone in the meantime. They look again now.
+- **"Checking" stayed for about 40 seconds** when the lights didn't answer
+  to "on", as the page was never told that the retry had failed. It now
+  says **Lights on? Not confirmed** as soon as the retry has failed.
+- **The page could count a retry that was never sent**, when the controller
+  didn't answer the first question.
+- **Studio shows ran at about half speed**: each look sent "on" again, and
+  waited 5 seconds for it. Only the first look switches the lights on.
+- **A flash, or the schedule coming back, within 5 seconds of "on"** sent
+  its live pattern right after it, which can put the lights off. "On" goes
+  once more after it.
+- **Off or a pattern on Home during Music zones or My pattern** went only
+  through Trimlight's cloud. The show is ended first, as with a show from
+  this computer since 4.45.39, and the press goes over the home network.
+- A pattern changed or deleted here on the controller is looked up again
+  before it is shown by its number, and a controller that doesn't answer no
+  longer counts as one that hasn't got the pattern.
+- Lights that go off a second time after "on" are now in Activity.
 
 Not covered: a music show that starts with the lights off, which asks and
 switches on in one connection, as before; the Trimlight app or its cloud

@@ -59,6 +59,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import newer
+
 log = logging.getLogger("eaveluxos.lanlink")
 
 MAGIC = b"SPTECH"
@@ -121,7 +123,7 @@ DUMPS_KEPT = 5
 # took 7 times of 7. A question 2.7 seconds after an "off" seems to undo it
 # too; one 5 seconds after never did. So this long between the two, either way.
 GAP = 5.0
-_last = {}                              # (address, "read" or "power") -> when
+_last = {}                              # (address, "read", "power" or "patterns" (changed by this app)) -> when
 
 
 def note(host: str, kind: str):
@@ -132,6 +134,25 @@ def gap_left(host: str, kind: str) -> float:
     """Seconds until a question ("read") or an on/off ("power") may go."""
     at = _last.get((host, "power" if kind == "read" else "read"))
     return 0.0 if at is None else max(0.0, GAP - (time.monotonic() - at))
+
+
+def take(io, host: str, kind: str | None, timeout: float) -> bool:
+    """The controller's one connection (io), once GAP has passed between a
+    question and an on/off. Waited out without holding it, so a press isn't
+    kept behind a question that is waiting, and looked at again with it held:
+    a press can go while this waits for it (test version 2 didn't, and a page
+    opened as "on" was being sent put the lights off). Gives way to something
+    newer. False: it couldn't be had."""
+    for _ in range(4):                  # (something else can go first each time; never for good)
+        left = gap_left(host, kind) if kind else 0.0
+        if left > 0:
+            newer.wait(left)
+        if not io.acquire(timeout=timeout):
+            return False
+        if not kind or gap_left(host, kind) <= 0:
+            return True
+        io.release()
+    return False
 
 
 class LinkError(Exception):
@@ -974,6 +995,8 @@ class Link:
         """One change, sent the way the Trimlight app sends it: a keep-alive
         answered first, then the request. The controller doesn't answer
         changes: read it back to check (4.3)."""
+        if sub in (SUB_PATTERN_NEW, SUB_PATTERN_SAVE, SUB_DELETE, SUB_EFFECTS):
+            note(self.host, "patterns")
         self.ping()
         self._send(frame(CMD_REQUEST, request(sub, data)))
 

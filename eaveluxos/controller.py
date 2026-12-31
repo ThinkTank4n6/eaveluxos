@@ -304,7 +304,7 @@ class Controller:
             return None
         since = o.get("since")
         return {k: v for k, v in {**o, "since": since.isoformat() if hasattr(since, "isoformat") else since,
-                                  "restore": None}.items() if k not in ("obj", "restore", "n")}
+                                  "restore": None}.items() if k not in ("obj", "restore", "n", "keep_on")}
 
     def _save_state(self):
         if not self.state_path:
@@ -848,7 +848,7 @@ class Controller:
         # On its own timer: a press meanwhile isn't kept waiting for this.
         # tried: it has been sent again and still says otherwise (the page
         # says "Checking" until then).
-        self._confirm_mark(dev, pg, state="checking", says=sw, tried=step > 0)
+        self._confirm_mark(dev, pg, state="checking", says=sw, tried=sent > 1)
         gap = getattr(lan, "gap_left", None)
         left = gap(dev, "power") if gap is not None else 0.0
         if left > 0:
@@ -998,6 +998,8 @@ class Controller:
                 return                      # (still being checked, or already given up on: that has it)
             if cur.get("dark"):
                 self._confirm_mark(dev, pg, state="failed", says=0)
+                self.note(f"{self._dev_name(dev)} says its lights are off again, after \"on\" was sent once more. Press the "
+                          "pattern again, or Run the schedule.", logging.WARNING)
                 return
             self.lan.superseded(dev)        # (nor the colors still waiting)
             self._confirm_mark(dev, pg, state="checking", says=0, dark=True)
@@ -1098,7 +1100,8 @@ class Controller:
                     # Review #1 (4.20): a button pressed during the fade wins.
                     # 4.45.20: checked and acted on in one step (manual), not
                     # looked at here and acted on a moment later.
-                    mine = self.manual(True, obj=e, expires_min=10, unless_newer_than=mine)      # (it sends it)
+                    mine = self.manual(True, obj=e, expires_min=10, unless_newer_than=mine,
+                                       keep_on=mine is not None)      # (it sends it)
                     if mine is None:
                         return
                     self.show_state = {**(self.show_state or {}), "step": i + 1}
@@ -1222,7 +1225,13 @@ class Controller:
                 lv = dict(effect.part_levels.get(dev) or {})    # 4.8: this controller's own rule's levels
             # (switch-on is skipped when we already turned it on; effect calls follow)
             live = None
-            if not self.known_on or (effect.kind == "split"):
+            # 4.45.41: a flash, or the schedule again, seconds after "on": its
+            # live pattern could undo that "on", so "on" goes again after it.
+            just_on = getattr(self.lan, "just_on", None)
+            again = (self.known_on and not fade and just_on is not None and just_on(dev))
+            if again and (effect.kind == "split" or (effect_d.kind == "saved" and not lv)):
+                again = False                   # (only a live pattern does that)
+            if not self.known_on or (effect.kind == "split") or again:
                 if effect.kind != "split" and not fade and not (effect_d.kind == "saved" and not lv):
                     live = self._pattern_first(dev, effect_d, lv)
                 self._switch(dev, 1)
@@ -1728,7 +1737,9 @@ class Controller:
                     # now, a flash, a restore, or the first send after a start)
                     fade = (getattr(self.cfg, "fade_seconds", 0) if t.reason in ("schedule", "weather")
                             and self.applied_key is not None and not t.delegated else 0)
-                    if t.reason == "manual":
+                    # 4.45.41: not a show's next look (Studio). "On" with each
+                    # one waited 5 seconds after the check of the last.
+                    if t.reason == "manual" and not (self.override or {}).get("keep_on"):
                         # 4.21.1 (review #2): a choice by hand always sends the
                         # on/off itself, not just the pattern: the lights may
                         # have been turned off (or on) outside this app since
@@ -2359,12 +2370,14 @@ class Controller:
         self.fail_count = 0
 
     def manual(self, on: bool, effect_key: str | None = None, obj=None, expires_min: int | None = None,
-               device: str | None = None, unless_newer_than: int | None = None):
+               device: str | None = None, unless_newer_than: int | None = None, keep_on: bool = False):
         """obj: an unsaved Effect to try out (pattern designer, built-in
         browser, bulb finder). expires_min: previews end by themselves, so a
         forgotten bulb-finder highlight can't replace the lights all night.
         device (4.8): for that one controller only (Home's controller cards);
-        without it, for all of them, and any one controller's choice ends."""
+        without it, for all of them, and any one controller's choice ends.
+        keep_on (4.45.41): the lights are on by the show this belongs to, so
+        only the pattern is sent."""
         if device is not None:
             return self.manual_one(device, on, effect_key)
         with self.lock:
@@ -2404,6 +2417,7 @@ class Controller:
                 self.flash, self.flash_held = None, []
             self.override = {"on": on, "effect": key, "obj": obj, "since": self.cfg.loc.now(),
                              "expires": time.time() + expires_min * 60 if expires_min else None,
+                             **({"keep_on": True} if keep_on else {}),
                              **({"restore": prev} if obj is not None and expires_min and prev else {})}
             self.adjust = {}
             # 4.21.1 (review #4): a choice by hand is always sent, even the same
@@ -3056,7 +3070,7 @@ class Controller:
             "effects": [{"key": e.key, "label": e.label, "swatches": e.swatches()} for e in self.cfg.effects.values()],
             "devices": devices, "events": list(self.events)[:40],
             # 4.45.33: each on/off over the home network, as the controller itself then said
-            "switch_check": {dev: {**{k: c.get(k) for k in ("want", "says", "sent")}, "state": _check_state(c)}
+            "switch_check": {dev: {**{k: c.get(k) for k in ("want", "says", "sent", "tried")}, "state": _check_state(c)}
                              for dev, c in list(self.switch_check.items())},
             # 4.17: no internet: running over the home network
             "cloud_down": bool(getattr(self, "devices_from_cache", False)

@@ -236,6 +236,9 @@ def build_linux():
 
 
 def main():
+    test = re.search(r'TEST = "([^"]+)"', (ROOT / "eaveluxos" / "version.py").read_text(encoding="utf-8"))
+    if test and os.environ.get("GITHUB_REF", "").startswith("refs/tags/"):
+        sys.exit(f"eaveluxos/version.py still says {test.group(1)!r}: set TEST to \"\" before a release.")
     shutil.rmtree(DIST, ignore_errors=True)
     system = platform.system()
     outs = {"Windows": build_windows, "Darwin": build_mac, "Linux": build_linux}[system]()
