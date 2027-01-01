@@ -129,6 +129,8 @@ settings.*
   versions like every other computer. It is built with an older encryption
   package that has three published faults, in parts this app doesn't use.
   It will end when GitHub stops offering the Intel Macs it is built on.
+- **What you type just after the app opens is kept.** A page opened while the
+  app was still loading could be drawn twice, wiping what you had typed.
 
 **4.45.40: evidence when the controller refuses "on", and typing that survives a redraw**
 - **When the controller says its lights are off after "on"**, the header

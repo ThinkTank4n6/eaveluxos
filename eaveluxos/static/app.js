@@ -629,7 +629,10 @@ async function boot() {
   $('#viewonly').hidden = u.role !== 'viewer';
   buildQuick(u.role !== 'viewer', !!s.local);
   if (!$('#ribbon').children.length) { buildRibbon(); setupSearch(); }
-  await Promise.all([loadSettings(), loadCatalog()]);
+  // After 4.45.40: a page asked for while these load is left to go() below.
+  // It was drawn at once and then again, and what was typed in between was lost.
+  boot._loading = true;
+  try { await Promise.all([loadSettings(), loadCatalog()]); } finally { boot._loading = false; }
   if (!s.setup.wizard_done && u.role === 'admin') return wizard(0);
   // The status at the top right (and its On/Off buttons) on every page, not
   // only after Home or Music has loaded it; kept fresh while the tab is open.
@@ -5180,7 +5183,7 @@ function quickEdit() {
 // 4.45.21: "Skip to the main content" moves to the screen without changing
 // the address (#main isn't a screen, and Back shouldn't stop on it).
 $('#skipmain').addEventListener('click', e => { e.preventDefault(); $('#main').focus(); window.scrollTo(0, 0); });
-window.addEventListener('hashchange', () => { if (inviteInLink()) return boot(); const v = location.hash.slice(1); if (S.session?.authed && v !== S.view && (VIEWS[v] || v in VIEW_ALIAS)) go(v, undefined, true); });
+window.addEventListener('hashchange', () => { if (inviteInLink()) return boot(); const v = location.hash.slice(1); if (!boot._loading && S.session?.authed && v !== S.view && (VIEWS[v] || v in VIEW_ALIAS)) go(v, undefined, true); });
 boot().catch(e => {
   // 4.14: opened from the home screen away from home (or the app computer is off): say so plainly
   const away = e instanceof TypeError || !navigator.onLine;

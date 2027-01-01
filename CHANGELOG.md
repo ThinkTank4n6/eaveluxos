@@ -18,6 +18,13 @@ owner's decision. 4.45.39 ended it; 4.45.39 and 4.45.40 don't have it.
   (actions/runner-images issue 15456). It also offers `macos-26-intel`,
   with no end date found as of January 1, 2027.
 
+**Fixed: what was typed in the first moments could be lost.** A page opened
+from a link or the address while the app was still loading was drawn at
+once, and drawn again when the loading was done. A name typed into "Invite
+someone" in between was wiped. It is now drawn once, when loaded. Found by
+the invite test failing on GitHub on January 1; the new test slows the
+loading down to make it happen every time.
+
 ## 4.45.40: evidence when the controller refuses "on", and typing that survives a redraw
 
 **Not fixed, and now measured: the controller that refuses "on".** The
