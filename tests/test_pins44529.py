@@ -82,10 +82,10 @@ class Pins(unittest.TestCase):
     def test_2_the_downloads_and_the_image_are_built_with_the_same(self):
         rel = REQ.read_text(encoding="utf-8")
         lines = [ln for ln in rel.splitlines() if ln and not ln.startswith("#")]
-        self.assertEqual(len(lines), 5)         # (6 to 4.45.38: a second cryptography, for Intel Macs)
+        self.assertEqual(len(lines), 6)
         self.assertTrue(all("==" in ln for ln in lines), "exact versions")
         docker = self.pins((ROOT / "Dockerfile").read_text(encoding="utf-8"))
-        first = self.pins("\n".join(lines))
+        first = self.pins("\n".join(ln for ln in lines if "darwin\" and" not in ln))
         self.assertEqual(docker, {k: first[k] for k in ("cryptography", "tzdata", "pillow")})
 
     def test_2_none_is_a_version_with_the_faults_looked_up(self):
@@ -94,14 +94,12 @@ class Pins(unittest.TestCase):
             p = self.pins("\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#")))
             self.assertGreaterEqual(num(p["pillow"]), (13, 0, 0))
             self.assertGreaterEqual(num(p["tzdata"]), (2026, 6))
-        self.assertEqual(sorted(re.findall(r"^cryptography==([0-9.]+)", REQ.read_text(encoding="utf-8"), re.M)), ["50.0.1"])
+        self.assertEqual(sorted(re.findall(r"^cryptography==([0-9.]+)", REQ.read_text(encoding="utf-8"), re.M)), ["48.0.1", "50.0.1"])
 
-    def test_2_no_download_is_built_with_an_older_one(self):
-        """4.45.39: the Intel Mac download (built with 48.0.1, three published
-        faults) ended, and with it the second pin."""
-        self.assertNotIn("48.0.1\n", REQ.read_text(encoding="utf-8"))
-        wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-        self.assertIn("os: [windows-latest, macos-15, ubuntu-22.04, ubuntu-22.04-arm]", wf)
+    def test_2_an_intel_mac_gets_the_last_one_built_for_it(self):
+        rel = REQ.read_text(encoding="utf-8")
+        self.assertIn('cryptography==50.0.1; sys_platform != "darwin" or platform_machine != "x86_64"', rel)
+        self.assertIn('cryptography==48.0.1; sys_platform == "darwin" and platform_machine == "x86_64"', rel)
 
     def test_2_the_release_installs_from_that_file(self):
         wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")

@@ -58,6 +58,25 @@ class Typing(test_local43.ServerBase):
         self.assertEqual(self.redraw(), ["5123", "1"], "and a second redraw")
         self.assertEqual(self.errors, [])
 
+    def test_a_page_opened_while_the_app_loads_is_drawn_once(self):
+        """After 4.45.40 (the invite test, GitHub, Jan 1): a page opened while
+        the app was still loading was drawn again when it had loaded, and what
+        was typed and finished in between was lost."""
+        pg = self.pg.context.browser.new_page()
+        pg.on("pageerror", lambda e: self.errors.append(str(e)))
+        pg.add_init_script("""const f = window.fetch; window.draws = 0;
+            window.fetch = async (...a) => { const r = await f(...a);
+              if (/api\\/settings$/.test(String(a[0].url || a[0]))) await new Promise(d => setTimeout(d, 1000)); return r; };
+            new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.querySelector?.('#invbox')) window.draws++; })))
+              .observe(document, { childList: true, subtree: true });""")
+        pg.goto(self.pg.url)
+        pg.wait_for_selector("#top:not([hidden])")
+        pg.evaluate("location.hash = '#access'")
+        pg.wait_for_selector("#invbox [data-invmake]", state="attached")
+        pg.wait_for_timeout(1500)
+        self.assertEqual(pg.evaluate("window.draws"), 1)
+        self.assertEqual(self.errors, [])
+
     def test_not_once_it_is_finished(self):
         for how, done in (("Enter", lambda: self.pg.keyboard.press("Enter")), ("Tab", lambda: self.pg.keyboard.press("Tab")),
                           ("a tap elsewhere", lambda: self.pg.click("#zzb"))):

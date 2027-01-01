@@ -1,5 +1,30 @@
 # Changelog
 
+## Next version: the Intel Mac download is back
+
+**Back: the Intel Mac download** (`EaveLuxOS-macOS-Intel.dmg`), by the
+owner's decision. 4.45.39 ended it; 4.45.39 and 4.45.40 don't have it.
+
+- It is built as it was to 4.45.38, on GitHub's own Intel Mac
+  (`macos-15-intel`), and an installed copy on an Intel Mac is offered
+  that file again when it looks for updates.
+- It is built with cryptography 48.0.1, the last with a ready-made build
+  for Intel Macs. That version has three published faults (GitHub's
+  alerts 1 to 3), in PKCS7 decryption and in checking a chain of
+  certificates; this app does neither. Expect those alerts to return.
+  Every other download stays on 50.0.1.
+- It ends when GitHub stops offering Intel Macs to build on. GitHub has
+  said `macos-15-intel` is retired on November 29, 2027
+  (actions/runner-images issue 15456). It also offers `macos-26-intel`,
+  with no end date found as of January 1, 2027.
+
+**Fixed: what was typed in the first moments could be lost.** A page opened
+from a link or the address while the app was still loading was drawn at
+once, and drawn again when the loading was done. A name typed into "Invite
+someone" in between was wiped. It is now drawn once, when loaded. Found by
+the invite test failing on GitHub on January 1; the new test slows the
+loading down to make it happen every time.
+
 ## 4.45.40: evidence when the controller refuses "on", and typing that survives a redraw
 
 **Not fixed, and now measured: the controller that refuses "on".** The

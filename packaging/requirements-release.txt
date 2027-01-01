@@ -12,6 +12,9 @@ pillow==13.0.0
 tzdata==2026.6
 certifi==2026.11.20
 # Secrets at rest, encrypted backups, the HTTPS certificate, signed updates.
-# 50.0.1 has no published fault. (To 4.45.38 the Intel Mac download was built
-# with 48.0.1, the last with a ready-made build for it; that download ended.)
-cryptography==50.0.1
+# 50.0.1 has no published fault. From 49.0.0 there is no ready-made build for
+# Intel Macs, so that one download is built with the last version that has
+# one; its three published faults are in parts this app doesn't use (PKCS7
+# decryption, and checking a chain of certificates).
+cryptography==50.0.1; sys_platform != "darwin" or platform_machine != "x86_64"
+cryptography==48.0.1; sys_platform == "darwin" and platform_machine == "x86_64"
