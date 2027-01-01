@@ -131,6 +131,9 @@ settings.*
   the pattern, then "on" again, so the last pattern may show for about 2
   seconds first. If the controller still says off, only "on" is
   sent again, and the pattern isn't sent again until it says on.
+- **Countdowns: three faults from New Year's Eve.** When the controller
+  refuses the first "on", each later step tries again; the lights no longer
+  go off 17 seconds before the last 10; and the last seconds are on time.
 - **"On" and "off" keep clear of the app's own questions.** A controller
   can lose an on or off that comes right before or after the app asks it
   what it has. At least 5 seconds now go between the two, so a press can

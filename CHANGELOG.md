@@ -2,7 +2,7 @@
 
 ## 4.45.41: room between a question and "on" or "off", "on" last, and a page that waits for the controller
 
-**Fixed (fourth test version; to be tried on the owner's controller before
+**Fixed (fifth test version; to be tried on the owner's controller before
 release): "on" and "off" lost next to a question.** The first test version
 of 4.45.41, tried on Dec 30 at 6:21 PM, didn't cure it: Flyers lit on the
 first press in 4 rounds of 10, and one Off was enough in only 2. Its network
@@ -32,8 +32,27 @@ Why the controller does this isn't known. What changes:
 - **"Checking" stays until the retry has had its chance.** "Lights on? Not
   confirmed" came up as the retry was on its way, and asked for a second
   press.
-- The bottom of the page and the log say **test version 4**, as every test
+- The bottom of the page and the log say **test version 5**, as every test
   version is 4.45.41. The builder refuses to make a release that still says so.
+
+**Changed in the fifth test version.** The owner's New Year's Eve countdown,
+on the third (the fourth wasn't tried), showed four things:
+
+- **A refused "on" left a whole countdown in the dark.** "On" was refused at
+  11:50 PM, three times, and the later steps sent patterns only. Now the
+  next pattern (a countdown's, a flash's or any other) sends "on" with it
+  for as long as the controller says its lights are off. Why it refused
+  isn't known: it was 11 hours after the last music show, so a show isn't
+  the whole cause.
+- **The lights went off 17 seconds before the last 10.** The last step of the
+  build-up was meant to hold for 50 seconds, and ended after 32 (since
+  4.41). There is one more step there now.
+- **Midnight came 3 seconds late.** The third test version sent "on" again
+  with each of the last seconds. They are colors only now. And a countdown
+  read the time in whole seconds, so each step was up to a second late, and
+  didn't count the time a step took to send.
+- A countdown's patterns leave 0.75 seconds early over the home network, the
+  time they take to get there.
 
 **Changed in the fourth test version.** The owner tried the third on Dec 31,
 12:12 to 12:31 PM, with a network capture. In the rounds without music every

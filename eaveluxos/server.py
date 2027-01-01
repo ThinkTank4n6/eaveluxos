@@ -643,7 +643,10 @@ class App:
         # 4.41: countdowns, on internet time
         self.countdowns = countdown.Countdowns({
             "list": lambda: self.ctrl.cfg.countdowns if self.ctrl else [],
-            "now": lambda: self.cfg.loc.now() + timedelta(seconds=self.clock.offset) if self.cfg else datetime.now().astimezone(),
+            # (4.45.41: early by the time a pattern takes to reach the controller over the home network, 0.75 s in Chris's log;
+            # and not loc.now(), which is in whole seconds: each step was up to a second late)
+            "now": lambda: datetime.now(self.cfg.loc.tz) + timedelta(seconds=self.clock.offset + (0.75 if self.ctrl and self.ctrl.lan else 0))
+            if self.cfg else datetime.now().astimezone(),
             "show": self._countdown_show, "fast": lambda: bool(self.ctrl and self.ctrl.lan is not None),
             "gamma": lambda: self.ctrl.cfg.gamma if self.ctrl else None})
         # 4.38: the camera check

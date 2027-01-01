@@ -1257,14 +1257,20 @@ class Controller:
             # 4.45.41: a flash, or the schedule again, seconds after "on": its
             # live pattern could undo that "on", so "on" goes again after it.
             just_on = getattr(self.lan, "just_on", None)
-            again = bool(self.known_on and just_on is not None and just_on(dev))
+            # Not with a countdown's last seconds: "on" with each made midnight
+            # 3 seconds late (Dec 31).
+            again = bool(self.known_on and just_on is not None and not effect.quick and just_on(dev))
+            # It refused the last "on": with the next pattern, once more. On
+            # Dec 31 from 11:50 PM a countdown's patterns went to dark lights.
+            check = self.switch_check.get(dev) or {}
+            refused = check.get("want") == 1 and check.get("state") == "failed" and not effect.quick
             if again:
                 fade = 0                        # (its frames are live patterns too)
             if again and (effect.kind == "split" or (effect_d.kind == "saved" and not lv)):
                 again = False                   # (only a live pattern does that)
-            if not self.known_on or (effect.kind == "split") or again:
+            if not self.known_on or (effect.kind == "split") or again or refused:
                 if effect.kind != "split" and not fade and not (effect_d.kind == "saved" and not lv):
-                    live, first = self._pattern_first(dev, effect_d, lv, again)
+                    live, first = self._pattern_first(dev, effect_d, lv, again and not refused)
                 self._switch(dev, 1)
                 if live is None and (first or (fade and effect.kind != "split")) and "switch" in self.lan_sent.get(dev, ()):
                     relight = True              # "on" again after the live pattern below
@@ -1524,7 +1530,8 @@ class Controller:
             eff = flash.get("eff") or self.cfg.effects.get(self.cfg.security["effect"] or "")
             label = flash.get("label") or "Security flash"
             if eff is not None and ts(now) < ts(flash["until"]):
-                return done(Target(f"flash|{flash['until'].isoformat()}|{label}", True, eff, {}, "flash", label,
+                # (since: until is in whole seconds, the same for two of a countdown's steps close together)
+                return done(Target(f"flash|{flash['until'].isoformat()}|{flash.get('since')}|{label}", True, eff, {}, "flash", label,
                                    flash["until"]))
             notes.append(f"{label} ended." if eff is not None
                          else f"{label} ended: no flash pattern is set up any more.")

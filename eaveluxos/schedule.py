@@ -225,6 +225,7 @@ class Effect:
     # choice, the parts are put together as a split, and each part carries
     # its own rule's brightness and speed (None for a split pattern).
     part_levels: dict | None = None
+    quick: bool = False     # 4.45.41: one color a second (a countdown's last ten): no "on" with it, which takes longer
 
     def for_device(self, dev_id: str):
         """The pattern this controller shows (None = this controller off)."""

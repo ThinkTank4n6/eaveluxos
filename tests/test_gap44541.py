@@ -355,6 +355,34 @@ class OnPatternOn(base.Base):
         self.set(True)
         self.assertEqual(self.order(n), ["live", "switch"], "no wait, and no moment of the old pattern")
 
+    def count(self, phase, i=1):
+        from eaveluxos.countdown import step_effect
+        c = {"id": "n", "name": "NYE", "colors": ["#FFD700", "#FFFFFF", "#C0C0C0"]}
+        n = self.frames()
+        self.assertTrue(self.app._countdown_show(step_effect(c, phase, i, 19), 30, "NYE"))
+        self.settle()
+        return self.order(n)
+
+    def test_a_countdowns_next_step_when_on_was_refused(self):
+        """Dec 31, 11:50 PM: refused, and 16 patterns went to dark lights."""
+        self.ctl.deaf_power = 99
+        self.assertEqual(self.count("build", 0), ["switch", "live", "switch"])
+        while self.checks():
+            self.step()
+        self.assertEqual(self.c.switch_check[DEV]["state"], "failed")
+        self.ctl.deaf_power = 0
+        self.assertEqual(self.count("build", 1), ["switch", "live", "switch"])
+        self.assertEqual(self.ctl.switch, 1)
+        self.step()
+        self.c.lan.on_at.clear()                        # (on for a while)
+        self.assertEqual(self.count("build", 2), ["live"], "and the pattern alone once they are on")
+
+    def test_a_countdowns_last_seconds_are_only_colors(self):
+        """Each took 1.5 seconds with its "on", and midnight came 3 seconds late."""
+        self.count("build", 0)
+        with mock.patch.object(L, "GAP", 5.0):          # seconds after an "on"
+            self.assertEqual([self.count("final", k) for k in (10, 9, 8)], [["live"]] * 3)
+
     def test_about_two_seconds_between_them(self):
         with mock.patch.object(L, "ON_TAKES", 0.5):
             self.set(True)
