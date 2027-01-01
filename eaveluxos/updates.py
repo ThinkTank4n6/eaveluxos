@@ -78,10 +78,9 @@ def asset_for_this_computer(names, exe=None) -> str | None:
     if sysname == "Windows":
         want = [lambda n: n == "EaveLuxOS-Windows.zip"]
     elif sysname == "Darwin":
-        # 4.45.39: Apple silicon only. An Intel Mac's copy (4.10.1 to 4.45.38)
-        # asks for its own file, which releases no longer have: it is told
-        # of the new version and sent to the release page, never this file.
-        want = [lambda n: n == "EaveLuxOS-macOS.dmg" and machine not in ("x86_64", "amd64", "i386")]
+        # 4.10.1: Apple silicon and Intel Macs each have their own
+        intel = machine in ("x86_64", "amd64", "i386")
+        want = [lambda n: n == ("EaveLuxOS-macOS-Intel.dmg" if intel else "EaveLuxOS-macOS.dmg")]
     elif sysname == "Linux":
         arm = machine in ("aarch64", "arm64")
         want = [lambda n: n.endswith("_arm64.deb" if arm else "_amd64.deb"),

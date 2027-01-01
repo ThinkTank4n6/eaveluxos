@@ -163,10 +163,11 @@ Open this project's **Releases** page on GitHub
   `C:\Users\you\AppData\Local\EaveLuxOS`), the same folder for every version,
   so updating is just unzipping the new version and starting it.
 
-**Mac:** `EaveLuxOS-macOS.dmg`, for Apple silicon (M1 and newer). Apple menu ›
-**About This Mac** says "Chip: Apple M…". An Intel Mac ("Processor: … Intel")
-has no download since 4.45.39: run it from source there (below), or keep
-4.45.38.
+**Mac:** `EaveLuxOS-macOS.dmg` for Apple silicon (M1 and newer), or
+`EaveLuxOS-macOS-Intel.dmg` for an Intel Mac. Apple menu › **About This Mac**
+says which: "Chip: Apple M…" or "Processor: … Intel". (4.45.39 and 4.45.40
+have no Intel download. It will end for good when GitHub stops offering the
+Intel Macs it is built on.)
 - Open it and drag **EaveLuxOS** into **Applications**.
 - The first time, macOS blocks it because it isn't notarized by Apple. Open
   **System Settings › Privacy & Security**, scroll down, and click **Open

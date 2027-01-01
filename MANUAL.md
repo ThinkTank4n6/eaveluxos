@@ -124,6 +124,12 @@ settings.*
 
 ## What's new
 
+**Next version: the Intel Mac download is back**
+- **`EaveLuxOS-macOS-Intel.dmg`** is made again, so an Intel Mac gets new
+  versions like every other computer. It is built with an older encryption
+  package that has three published faults, in parts this app doesn't use.
+  It will end when GitHub stops offering the Intel Macs it is built on.
+
 **4.45.40: evidence when the controller refuses "on", and typing that survives a redraw**
 - **When the controller says its lights are off after "on"**, the header
   now reads **Lights on? Not confirmed** (it used to go on saying "Lights
@@ -700,7 +706,7 @@ Download the file for your computer:
 |---|---|
 | Windows 10 or 11 | `EaveLuxOS-Windows.zip` |
 | Mac with Apple silicon (M1 and newer) | `EaveLuxOS-macOS.dmg` |
-| Mac with Intel | no download since 4.45.39: run from source (below), or keep 4.45.38 |
+| Mac with Intel | `EaveLuxOS-macOS-Intel.dmg` (not in 4.45.39 or 4.45.40) |
 | Linux PC | `eaveluxos_…_amd64.deb`, or `EaveLuxOS-Linux-x86_64.tar.gz` |
 | Raspberry Pi (64-bit Raspberry Pi OS) | `eaveluxos_…_arm64.deb`, or `EaveLuxOS-Linux-aarch64.tar.gz` (choose this one to install updates from the app) |
 
@@ -818,7 +824,8 @@ its folder), or use the Mac app instead. EaveLuxOS runs without the package,
 but until it's installed, the Trimlight secret is saved unencrypted on that
 computer (the app warns you) and the secure phone connection waits.
 
-None of this applies to the Mac app (`EaveLuxOS-macOS.dmg`).
+None of this applies to the Mac apps (`EaveLuxOS-macOS.dmg` and
+`EaveLuxOS-macOS-Intel.dmg`).
 
 ### Where your data is kept
 
