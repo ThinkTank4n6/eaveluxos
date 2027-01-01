@@ -55,6 +55,21 @@ class Timeline(unittest.TestCase):
         self.assertEqual(at(15 * 60 - 1)[0], "celebrate")
         self.assertIsNone(at(15 * 60))
 
+    def test_the_last_step_lasts_until_the_final_seconds(self):
+        """Dec 31, 2026, 11:59:34 PM: "off", 17 seconds before them."""
+        m = datetime(2027, 1, 1, tzinfo=NY)
+        for build in CD.BUILD_CHOICES:
+            c, end = dict(NYE, build=build), None
+            for s in range(build * 60, 10, -1):
+                p = CD.plan(c, m, m - timedelta(seconds=s))
+                if p[:2] != end:
+                    end, until = p[:2], s - p[3]
+                self.assertLessEqual(until, s, (build, s))
+            self.assertEqual(until, 10, build)
+
+    def test_only_the_final_seconds_are_quick(self):
+        self.assertEqual([CD.step_effect(NYE, p, 1, 9).quick for p in ("build", "final", "celebrate")], [False, True, False])
+
     def test_steps_build(self):
         a, b = CD.step_effect(NYE, "build", 0, 19), CD.step_effect(NYE, "build", 18, 19)
         self.assertLess(a.payload["speed"], b.payload["speed"])
@@ -79,7 +94,7 @@ class Runner(unittest.TestCase):
         shown = self.run_through()
         builds = [s for s in shown if "to go" in s[1]]
         finals = [s for s in shown if s[1].split(": ")[-1].isdigit()]
-        self.assertEqual(len(builds), 19)
+        self.assertEqual(len(builds), 20)
         self.assertEqual([s[1].split(": ")[-1] for s in finals], [str(k) for k in range(10, 0, -1)])
         self.assertEqual(shown[-1][1], "New Year's Eve!")
         self.assertEqual(shown[-1][0], 0.0, "the celebration at the moment itself")
@@ -95,6 +110,14 @@ class Runner(unittest.TestCase):
     def test_joins_late_at_the_right_step(self):
         shown = self.run_through(start=-125)
         self.assertIn("2 min to go", shown[0][1])
+
+    def test_the_time_a_step_took_to_send_counts(self):
+        r = CD.Countdowns({})
+        waits = []
+        r.wake.wait = lambda s: (waits.append(s), r.stop.set())
+        r.step = lambda: threading.Event().wait(0.3) or 1.0
+        r._loop()
+        self.assertLess(waits[0], 0.75)
 
     def test_off_ones_dont_run(self):
         self.assertEqual(self.run_through(cds=(dict(NYE, enabled=False),)), [])
@@ -179,7 +202,7 @@ class InTheApp(ServerBase):
         self.assertTrue(self.app._countdown_show(step_effect(NYE, "build", 1, 19), 32, "New Year's Eve"))
         notes = [e["msg"] for e in list(c.events)[:len(c.events) - n0]]
         self.assertEqual(sum("started" in m for m in notes), 1, notes)
-        self.assertLessEqual(sum("Lights on" in m for m in notes), 1, "the next steps aren't each noted")
+        self.assertLessEqual(sum("lights on" in m for m in notes), 1, "the next steps aren't each noted")
         from eaveluxos.triggers import flash_effect
         self.assertFalse(c.start_flash(seconds=20, effect=flash_effect({}, None, color="#FF0000"), label="Doorbell", kind="automation"))
 

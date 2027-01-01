@@ -599,8 +599,14 @@ function statusPill(st) {
   // 4.45.40 (Chris, Dec 29, 3:20 PM): "Lights on" stood here for three
   // minutes while the controller answered "off" 13 times and the lights
   // were dark. The log said so; this didn't.
-  else if (Object.values(st.switch_check || {}).some(c => c.state === 'failed' || (c.state === 'checking' && c.says != null && c.says !== c.want))) setPill('bad', st.target.on ? 'Lights on? Not confirmed' : 'Lights off? Not confirmed');
-  else setPill('ok', st.target.on ? 'Lights on' : 'Lights off');
+  else {
+    const how = lightsCheck(st), w = st.target.on ? 'Lights on' : 'Lights off';
+    if (how === 'otherwise') setPill('bad', `${w}? Not confirmed`);
+    else if (how === 'checking') setPill('', 'Checking\u2026');
+    else if (how === 'unknown') setPill('', `${w}, not confirmed`);
+    else setPill('ok', w);
+  }
+  followCheck(st);
   // The header On/Off. 4.21.1 (review #1): both always work. "Lights off"
   // is what this app wants, not a reading: the lights can be on anyway (the
   // Trimlight app, the controller's own timer, power coming back), and a
@@ -611,6 +617,33 @@ function statusPill(st) {
   if (on) { on.disabled = !!st.setup_only; on.classList.toggle('qcur', !!t.on && !music); on.setAttribute('aria-pressed', String(!!t.on && !music)); }
   if (off) { off.disabled = !!st.setup_only; off.classList.toggle('qcur', !t.on && !music); off.setAttribute('aria-pressed', String(!t.on && !music)); }
 }
+/* 4.45.41 (Chris, Dec 30): the page said "Lights on" as soon as Flyers was
+   pressed, and the lights were dark. What the controller itself has said:
+   'checking' (sent, no answer yet), 'otherwise', 'unknown' (it couldn't be
+   asked), or '' (it agrees, or there is nothing to ask: Trimlight's cloud).
+   tried: it was sent again and the controller still disagrees. Before that
+   it is still 'checking': "Not confirmed" had Chris press again while the
+   retry was on its way. */
+function lightsCheck(st) {
+  const chk = Object.values(st.switch_check || {});
+  if (st.target.applied === false && !st.error) return 'checking';
+  if (chk.some(c => c.state === 'failed' || (c.state === 'checking' && c.tried && c.says != null && c.says !== c.want))) return 'otherwise';
+  if (chk.some(c => c.state === 'checking')) return 'checking';
+  return chk.some(c => c.state === 'unknown') ? 'unknown' : '';
+}
+/* The headline on this page follows the pill, and while a check runs both are
+   read again every 2 seconds (they waited up to a minute). Only the words
+   change: the page isn't redrawn under someone's finger. */
+function followCheck(st) {
+  clearTimeout(followCheck.timer);
+  const box = $('[data-lighthead]');
+  if (box && !st.setup_only) { const { head, sub } = stateLine(st); $('h1', box).textContent = head; $('p', box).textContent = sub; }
+  const line = $('[data-lightline]');
+  if (line && !st.setup_only) line.innerHTML = schedNowLine(st);
+  const busyNow = !st.setup_only && !['music', 'paused'].includes(st.target.reason)
+    && (lightsCheck(st) === 'checking' || Object.values(st.switch_check || {}).some(c => c.state === 'checking'));
+  if (busyNow) followCheck.timer = setTimeout(() => { if (document.hidden) followCheck(st); else refreshStatus().catch(() => {}); }, 2000);
+}
 function setPill(kind, text) { const p = $('#pill'); p.className = 'pill' + (kind ? ' ' + kind : ''); p.textContent = text; }
 
 /* ---------------------------------------------------------------- boot, sign-in, wizard */
@@ -618,6 +651,7 @@ async function boot() {
   S.session = await api('session');
   const s = S.session;
   if (s.version) $('#legalver').textContent = `EaveLuxOS ${s.version}`;
+  if (s.version && s.test) $('#legalver').textContent += `, ${s.test}`;
   if (s.start) { try { localStorage.setItem('elx.start', JSON.stringify(s.start)); } catch (e) { /* private window */ } }
   if (inviteInLink()) return inviteGate(inviteInLink());   // 4.29: someone opening an invite link
   if (!s.authed) return gate();
@@ -782,7 +816,7 @@ function buildQuick(canControl, local) {
       S.status = await api('action', { body: { action: on ? 'on' : 'off' } });
       statusPill(S.status);
       const t = S.status.target;
-      toast(on ? `Lights on: ${t.effect || 'on'}, until the next scheduled change.` : 'Lights off (sent to every controller) until the next scheduled change.');
+      toast(on ? `Sent: lights on, ${t.effect || 'on'}, until the next scheduled change.` : 'Sent: lights off, to every controller, until the next scheduled change.');
       if (S.view === 'home' || S.view === 'music') VIEWS[S.view]();
     }).catch(() => {});
   };
@@ -1029,7 +1063,7 @@ VIEWS.home = async () => {
           <div class="hero">${(st.setup?.warnings || []).map(w => `<div class="callout warn" style="margin-bottom:12px">${esc(w)} <button class="small" data-dismisswarn>Got it</button></div>`).join('')}
             ${st.setup?.problem ? `<p class="callout warn" style="margin-bottom:12px">${esc(st.setup.problem)}</p>` : ''}
             ${gameAsks(st.game_asks || [], role() === 'viewer')}
-            <h1>${esc(head)}</h1><p>${esc(sub)}</p>
+            <div data-lighthead><h1>${esc(head)}</h1><p>${esc(sub)}</p></div>
             <p style="margin-top:8px"><a class="btn small ghost" href="#quick">Quick buttons</a></p>
             <p class="small" id="homewho" hidden></p>
             ${st.error ? `<p class="callout warn" style="margin-top:10px">Can't reach the lights right now: ${esc(st.error)} <a class="btn small ghost" href="#health">What\u2019s wrong?</a></p>` : ''}
@@ -1081,7 +1115,7 @@ VIEWS.home = async () => {
       </div></div>`;
     if (typeof homeWho === 'function') homeWho($('#homewho'));   // 4.18.2: who's home
   };
-  const act = async (body, btn) => busy(btn, async () => { S.status = await api('action', { body }); render(S.status); }).catch(() => {});
+  const act = async (body, btn) => busy(btn, async () => { S.status = await api('action', { body }); render(S.status); statusPill(S.status); }).catch(() => {});   // (the pill too: 4.45.41)
   m.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.one) act({ action: 'one', device: b.dataset.dev, state: b.dataset.one }, b);
@@ -2174,6 +2208,13 @@ function stateLine(st) {
   if (!t.applied && !st.error) sub += ' Sending…';
   // 4.45.33: an on/off over the home network is checked with the controller itself
   const chk = Object.values(st.switch_check || {});
+  // 4.45.41: and the headline claims no more than the controller has said
+  if (/lights are (on|off)$/.test(head)) {
+    const how = lightsCheck(st), w = t.on ? 'on' : 'off';
+    if (how === 'checking') head = 'Checking the lights';
+    else if (how === 'otherwise') head = `The lights may not be ${w}`;
+    else if (how === 'unknown') head = `The lights should be ${w}`;
+  }
   if (chk.some(c => c.state === 'failed')) sub += ' A controller says otherwise: see Activity below.';
   else if (t.applied && !st.error && chk.some(c => c.state === 'checking')) sub += ' Checking with the controller…';
   // 4.45.37 (EL36-06): sent, and the controller couldn't be asked. Not while the app has stepped back (a music show, paused).
@@ -2836,15 +2877,16 @@ function upcomingPanel(box) {
   };
 }
 
+const schedFollowing = st => !['manual', 'flash'].includes(st.target.reason) && !(st.target.reason === 'music' && !st.music.scheduled) && !st.levels?.adjusted;
+const schedNowLine = st => { const { head, sub } = stateLine(st); return `<b>${esc(schedFollowing(st) ? 'Following the schedule' : head)}</b>. ${esc(sub)}`; };
 // The Schedule tab's "Right now" panel with "Run the schedule".
 function schedNowPanel(box, st) {
   if (!box || !st || st.setup_only || !st.target) { if (box) box.hidden = true; return; }
-  const t = st.target, { head, sub } = stateLine(st);
-  const following = t.reason !== 'manual' && t.reason !== 'flash' && !(t.reason === 'music' && !st.music.scheduled) && !st.levels?.adjusted;
+  const t = st.target, following = schedFollowing(st);
   box.hidden = false;
   const aw = awayActive();
   box.innerHTML = `${aw ? `<p class="callout ok small" style="margin:0 0 8px">Away mode: times move by up to ${aw.minutes} minutes each night until ${esc(new Date(aw.until + 'T12:00').toLocaleDateString([], { month: 'short', day: 'numeric' }))}.</p>` : ''}<div class="panel-head"><h2>Right now</h2><button class="ghost" data-pausesched ${role() === 'viewer' ? 'disabled' : ''}>${S.settings && S.settings.paused ? 'Resume the schedule' : 'Pause the schedule'}</button><button class="primary" data-runsched ${role() === 'viewer' ? 'disabled' : ''}>Run the schedule</button></div>
-    <p><b>${esc(following ? 'Following the schedule' : head)}</b>. ${esc(sub)}</p>
+    <p data-lightline>${schedNowLine(st)}</p>
     ${st.error ? `<p class="callout warn small">Can't reach the lights right now: ${esc(st.error)} <a class="btn small ghost" href="#health">What\u2019s wrong?</a></p>` : ''}
     <p class="note">${following ? 'Changed the lights in the Trimlight Edge app? ' : ''}<b>Run the schedule</b> ends anything set by hand (a pattern, Off, a music show from the Music button, a security flash, a pause) and sends what the schedule says right now to the controller again. Show nights from the Music tab are part of the schedule and keep running. <b>Pause the schedule</b> stops all scheduled changes until you resume it; the lights stay as they are.</p>`;
 }
@@ -2909,7 +2951,7 @@ VIEWS.schedule = async () => {
       return busy(b, async () => { await saveSettings(n, was ? 'Schedule resumed' : 'Schedule paused'); S.status = await api('status'); statusPill(S.status); schedNowPanel($('#schednow'), S.status); }).catch(() => {});
     }
     if (d.runsched !== undefined) {
-      return busy(b, async () => { if (S.settings.paused) { const n = clone(S.settings); delete n.paused; await saveSettings(n, 'Schedule resumed'); } S.status = await api('action', { body: { action: 'resume', force: true } }); schedNowPanel($('#schednow'), S.status); })
+      return busy(b, async () => { if (S.settings.paused) { const n = clone(S.settings); delete n.paused; await saveSettings(n, 'Schedule resumed'); } S.status = await api('action', { body: { action: 'resume', force: true } }); statusPill(S.status); schedNowPanel($('#schednow'), S.status); })
         .then(() => toast('Running the schedule')).catch(() => {});
     }
     if (d.addrule !== undefined) { if (!Object.keys(effs).length) return toast('Create a pattern first.', true); ruleDialog(); }
@@ -5108,7 +5150,7 @@ async function quickDo(t, b) {
   if (!run) return;
   await busy(b, run);
   const info = quickInfo(t);
-  toast({ on: 'Lights on', off: 'Lights off', resume: 'Back on the schedule', flash: 'Security flash on' }[t.type] || `${info.label}`);
+  toast({ on: 'Sent: lights on', off: 'Sent: lights off', resume: 'Back on the schedule', flash: 'Security flash on' }[t.type] || `${info.label}`);
   refreshStatus().catch(() => {});
   if (S.view === 'quick') VIEWS.quick(true);
 }
@@ -5121,7 +5163,7 @@ VIEWS.quick = async (soft) => {
   const ro = role() === 'viewer', tiles = quickTiles(), lv = st.levels || {}, t = st.target || {};
   const { head, sub } = st.setup_only ? { head: 'Setup needed', sub: '' } : stateLine(st);
   m.innerHTML = `<div class="view quickview">
-    <div class="qhead"><div class="grow"><h1>${esc(head)}</h1><p class="muted">${esc(sub)}</p></div>
+    <div class="qhead"><div class="grow" data-lighthead><h1>${esc(head)}</h1><p class="muted">${esc(sub)}</p></div>
       ${ro ? '' : '<button class="small ghost" data-qedit>Edit</button>'}</div>
     <div class="qtiles">${tiles.map((x, i) => { const info = quickInfo(x);
       const cur = (x.type === 'pattern' && t.on && t.effect_key === x.key) || (x.type === 'off' && !t.on);

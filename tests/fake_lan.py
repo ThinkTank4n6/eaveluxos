@@ -43,6 +43,15 @@ class FakeController:
         self.ignore = set()
         self.switch = 1                  # 4.45.33: its own switch (1 on, 0 off, 2 Timer mode), as its answer's first byte says
         self.deaf_power = 0              # takes in this many on/off commands and does nothing (Chris's, Dec 19-24)
+        self.live_undoes_on = False      # 4.45.41: a live pattern right after "on" puts it off again (Chris's, Dec 30),
+        self.needs_gap = 0.0             # 4.45.41: a question this close to an on/off, either side, loses it (Dec 30)
+        self.needs_longer = 0.0          # and this much longer before an on/off (Jan 1, 2027)
+        self._read_at = self._power_at = -1e9
+        self._before = 1
+        self._lost = None
+        self.showing = None              # the last live pattern it took
+        self._settled = True             # until it has answered a question with its lights on
+        self.power_after = []            # for each of those: how many live patterns came before it (Windows' clock can't tell)
         self.powers = []                 # (when, value) of every on/off/Timer it got
         self.needs_ping = False
         self.silent_reads = 0            # don't answer this many clock requests
@@ -140,6 +149,10 @@ class FakeController:
         elif kind == "frame" and cmd == L.CMD_REQUEST and body[:1] == bytes([L.SUB_PREVIEW]):
             with self.lock:
                 self.previews.append(time.monotonic())
+                if self.switch == 1:            # (Chris's ignores a pattern while its lights are off, Dec 31)
+                    self.showing = bytes(body)
+                if self.live_undoes_on and self.switch == 1 and not self._settled:
+                    self.switch = 0
         elif kind == "frame" and cmd == L.CMD_PING and self.answer_pings:
             if self.slow_pings:
                 self.slow_pings -= 1
@@ -156,6 +169,10 @@ class FakeController:
         elif kind == "frame" and cmd == L.CMD_REQUEST and body[:1] == bytes([L.SUB_TIME]) and self.silent_reads:
             self.silent_reads -= 1
         elif kind == "frame" and cmd == L.CMD_REQUEST and body[:1] == bytes([L.SUB_TIME]):
+            self._read_at = time.monotonic()
+            if self._read_at - self._power_at < self.needs_gap:
+                self.switch = self._before
+            self._settled = self._settled or self.switch == 1
             if self.holds is None:
                 c.sendall(L.frame(L.CMD_REQUEST, L.request(L.SUB_TIME, bytes([self.switch]) + DUMP[1:])))
             else:
@@ -183,9 +200,21 @@ class FakeController:
         elif kind == "frame" and cmd == L.CMD_REQUEST and body[:1] == bytes([L.SUB_POWER]) and len(body) == 4:
             with self.lock:
                 self.powers.append((time.monotonic(), body[3]))
-                if self.deaf_power and body[3] in (0, 1):
+                self.power_after.append(len(self.previews))
+                if time.monotonic() - self._read_at < self.needs_gap + self.needs_longer:
+                    return
+                self._power_at, self._before = time.monotonic(), self.switch
+                # test version 4 of 4.45.41: "on", the pattern, "on" is one press; both are lost or neither
+                pair = body[3] == 1 and self._lost is not None and len(self.previews) > self._lost
+                self._lost = None
+                if pair:
+                    pass
+                elif self.deaf_power and body[3] in (0, 1):
                     self.deaf_power -= 1
+                    self._lost = len(self.previews) if body[3] == 1 else None
                 elif body[3] in (0, 1, 2) and body[0] not in self.ignore:
+                    if body[3] == 1 and self.switch != 1:
+                        self._settled = False
                     self.switch = body[3]
         elif kind == "frame" and cmd == L.CMD_REQUEST and self.holds is not None and body[0] not in self.ignore:
             sub, d = body[0], body[3:]

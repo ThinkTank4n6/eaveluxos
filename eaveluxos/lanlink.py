@@ -59,6 +59,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import newer
+
 log = logging.getLogger("eaveluxos.lanlink")
 
 MAGIC = b"SPTECH"
@@ -112,6 +114,51 @@ DUMP_DIR = None
 GREET_PAUSE = 0.5          # seconds after the greeting (4.4); tests set 0
 ASK_AGAIN = 3.0            # no answer at all to a read this long: ask again on the same connection (4.4.3)
 DUMPS_KEPT = 5
+
+
+# 4.45.41, second test version (Chris, Dec 30, five Wireshark captures and his
+# log): an on or off sent within a second of a question ("what do you hold?",
+# which also sets the clock) never took, 0 of 25, and each automatic retry went
+# out 0.6 seconds after one. "On" 3 seconds or more after the last question
+# took 7 times of 7. A question 2.7 seconds after an "off" seems to undo it
+# too; one 5 seconds after never did. So this long between the two, either way.
+GAP = 5.0
+# Sixth test version (Chris, Jan 1, 2027: Off pressed again and again). In all
+# seven captures: an on or off that came 5.5 to 5.8 seconds after an answer was
+# refused 19 times of 29, each retry among them, and one 6.4 to 10 seconds
+# after it never, 0 of 21. So after an answer, this much longer.
+LONGER = 2.0
+ON_TAKES = 1.4                          # seconds from "on" to connecting for its live pattern (about 2 in all, as on Dec 30)
+_last = {}                              # (address, "read", "power" or "patterns" (changed by this app)) -> when
+
+
+def note(host: str, kind: str):
+    _last[(host, kind)] = time.monotonic()
+
+
+def gap_left(host: str, kind: str) -> float:
+    """Seconds until a question ("read") or an on/off ("power") may go."""
+    at = _last.get((host, "power" if kind == "read" else "read"))
+    return 0.0 if at is None else max(0.0, GAP + (LONGER if kind == "power" else 0.0) - (time.monotonic() - at))
+
+
+def take(io, host: str, kind: str | None, timeout: float) -> bool:
+    """The controller's one connection (io), once GAP has passed between a
+    question and an on/off. Waited out without holding it, so a press isn't
+    kept behind a question that is waiting, and looked at again with it held:
+    a press can go while this waits for it (test version 2 didn't, and a page
+    opened as "on" was being sent put the lights off). Gives way to something
+    newer. False: it couldn't be had."""
+    for _ in range(4):                  # (something else can go first each time; never for good)
+        left = gap_left(host, kind) if kind else 0.0
+        if left > 0:
+            newer.wait(left)
+        if not io.acquire(timeout=timeout):
+            return False
+        if not kind or gap_left(host, kind) <= 0:
+            return True
+        io.release()
+    return False
 
 
 class LinkError(Exception):
@@ -884,6 +931,13 @@ class Link:
     def read_all(self, now: datetime) -> bytes:
         """Set the clock (as the Trimlight app does on opening) and get back
         what the controller holds."""
+        note(self.host, "read")
+        try:
+            return self._read_all(now)
+        finally:
+            note(self.host, "read")
+
+    def _read_all(self, now: datetime) -> bytes:
         req = frame(CMD_REQUEST, time_payload(now))
         self._send(req)
         want = lambda m: m[0] == "frame" and m[2][:1] == bytes([SUB_TIME])
@@ -947,6 +1001,8 @@ class Link:
         """One change, sent the way the Trimlight app sends it: a keep-alive
         answered first, then the request. The controller doesn't answer
         changes: read it back to check (4.3)."""
+        if sub in (SUB_PATTERN_NEW, SUB_PATTERN_SAVE, SUB_DELETE, SUB_EFFECTS):
+            note(self.host, "patterns")
         self.ping()
         self._send(frame(CMD_REQUEST, request(sub, data)))
 
@@ -973,11 +1029,13 @@ class Link:
         self._write(SUB_PORT, bytes([port]) + start.to_bytes(2, "big") + end.to_bytes(2, "big") + bytes([1 if on else 0]))
 
     def power(self, on: bool):
+        note(self.host, "power")
         self._send(frame(CMD_REQUEST, request(SUB_POWER, b"\x01" if on else b"\x00")))
 
     def timer_mode(self):
         """Hand the lights to the controller's own daily timers (the Trimlight
         app's Settings › Timer; 4.17, from the Nov 21, 2026 capture)."""
+        note(self.host, "power")
         self._send(frame(CMD_REQUEST, request(SUB_POWER, bytes([POWER_TIMER]))))
 
     def preview(self, e: dict):
@@ -1142,6 +1200,8 @@ class Streamer:
                 except LinkError:        # an answer that doesn't say (the read itself worked, as before)
                     says = None
             link.ping()
+            if not wanted():            # 4.45.41: Off was pressed while it connected
+                raise LinkError("The show was stopped while it was starting.")
             if power_on and says != 1:
                 # Only when the controller doesn't say its lights are on
                 # already: on an ordinary evening the show opens exactly as

@@ -1,5 +1,182 @@
 # Changelog
 
+## 4.45.41: room between a question and "on" or "off", "on" last, and a page that waits for the controller
+
+**Fixed (sixth test version; to be tried on the owner's controller before
+release): "on" and "off" lost next to a question.** The first test version
+of 4.45.41, tried on Dec 30 at 6:21 PM, didn't cure it: Flyers lit on the
+first press in 4 rounds of 10, and one Off was enough in only 2. Its network
+capture, with the four before it and the log, shows the larger cause. The
+app asks the controller what it has after each on and off, and that question
+also sets its clock:
+
+- an on or off sent within a second of a question never took, 0 of 25.
+  Every automatic retry went out 0.6 seconds after one, so no retry could
+  work, in this version or before;
+- "on" sent 3 seconds or more after the last question took 7 times of 7;
+  sooner, 0 of 7;
+- the first test version asked 2 seconds after each press (5 before), and
+  "off" failed more often: three times with no question before it.
+
+Why the controller does this isn't known. What changes:
+
+- **At least 5 seconds between a question and an on or off, either way**,
+  for a press, the schedule, the retries and Trimlight's cloud as the last
+  resort (7 seconds after an answer since the sixth test version). A press
+  right after a question waits for it. A
+  waiting question lets a press go first, and a newer press ends the wait.
+- **It is asked 5 seconds after each on or off** (2 in the first test
+  version), and sent again 7 seconds after an answer that disagrees.
+- **Fewer questions.** The pattern sent again at 8 seconds uses the answer
+  from the 5 second check, and each answer also updates what the app knows
+  of the patterns saved on the controller, so a press seldom has to ask.
+- **"Checking" stays until the retry has had its chance.** "Lights on? Not
+  confirmed" came up as the retry was on its way, and asked for a second
+  press.
+- The bottom of the page and the log say **test version 6**, as every test
+  version is 4.45.41. The builder refuses to make a release that still says so.
+
+**Changed in the sixth test version.** The owner tried the fifth on Jan 1,
+2027, 1:23 to 2:00 PM. "On", three music shows and a countdown worked. "Off"
+had to be pressed again in 5 rounds of 9:
+
+- **5 seconds after an answer was too soon.** In all the captures together,
+  an on or off sent 5.4 to 5.8 seconds after an answer was refused 19 times
+  of 29, and one sent 6.4 to 10 seconds after it 0 times of 21. The retries
+  always went at 5.5. They, and a press, now wait 7 seconds after an answer.
+  The wait before a question stays 5.
+- The refusals after a music show (Dec 31) were at 5.6 seconds as well, so
+  "on" no longer goes through the cloud first after a show (added in the
+  fourth).
+
+**Changed in the fifth test version.** The owner's New Year's Eve countdown,
+on the third (the fourth wasn't tried), showed four things:
+
+- **A refused "on" left a whole countdown in the dark.** "On" was refused at
+  11:50 PM, three times, and the later steps sent patterns only. Now the
+  next pattern (a countdown's, a flash's or any other) sends "on" with it
+  for as long as the controller says its lights are off. Why it refused
+  isn't known: it was 11 hours after the last music show, so a show isn't
+  the whole cause.
+- **The lights went off 17 seconds before the last 10.** The last step of the
+  build-up was meant to hold for 50 seconds, and ended after 32 (since
+  4.41). There is one more step there now.
+- **Midnight came 3 seconds late.** The third test version sent "on" again
+  with each of the last seconds. They are colors only now. And a countdown
+  read the time in whole seconds, so each step was up to a second late, and
+  didn't count the time a step took to send.
+- A countdown's patterns leave 0.75 seconds early over the home network, the
+  time they take to get there.
+
+**Changed in the fourth test version.** The owner tried the third on Dec 31,
+12:12 to 12:31 PM, with a network capture. In the rounds without music every
+on and off took the first time it was sent. Two things were left:
+
+- **The last pattern came on first, for about 9 seconds.** The controller
+  ignored each live pattern sent while its lights were off (4 of 4), so the
+  "on" after it brought back the one before. The third test version was
+  built on the belief that it keeps such a pattern, which was wrong. With
+  the lights off, the app now sends "on", then the pattern about 2 seconds
+  later, then "on" again, the order that lit them 5 times of 5 on Dec 30.
+  With the lights already on it is the pattern, then "on".
+- **After a show from this computer the controller refused "on"** in 2
+  rounds of 3, twice each, with no question near. Trimlight's cloud lit it
+  both times, but the app turned to it only after about a minute. The first
+  "on" after a music show now goes through the cloud as soon as the
+  controller says it is still off, and over the home network again if the
+  cloud can't be reached. (Taken out again in the sixth.)
+- **The last pattern stayed for 23 seconds after a late "on"** (the owner's
+  camera, 12:27:01 to 12:27:24 PM). The right one was sent again 8 seconds
+  after the controller said on; that is now 8 seconds after the "on" that
+  took, so at once when the controller has already had that long.
+- **The controller isn't asked twice** when a page has just read it, so a
+  press soon after Stop waits less.
+
+**Changed in the third test version.** A review of the second, before it was
+tried on the owner's controller, found these in it:
+
+- **A page opened just as "on" was being sent could still put the lights
+  off.** The controller's saved patterns and Test connection waited their 5
+  seconds, then for the connection, and asked at once when they got it,
+  even if an "on" had gone in the meantime. They look again now.
+- **"Checking" stayed for about 40 seconds** when the lights didn't answer
+  to "on", as the page was never told that the retry had failed. It now
+  says **Lights on? Not confirmed** as soon as the retry has failed.
+- **The page could count a retry that was never sent**, when the controller
+  didn't answer the first question.
+- **Studio shows ran at about half speed**: each look sent "on" again, and
+  waited 5 seconds for it. Only the first look switches the lights on.
+- **A flash, or the schedule coming back, within 5 seconds of "on"** sent
+  its live pattern right after it, which can put the lights off. "On" goes
+  once more after it.
+- **Off or a pattern on Home during Music zones or My pattern** went only
+  through Trimlight's cloud. The show is ended first, as with a show from
+  this computer since 4.45.39, and the press goes over the home network.
+- A pattern changed or deleted here on the controller is looked up again
+  before it is shown by its number, and a controller that doesn't answer no
+  longer counts as one that hasn't got the pattern.
+- Lights that go off a second time after "on" are now in Activity.
+- **An on or off through Trimlight's cloud keeps the same 5 seconds** from
+  the app's questions as one over the home network.
+- **The first press of an evening doesn't ask first.** It asked which
+  patterns the controller holds, then waited 5 seconds before "on".
+- **A music show asks the controller first**, so one started within 5
+  seconds of an on or off waits. Off pressed while a show is connecting no
+  longer has the show switch the lights on after it.
+- Back to the schedule within 5 seconds of "on" doesn't fade.
+
+Not covered: a music show that starts with the lights off, which asks and
+switches on in one connection, as before; a pattern split over controllers
+or chosen for one of several, where "on" still goes first; the Trimlight app or its cloud
+asking the controller at the same moment.
+
+**Fixed: Off, then a pattern, and the lights stayed dark.** The owner's report, Dec 30: Off, then
+Flyers colors, and nothing lit, while a pattern saved on the controller lit
+it every time. Three network captures and his log from Dec 24 to 30 show
+why. Counted in that log, lights off and then "on":
+
+- followed by a live pattern (one of the app's own): refused 30 times of 45;
+- followed by a pattern saved on the controller, shown by its number:
+  refused 0 times of 13.
+
+In the captures every "on" that didn't last had a live pattern between it
+and the controller's next answer, and "on" alone lasted each time, for this
+app and for Trimlight's. The app sent the live pattern right after "on",
+then again 8 and 16 seconds later, and once more with each retry, so it kept
+undoing its own "on". (The bytes themselves are the same as Trimlight's
+app sends; the order is what differed.) What changes:
+
+- **"On" is the last thing sent, after the live pattern.** (The first three
+  test versions sent the pattern, then "on"; the fourth sends an "on" before
+  it too, see above.)
+- **While the controller says off, only "on" is sent again**, never the
+  pattern.
+- **The pattern sent again 8 and 16 seconds after "on"** (4.34.5: a
+  controller can bring back its last pattern as it starts) goes only if the
+  controller, asked just before on the same connection, says it is on. It
+  is asked once more at 24 seconds. If it had said on and now says off,
+  "on" goes once more by itself, with no pattern after it.
+- A pattern saved on the controller, a split pattern and a fade in from
+  dark go in the same order as before.
+
+Not covered: a controller that says on while its lights are dark; and a fade in from
+dark, where the pattern still follows "on" (if that is refused, "on" alone
+now follows).
+
+**Fixed: the page and the log said "on" for what was only sent.**
+
+- The header and Home's headline say **Checking** after a press, and
+  **Lights on** or **Lights off** only once the controller has said so. If
+  it says otherwise: **The lights may not be on**. If it couldn't be asked:
+  **Lights on, not confirmed**. The same line is on Schedule and Quick.
+- While a check runs the page reads the answer every 2 seconds (it waited
+  up to half a minute on Home and a minute elsewhere). Only the words
+  change; the page isn't redrawn.
+- Pressing a pattern or Off on Home, or Run the schedule, now updates the
+  header too; it kept its old words until the next regular read.
+- The log says *sent "lights on"* and Activity *Sent: lights on (…)*. The
+  log's *confirmed its lights are on* is the controller's own answer.
+
 ## 4.45.40: evidence when the controller refuses "on", and typing that survives a redraw
 
 **Not fixed, and now measured: the controller that refuses "on".** The

@@ -111,7 +111,7 @@ class SettleRace(_s.Settle):
     first; the pattern was sent after it all the same."""
     def test_off_between_the_check_and_the_send(self):
         self.assertTrue(self.lan.power(DEV, True))
-        real = self.lan._do
+        real = self.lan._once                    # (4.45.41: a live pattern asks first, on that connection)
         bumped = []
 
         def do(dev, fn, **kw):                    # (4.45.35: the send-again passes how long it waits)
@@ -119,7 +119,7 @@ class SettleRace(_s.Settle):
                 bumped.append(1)
                 self.lan._bump(dev)               # an Off took the connection first
             return real(dev, fn, **kw)
-        self.lan._do = do
+        self.lan._once = do
         self.assertTrue(self.lan.preview(DEV, XMAS))
         time.sleep(0.7)
         self.assertEqual(len(self.previews()), 1)

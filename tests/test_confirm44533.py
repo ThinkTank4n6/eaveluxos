@@ -82,7 +82,9 @@ class Base(ServerBase):
         self.settle()
 
     def checks(self):
-        return [t for t in self.later.q if t.fn == self.c._confirm_run]
+        """Not the first "on"'s of a pair ("on", the pattern, "on": 4.45.41),
+        which does nothing."""
+        return [t for t in self.later.q if t.fn == self.c._confirm_run and t.args[4] == self.c.lan.pgen.get(DEV)]
 
     def step(self):
         """The next check, as its timer would run it. Returns what was logged."""
@@ -94,7 +96,13 @@ class Base(ServerBase):
         return t.delay, cm.output[1:]
 
     def sent(self):
-        return [v for _, v in self.ctl.powers]
+        """Each on/off; "on", a live pattern, "on" counts once."""
+        out, last = [], None
+        for (_, v), n in zip(self.ctl.powers, self.ctl.power_after):
+            if not (v == 1 and last and last[1] == 1 and n > last[0]):
+                out.append(v)
+            last = (n, v)
+        return out
 
     def cloud_switches(self):
         return [b["payload"]["switchState"] for p, b in self.F.STATE["log"]
@@ -120,7 +128,7 @@ class Confirmed(Base):
         self.assertEqual(self.cloud_switches(), [], "and not through Trimlight's cloud")
         self.assertEqual(self.checks(), [], "one check, and done")
         self.assertEqual(self.c.switch_check[DEV]["state"], "confirmed")
-        self.assertEqual(self.c.status()["switch_check"][DEV], {"want": 1, "state": "confirmed", "says": 1, "sent": 1})
+        self.assertEqual(self.c.status()["switch_check"][DEV], {"want": 1, "state": "confirmed", "says": 1, "sent": 1, "tried": None})
 
     def test_and_an_ordinary_off(self):
         self.set(True)
@@ -142,28 +150,25 @@ class Confirmed(Base):
         self.assertEqual(self.ctl.switch, 1, "lit")
         self.assertEqual(self.cloud_switches(), [])
         delay, said = self.step()
-        self.assertEqual(delay, 6.0, "11 seconds after the first")
+        self.assertEqual(delay, 5.0, "after the one sent again")
         self.assertTrue(any("now says its lights are on (after sending it 2 times over the home network)" in r
                             for r in said), said)
         self.assertEqual(self.c.switch_check[DEV]["sent"], 2)
 
-    def test_then_the_pattern_follows_as_it_went_to_a_controller_still_off(self):
+    def test_then_the_pattern_follows_by_itself(self):
+        """4.45.41: it used to go with one more "on" before it, which is what
+        kept Chris's controller off."""
         self.ctl.deaf_power = 1
         self.set(True)
         self.step()
-        previews = lambda: len([1 for _, _, b in self.ctl.frames(L.CMD_REQUEST) if b[:1] != bytes([L.SUB_POWER])
-                                and b[:1] != bytes([L.SUB_TIME])])
-        n, p = len(self.sent()), previews()
-        _, said = self.step()
-        self.assertTrue(any("Sending the pattern again" in r for r in said), said)
-        end = time.monotonic() + 5
-        while time.monotonic() < end and (len(self.sent()) == n or previews() == p):
-            time.sleep(0.02)
-        self.settle()
-        self.assertEqual(self.sent()[n:], [1], "on and the pattern once more, as Run the schedule does")
-        self.assertGreater(previews(), p)
-        _, said = self.step()
-        self.assertTrue(any("confirmed its lights are on" in r for r in said), "and that one is confirmed: no loop")
+        n, p = len(self.sent()), len(self.ctl.previews)
+        self.later.q = self.checks()
+        self.step()
+        self.assertEqual(self.sent()[n:], [])
+        again = [t for t in self.later.q if t.fn != self.c._confirm_run]
+        self.assertEqual(len(again), 3, "8 and 16 seconds from now, and one last look")
+        again[0].fn(*again[0].args)
+        self.assertEqual(len(self.ctl.previews), p + 1)
         self.assertEqual(self.checks(), [])
 
     def test_a_controller_that_keeps_ignoring_it_gets_it_through_the_cloud_too(self):
@@ -178,7 +183,7 @@ class Confirmed(Base):
         self.assertEqual(self.sent()[n:], [1, 1, 1], "three times over the home network")
         self.assertEqual(self.cloud_switches(), [])
         delay, said = self.step()
-        self.assertEqual(delay, 9.0, "20 seconds after the first")
+        self.assertEqual(delay, 5.0, "after the second one sent again")
         self.assertEqual(self.cloud_switches(), [1], "then through Trimlight's cloud as well")
         self.assertTrue(any("sent it through Trimlight's cloud as well" in r and "(3 times)" in r for r in said), said)
         self.assertEqual(self.sent()[n:], [1, 1, 1], "(the switch only: nothing else went another way)")
@@ -354,14 +359,14 @@ class GivesWay(Base):
         n = len(self.sent())
         self.c.manual(True, "christmas")
         end = time.monotonic() + 20
-        while time.monotonic() < end and not (self.ctl.switch == 1 and len(self.sent()) - n >= 3
+        while time.monotonic() < end and not (self.ctl.switch == 1 and len(self.sent()) - n >= 2
                                               and self.c.switch_check.get(DEV, {}).get("state") == "confirmed"):
             if self.c.wake.is_set():            # (the scheduler's loop, which the tests don't run, wakes on this)
                 self.c.wake.clear()
                 self.c.tick()
             time.sleep(0.05)
         self.assertEqual(self.ctl.switch, 1)
-        self.assertEqual(self.sent()[n:], [1, 1, 1], "on; on again; and once more with the pattern")
+        self.assertEqual(self.sent()[n:], [1, 1], "on; on again; and no third one with the pattern (4.45.41)")
         self.assertEqual(self.c.switch_check[DEV]["state"], "confirmed")
         self.assertEqual(self.cloud_switches(), [])
 
@@ -406,7 +411,7 @@ class Pieces(Base):
         self.c._confirm_later(DEV, 1)
         n = len(self.sent())
         self.ctl.switch = 0
-        t = self.checks()[0]
+        t = self.later.q[0]
         t.fn(*t.args)
         self.assertEqual(self.sent()[n:], [], "the on isn't sent again after the hand-over")
 
@@ -431,8 +436,8 @@ class Pieces(Base):
 
     def test_home_says_what_is_known(self):
         src = (HERE.parent / "eaveluxos" / "static" / "app.js").read_text(encoding="utf-8")
-        i = src.index("function stateLine(st) {")
-        fn = src[i:src.index("return { head, sub };", i)] + "return { head, sub }; }"
+        i, k = src.index("function stateLine(st) {"), src.index("function lightsCheck(st) {")      # (4.45.41)
+        fn = src[k:src.index("\n}", k)] + "\n}\n" + src[i:src.index("return { head, sub };", i)] + "return { head, sub }; }"
         js = ("const ctlList = () => [];\n" + fn + "\nconst st = c => ({ target: { on: true, effect: 'Christmas', "
               "reason: 'manual', applied: true }, switch_check: c });\n"
               "console.log(JSON.stringify([stateLine(st({})).sub, stateLine(st({ a: { state: 'checking' } })).sub, "

@@ -51,7 +51,10 @@ LAN_WATCH_EVERY = 600
 # it has: this many seconds after the command, and again after each time the
 # command had to be sent again. Still wrong at the last one: the command goes
 # through Trimlight's cloud as well, and it is asked once more after that.
-CONFIRM_AT = (5.0, 11.0, 20.0)
+# 4.45.41: 5 seconds after each one sent, and what is sent again goes 7
+# seconds after the answer (lanlink.LONGER). Sooner either way, the question
+# itself kept Chris's controller from taking it (Dec 30).
+CONFIRM_AT = (5.0, 10.0, 15.0)
 CONFIRM_AFTER_CLOUD = 10.0
 CONFIRM_REDO_MAX, CONFIRM_REDO_WINDOW = 2, 600      # the pattern sent again after a late "on": this often at most
 # 4.45.35: after a round that ended with the controller still refusing, the
@@ -173,7 +176,7 @@ class Target:
     part_keys: dict | None = None  # 4.8: deviceId -> what that controller shows, as a key (unchanged: not sent again)
 
 
-from . import newer  # noqa: E402
+from . import lanlink, newer  # noqa: E402
 from .commandgate import BUTTON, HOUSEKEEPING, SCHEDULE, CommandGate  # noqa: E402
 
 
@@ -301,7 +304,7 @@ class Controller:
             return None
         since = o.get("since")
         return {k: v for k, v in {**o, "since": since.isoformat() if hasattr(since, "isoformat") else since,
-                                  "restore": None}.items() if k not in ("obj", "restore", "n")}
+                                  "restore": None}.items() if k not in ("obj", "restore", "n", "keep_on")}
 
     def _save_state(self):
         if not self.state_path:
@@ -680,7 +683,18 @@ class Controller:
         self._sent(dev, "switch", False)
         self._lan_superseded(dev)
         self._confirm_dropped(dev)
+        self._cloud_switch(dev, state)
+
+    def _cloud_switch(self, dev: str, state: int):
+        """4.45.41: through Trimlight's cloud, with the same room as over the
+        home network: not next to a question, and none right after it."""
+        gap, noted = getattr(self.lan, "gap_left", None), getattr(self.lan, "noted", None)
+        left = gap(dev, "power") if gap is not None else 0.0
+        if left > 0:
+            newer.wait(left)
         self.api.set_switch(dev, state)
+        if noted is not None:
+            noted(dev)
 
     # 4.45.33 (Chris's log and what he saw: Dec 19 10:05 PM, Dec 23 8:08 PM,
     # Dec 24 8:43 and 8:49 AM): "Over the home network: lights on" was in the
@@ -717,9 +731,13 @@ class Controller:
         tm.daemon = True
         tm.start()
 
-    def _confirm_run(self, dev, state, step, sent, pg):
+    def _confirm_run(self, dev, state, step, sent, pg, said=None):
+        """said: (what the controller answered,), when only the sending is left."""
         try:
-            self._confirm_step(dev, state, step, sent, pg)
+            if said is not None:
+                self._confirm_act(dev, state, step, sent, pg, said[0])
+            else:
+                self._confirm_step(dev, state, step, sent, pg)
         except Exception:                   # (a thread of its own: never silently)
             log.exception("Checking the lights over the home network failed")
 
@@ -782,7 +800,7 @@ class Controller:
                 log.warning("%s now says its lights are %s. It had refused since %s.", name, word,
                             self._clock(refused[1]))
                 if state == 1:
-                    self._confirm_pattern_again(name)
+                    self._came_on_late(dev, name, pg)
                 return
             if sent == 1 and not after_cloud:
                 log.info("%s confirmed its lights are %s.", name, word)
@@ -796,10 +814,10 @@ class Controller:
                         tm.start()
                 return
             log.warning("%s now says its lights are %s (after %s).", name, word,
-                        f"sending it {sent} times over the home network" + (" and once through Trimlight's cloud"
+                        f"sending it {sent} time{'' if sent == 1 else 's'} over the home network" + (" and once through Trimlight's cloud"
                                                                            if after_cloud else ""))
             if state == 1:
-                self._confirm_pattern_again(name)
+                self._came_on_late(dev, name, pg)
             return
         if after_cloud:
             self._confirm_mark(dev, pg, state="unknown" if sw is None else "failed", says=sw, sent=sent)
@@ -837,6 +855,27 @@ class Controller:
                 log.info("%s couldn't be asked whether its lights are %s (the home network was in use or set aside).",
                          name, word)
             return
+        # 4.45.41: what goes next waits until the question is out of the way.
+        # On its own timer: a press meanwhile isn't kept waiting for this.
+        # tried: it has been sent again and still says otherwise (the page
+        # says "Checking" until then).
+        self._confirm_mark(dev, pg, state="checking", says=sw, tried=sent > 1)
+        gap = getattr(lan, "gap_left", None)
+        left = gap(dev, "power") if gap is not None else 0.0
+        if left > 0:
+            tm = lan.timer(left, self._confirm_run, args=(dev, state, step, sent, pg, (sw,)))
+            tm.daemon = True
+            tm.start()
+            return
+        self._confirm_act(dev, state, step, sent, pg, sw)
+
+    def _confirm_act(self, dev, state, step, sent, pg, sw):
+        """The controller said sw, not state (None: no answer): send it again,
+        or through Trimlight's cloud."""
+        if self._confirm_stale(dev, pg):
+            return
+        lan, name, word = self.lan, self._dev_name(dev), SWITCH_WORD[state]
+        last = step == len(CONFIRM_AT) - 1
         if sw is not None and not last:
             # It answered, and has something else: the same command once more.
             with self.apply_lock.turn(SCHEDULE, "the on/off check"):
@@ -871,7 +910,7 @@ class Controller:
             if self._confirm_stale(dev, pg) or self._confirm_show(dev):
                 return
             try:
-                self.api.set_switch(dev, state)
+                self._cloud_switch(dev, state)
                 self.cloud_switch[dev] = state
             except TrimlightError as e:
                 self._confirm_mark(dev, pg, state="failed", says=sw, sent=sent)
@@ -944,6 +983,40 @@ class Controller:
     def _confirm_age(self, dev) -> int:
         return round(time.time() - (self.switch_check.get(dev) or {}).get("began", time.time()))
 
+    def _came_on_late(self, dev: str, name: str, pg):
+        """4.45.41: a live pattern is sent again by itself, never with
+        another "on" before it (that is what kept the lights off: see
+        localmode._again_after_on). Any other goes as before."""
+        with self.apply_lock.turn(SCHEDULE, "the on/off check"):
+            if self._confirm_stale(dev, pg) or self._confirm_show(dev):
+                return
+            sent, again = self.sent_effect.get(dev), getattr(self.lan, "look_again", None)
+            if (self.switch_check.get(dev) or {}).get("dark"):
+                return                      # it went dark when its colors were sent again: "on" stays the last word
+            if again is not None and isinstance(sent, dict) and "id" not in sent and "pattern" in self.lan_sent.get(dev, ()):
+                again(dev, dict(sent), late=True)
+                return
+        self._confirm_pattern_again(name)
+
+    def went_dark(self, dev: str):
+        """4.45.41: the controller had confirmed "on" and says off when its
+        colors were due again (localmode._again_after_on). "On" alone goes
+        again, checked as before, and no colors after it; once for each on,
+        so it can't go round."""
+        with self.apply_lock.turn(SCHEDULE, "the on/off check"):
+            cur, pg = self.switch_check.get(dev) or {}, getattr(self.lan, "power_sent", {}).get(dev)
+            if cur.get("want") != 1 or cur.get("state") != "confirmed" or self._confirm_stale(dev, pg):
+                return                      # (still being checked, or already given up on: that has it)
+            if cur.get("dark"):
+                self._confirm_mark(dev, pg, state="failed", says=0)
+                self.note(f"{self._dev_name(dev)} says its lights are off again, after \"on\" was sent once more. Press the "
+                          "pattern again, or Run the schedule.", logging.WARNING)
+                return
+            self.lan.superseded(dev)        # (nor the colors still waiting)
+            self._confirm_mark(dev, pg, state="checking", says=0, dark=True)
+        log.warning("%s had confirmed its lights are on and now says they are off.", self._dev_name(dev))
+        self._confirm_run(dev, 1, 0, 1, pg)
+
     def _confirm_pattern_again(self, name: str):
         """The lights came on late: a pattern sent after the first "on" went
         to a controller that was still off, so all of it is sent again (as
@@ -988,12 +1061,12 @@ class Controller:
         if what == "pattern" and local:
             self.after_music.pop(dev, None)   # 4.45.39: a pattern over the home network ends music mode
 
-    def _fade(self, dev: str, old, new, seconds: float):
+    def _fade(self, dev: str, old, new, seconds: float) -> bool:
         """4.19: a fade over the home network before the new pattern (or the
-        switch-off) is sent; nothing when it can't be done that way."""
+        switch-off) is sent; nothing (False) when it can't be done that way."""
         from . import transitions
         if not seconds or self.lan is None or not hasattr(self.lan, "fade"):
-            return
+            return False
         # Review #2 (4.19): controllers fade one after another (one
         # command at a time), so together they take the fade's length
         n = max(1, len(self.devices))
@@ -1006,6 +1079,7 @@ class Controller:
                 raise                       # 4.45.21: dropped for something newer, not a fade that failed
             except Exception as e:          # a fade never stops the change itself
                 log.warning("Fade on %s failed: %s", dev, e)
+        return bool(fr)
 
     # --- Studio (4.20): play a show's keyframes on the lights ---------------------
     show_stop = None
@@ -1038,7 +1112,8 @@ class Controller:
                     # Review #1 (4.20): a button pressed during the fade wins.
                     # 4.45.20: checked and acted on in one step (manual), not
                     # looked at here and acted on a moment later.
-                    mine = self.manual(True, obj=e, expires_min=10, unless_newer_than=mine)      # (it sends it)
+                    mine = self.manual(True, obj=e, expires_min=10, unless_newer_than=mine,
+                                       keep_on=mine is not None)      # (it sends it)
                     if mine is None:
                         return
                     self.show_state = {**(self.show_state or {}), "step": i + 1}
@@ -1113,7 +1188,7 @@ class Controller:
         if delegated:
             for d in self.devices:
                 self._confirm_dropped(d["deviceId"])
-                self.api.set_switch(d["deviceId"], 2)
+                self._cloud_switch(d["deviceId"], 2)
                 self.sent_effect.pop(d["deviceId"], None)   # the controller's timer picks the pattern
             self.status_cache["at"] = 0.0
             return False
@@ -1161,8 +1236,33 @@ class Controller:
             if effect.part_levels is not None:
                 lv = dict(effect.part_levels.get(dev) or {})    # 4.8: this controller's own rule's levels
             # (switch-on is skipped when we already turned it on; effect calls follow)
-            if not self.known_on or (effect.kind == "split"):
+            live, first, relight = None, False, False
+            # 4.45.41: a flash, or the schedule again, seconds after "on": its
+            # live pattern could undo that "on", so "on" goes again after it.
+            just_on = getattr(self.lan, "just_on", None)
+            # Not with a countdown's last seconds: "on" with each made midnight
+            # 3 seconds late (Dec 31).
+            again = bool(self.known_on and just_on is not None and not effect.quick and just_on(dev))
+            # It refused the last "on": with the next pattern, once more. On
+            # Dec 31 from 11:50 PM a countdown's patterns went to dark lights.
+            check = self.switch_check.get(dev) or {}
+            refused = check.get("want") == 1 and check.get("state") == "failed" and not effect.quick
+            if again:
+                fade = 0                        # (its frames are live patterns too)
+            if again and (effect.kind == "split" or (effect_d.kind == "saved" and not lv)):
+                again = False                   # (only a live pattern does that)
+            if not self.known_on or (effect.kind == "split") or again or refused:
+                if effect.kind != "split" and not fade and not (effect_d.kind == "saved" and not lv):
+                    live, first = self._pattern_first(dev, effect_d, lv, again and not refused)
                 self._switch(dev, 1)
+                if live is None and (first or (fade and effect.kind != "split")) and "switch" in self.lan_sent.get(dev, ()):
+                    relight = True              # "on" again after the live pattern below
+                    if not fade:
+                        newer.wait(lanlink.ON_TAKES)
+            if live is not None and "switch" in self.lan_sent.get(dev, ()):
+                self.lan.look_again(dev, live)
+                self.sent_effect[dev] = live
+                continue
             if effect_d.kind == "saved" and not lv:
                 saved = self._saved_effect(dev, effect_d)
                 self._show_saved(dev, int(saved.get("id")))
@@ -1177,20 +1277,29 @@ class Controller:
                     payload.update(lv)
                 if fade and effect.kind != "split":
                     # 4.19: from what was showing (or from dark, when the lights just came on)
-                    self._fade(dev, prev if was_on else None, payload, fade)
+                    faded = self._fade(dev, prev if was_on else None, payload, fade)
+                    if relight and not faded:
+                        newer.wait(lanlink.ON_TAKES)
                 # 4.4.2: the same as a pattern saved on the controller? Show
                 # that one over the home network, by its number.
                 pid = (self.lan.show_like(dev, payload, name=getattr(effect_d, "label", None))
-                       if self.lan is not None and effect.kind != "split" else None)
+                       if self.lan is not None and effect.kind != "split" and not first else None)      # (holds() has said)
                 if pid:
                     self._sent(dev, "pattern", True)
                     self.sent_effect[dev] = {**payload, "id": pid}
+                    if relight:                 # (the fade's frames were live patterns)
+                        self._switch(dev, 1)
                     continue
                 # 4.6: otherwise shown live over the home network, as the
                 # Trimlight app previews; the cloud only when that can't be done.
-                if self.lan is not None and effect.kind != "split" and self.lan.preview(dev, payload):
+                if self.lan is not None and effect.kind != "split" and (
+                        self.lan.preview(dev, payload, again=False) if relight else self.lan.preview(dev, payload)):
                     self._sent(dev, "pattern", True)
                     self.sent_effect[dev] = payload
+                    if relight:
+                        self._switch(dev, 1)
+                        if "switch" in self.lan_sent.get(dev, ()) and hasattr(self.lan, "look_again"):
+                            self.lan.look_again(dev, payload)
                     continue
                 # 4.23: the cloud lists animations 0-16 only; api.py shows a
                 # newer one as its closest older one until the home network answers
@@ -1198,8 +1307,43 @@ class Controller:
                 self.api.preview_effect(dev, payload)
                 self._sent(dev, "pattern", False)       # this one went through the cloud
                 self.sent_effect[dev] = payload
+                if relight:
+                    self._switch(dev, 1)
         self.status_cache["at"] = 0.0
         return on and not some_off          # "all switched on": else the next pattern switches each one on
+
+    # 4.45.41 (Chris, Dec 30: Off, then Flyers, and the lights stayed dark on
+    # 8 of 11 presses): "on" went first and a live pattern a moment after it,
+    # and the controller dropped the "on". Sent before "on" (test versions 1
+    # to 3), it was ignored: the controller doesn't take a pattern while its
+    # lights are off (4 times of 4 on Dec 31), and came on in the last one it
+    # had, for 9 seconds. "On", the pattern, then "on" again lit it 5 times of
+    # 5 (Dec 30, the app's own retries). So that order when the lights are
+    # off; the pattern, then "on", when the controller has said they are on.
+    # Not for a pattern saved on the controller, shown by its number: that has
+    # worked after "on" every time, and it survives a power cut.
+    def _pattern_first(self, dev: str, effect_d, lv: dict, just_on: bool):
+        """Before "on": (what was shown live over the home network, or None;
+        whether "on" goes again after the pattern)."""
+        if not hasattr(self.lan, "look_again"):
+            return None, False
+        c = self.switch_check.get(dev) or {}
+        lit = just_on or (c.get("want") == 1 and c.get("state") == "confirmed"
+                          and getattr(self.lan, "said_at", {}).get(dev, (0, 1))[1] == 1)        # (not off since)
+        try:
+            payload = {**(self._payload_from_saved(self._saved_effect(dev, effect_d)) if effect_d.kind == "saved"
+                          else effect_d.payload), **lv}
+            if self.lan.holds(dev, payload):
+                return None, False
+            if not lit or not self.lan.preview(dev, payload):
+                return None, True
+        except newer.Newer:
+            raise
+        except Exception as e:              # "on" must go whatever happens; the usual way then says what's wrong
+            log.debug("the pattern couldn't go before \"on\": %s", e)
+            return None, False
+        self._sent(dev, "pattern", True)
+        return payload, False
 
     # 4.45.39 (Chris's log, four shows of four: Dec 25 12:45 PM, Dec 27 11:34 AM
     # and 12:02 PM, Dec 28 3:29 PM): a music show that ended with the lights
@@ -1369,7 +1513,8 @@ class Controller:
             eff = flash.get("eff") or self.cfg.effects.get(self.cfg.security["effect"] or "")
             label = flash.get("label") or "Security flash"
             if eff is not None and ts(now) < ts(flash["until"]):
-                return done(Target(f"flash|{flash['until'].isoformat()}|{label}", True, eff, {}, "flash", label,
+                # (since: until is in whole seconds, the same for two of a countdown's steps close together)
+                return done(Target(f"flash|{flash['until'].isoformat()}|{flash.get('since')}|{label}", True, eff, {}, "flash", label,
                                    flash["until"]))
             notes.append(f"{label} ended." if eff is not None
                          else f"{label} ended: no flash pattern is set up any more.")
@@ -1636,7 +1781,9 @@ class Controller:
                     # now, a flash, a restore, or the first send after a start)
                     fade = (getattr(self.cfg, "fade_seconds", 0) if t.reason in ("schedule", "weather")
                             and self.applied_key is not None and not t.delegated else 0)
-                    if t.reason == "manual":
+                    # 4.45.41: not a show's next look (Studio). "On" with each
+                    # one waited 5 seconds after the check of the last.
+                    if t.reason == "manual" and not (self.override or {}).get("keep_on"):
                         # 4.21.1 (review #2): a choice by hand always sends the
                         # on/off itself, not just the pattern: the lights may
                         # have been turned off (or on) outside this app since
@@ -1672,7 +1819,8 @@ class Controller:
                     # second) aren't each noted: its start and end are
                     if not (t.reason == "flash" and (self.flash or {}).get("kind") == "countdown"
                             and (self.flash or {}).get("noted")):
-                        self.note(f"Lights {what} [{t.source or t.reason}]")
+                        # 4.45.41 (Chris, Dec 30): "Lights on" stood in Activity while they were dark
+                        self.note(f"Sent: lights {what} [{t.source or t.reason}]")
                         if t.reason == "flash" and self.flash is not None:
                             self.flash["noted"] = True
                 except newer.Newer:              # Superseded too: between controllers, or in a wait before a second try
@@ -2266,12 +2414,14 @@ class Controller:
         self.fail_count = 0
 
     def manual(self, on: bool, effect_key: str | None = None, obj=None, expires_min: int | None = None,
-               device: str | None = None, unless_newer_than: int | None = None):
+               device: str | None = None, unless_newer_than: int | None = None, keep_on: bool = False):
         """obj: an unsaved Effect to try out (pattern designer, built-in
         browser, bulb finder). expires_min: previews end by themselves, so a
         forgotten bulb-finder highlight can't replace the lights all night.
         device (4.8): for that one controller only (Home's controller cards);
-        without it, for all of them, and any one controller's choice ends."""
+        without it, for all of them, and any one controller's choice ends.
+        keep_on (4.45.41): the lights are on by the show this belongs to, so
+        only the pattern is sent."""
         if device is not None:
             return self.manual_one(device, on, effect_key)
         with self.lock:
@@ -2311,6 +2461,7 @@ class Controller:
                 self.flash, self.flash_held = None, []
             self.override = {"on": on, "effect": key, "obj": obj, "since": self.cfg.loc.now(),
                              "expires": time.time() + expires_min * 60 if expires_min else None,
+                             **({"keep_on": True} if keep_on else {}),
                              **({"restore": prev} if obj is not None and expires_min and prev else {})}
             self.adjust = {}
             # 4.21.1 (review #4): a choice by hand is always sent, even the same
@@ -2963,7 +3114,7 @@ class Controller:
             "effects": [{"key": e.key, "label": e.label, "swatches": e.swatches()} for e in self.cfg.effects.values()],
             "devices": devices, "events": list(self.events)[:40],
             # 4.45.33: each on/off over the home network, as the controller itself then said
-            "switch_check": {dev: {**{k: c.get(k) for k in ("want", "says", "sent")}, "state": _check_state(c)}
+            "switch_check": {dev: {**{k: c.get(k) for k in ("want", "says", "sent", "tried")}, "state": _check_state(c)}
                              for dev, c in list(self.switch_check.items())},
             # 4.17: no internet: running over the home network
             "cloud_down": bool(getattr(self, "devices_from_cache", False)

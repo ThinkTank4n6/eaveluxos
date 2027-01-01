@@ -111,7 +111,7 @@ def doc_path(name: str) -> Path | None:
         if f.is_file():
             return f
     return None
-from .version import VERSION  # noqa: E402  (kept importable from here)
+from .version import TEST, VERSION  # noqa: E402  (kept importable from here)
 COOKIE = "tls_session"
 MAX_BODY = 2_000_000
 UNSIGNED_BODY_MAX = 64_000      # 4.45.28: from someone not signed in (see _read_raw)
@@ -643,7 +643,10 @@ class App:
         # 4.41: countdowns, on internet time
         self.countdowns = countdown.Countdowns({
             "list": lambda: self.ctrl.cfg.countdowns if self.ctrl else [],
-            "now": lambda: self.cfg.loc.now() + timedelta(seconds=self.clock.offset) if self.cfg else datetime.now().astimezone(),
+            # (4.45.41: early by the time a pattern takes to reach the controller over the home network, 0.75 s in Chris's log;
+            # and not loc.now(), which is in whole seconds: each step was up to a second late)
+            "now": lambda: datetime.now(self.cfg.loc.tz) + timedelta(seconds=self.clock.offset + (0.75 if self.ctrl and self.ctrl.lan else 0))
+            if self.cfg else datetime.now().astimezone(),
             "show": self._countdown_show, "fast": lambda: bool(self.ctrl and self.ctrl.lan is not None),
             "gamma": lambda: self.ctrl.cfg.gamma if self.ctrl else None})
         # 4.38: the camera check
@@ -824,12 +827,14 @@ class App:
                     host=self._lan_address, io=self.lan_io,      # 4.5: each controller at its own address
                     blocked=lambda: self.lanshow.running() or self.local_busy.locked(), now=self.controller_now,
                     held=self._zones_hold)                       # 4.45.35
+                self.ctrl.lan.dark = self.ctrl.went_dark         # 4.45.41
                 # 4.45.34: for the on/off check (controller._confirm_step): Music zones count too
                 # (4.45.37, EL36-05: a Music zones show counts for its own controller; asked without one, for any)
                 self.ctrl.show_running = lambda dev=None: (
                     self.lanshow.running() or self.local_busy.locked()
                     or (self._zones_hold(dev) if dev else any(z.running() for z in list(self.zoneshows.values()))))
-                self.ctrl.end_show = lambda: self.lanshow.stop(None, "app")      # 4.45.39
+                # 4.45.39; 4.45.41: Music zones and My pattern too (Off then went through Trimlight's cloud only)
+                self.ctrl.end_show = lambda: [z.stop(None, "app") for z in (self.lanshow, *list(self.zoneshows.values()))]
                 if self.started:
                     self._start_thread()
             else:
@@ -2259,6 +2264,9 @@ class App:
             except localmode.LocalError as e:
                 raise ApiError(str(e), 502) from None
             self._local_seen = (time.time(), st, loc.host)    # review #3: only for this address
+            heard = getattr(self.ctrl.lan, "heard", None) if self.ctrl is not None else None
+            if heard is not None:
+                heard(dev, st)
         return loc, dev, st
 
     def resync_cloud(self) -> dict:
@@ -2910,7 +2918,7 @@ class App:
         if self.local_busy.locked():
             raise ApiError("A change to the controller over the home network is running. Try again when it's done.", 409)
         self.safety.hold()      # no backup-timer writes next to local-link use (4.2.1)
-        if not self.lan_io.acquire(timeout=20):
+        if not lanlink.take(self.lan_io, addr, "read" if read else None, 20):     # 4.45.41: not right after an on or off
             raise ApiError("The connection to the controller is busy. Try again in a moment.", 409)
         try:
             with lanlink.Link(addr) as link:
@@ -2991,8 +2999,9 @@ class App:
             raise ApiError("Minutes must be from 0 (until stopped) to 360.")
         # Review #1 (4.3.6): start only when no read or change holds the
         # connection (the controller answers one at a time), and before the
-        # app steps aside for the show.
-        if not self.lan_io.acquire(timeout=20):
+        # app steps aside for the show. 4.45.41: the show asks the controller
+        # first, so not right after an on or off.
+        if not lanlink.take(self.lan_io, addr, "read", 20):
             raise ApiError("The connection to the controller is busy. Try again in a moment.", 409)
         try:
             fresh = not self.lanshow.running()
@@ -3121,7 +3130,7 @@ class App:
             busy = self._zone_busy()
             if busy:
                 raise ApiError(busy, 409)
-            if not self.lan_io.acquire(timeout=20):
+            if not lanlink.take(self.lan_io, addr, "read", 20):
                 raise ApiError("The connection to the controller is busy. Try again in a moment.", 409)
             sid = "t" + secrets.token_hex(4)
             try:
@@ -3163,7 +3172,9 @@ class App:
         busy = self._zone_busy()
         if busy:
             raise ApiError(busy, 409)
-        if not self.lan_io.acquire(timeout=20):
+        # 4.45.41: not right after an on or off, on any of them
+        last = max((self._lan_address(d) for d in devs), key=lambda h: lanlink.gap_left(h, "read"))
+        if not lanlink.take(self.lan_io, last, "read", 20):
             raise ApiError("The connection to the controller is busy. Try again in a moment.", 409)
         sid = "z" + secrets.token_hex(4)
         started = []
@@ -5353,7 +5364,7 @@ def make_server(app: App, host: str, port: int):
                     st = app.setup_state()
                     authed = self._authed()
                     out = {"authed": authed, "local": self._local(), "password_set": st["password"],
-                           "setup_open": not st["password"] and not st["wizard_done"], "version": VERSION}
+                           "setup_open": not st["password"] and not st["wizard_done"], "version": VERSION, "test": TEST}
                     if authed:
                         u = self._user()
                         out["setup"] = st
@@ -5500,7 +5511,7 @@ def make_server(app: App, host: str, port: int):
                 out = {"password_set": app.store.has_users(), "addresses": lan_addresses(),
                        "scheme": getattr(app, "scheme", "http"),
                        "port": app.store.settings.get("service", {}).get("web_port", 8787),
-                       "version": VERSION, "user": {"username": u["username"], "role": u["role"],
+                       "version": VERSION, "test": TEST, "user": {"username": u["username"], "role": u["role"],
                                                     "local": bool(u.get("local")), "setup": bool(u.get("setup"))}}
                 if u["role"] != "admin" or u.get("token"):
                     return out   # no credentials, webhook token or folders for Editors, Viewers and API tokens (4.17)

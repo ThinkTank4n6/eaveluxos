@@ -1,7 +1,7 @@
 # EaveLuxOS: User Manual
 ### The Intelligent Lighting Control Platform
 
-Version 4.45.40 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
+Version 4.45.41 · © 2026 Christopher A. Tankelewicz (ThinkTank4n6) · MIT License
 
 > [!TIP]
 > **Quick start: you probably don't need Python.**
@@ -123,6 +123,33 @@ settings.*
 ---
 
 ## What's new
+
+**4.45.41: lights that stayed dark after Off and then a pattern**
+- **Off, then one of your own patterns, and the lights stayed dark.** The
+  app sent "on" and then the pattern, and a Trimlight controller can drop
+  an "on" when a live pattern follows it at once. The app now sends "on",
+  the pattern, then "on" again, so the last pattern may show for about 2
+  seconds first. If the controller still says off, only "on" is
+  sent again, and the pattern isn't sent again until it says on.
+- **Countdowns: three faults from New Year's Eve.** When the controller
+  refuses the first "on", each later step tries again; the lights no longer
+  go off 17 seconds before the last 10; and the last seconds are on time.
+- **"On" and "off" keep clear of the app's own questions.** A controller
+  can lose an on or off that comes right before or after the app asks it
+  what it has. An on or off now goes at least 7 seconds after the
+  controller's last answer, and nothing is asked for 5 seconds after one. So
+  a press soon after another can take up to 8 seconds to reach the lights.
+- **The page says what the controller says.** After a press, the header
+  reads **Checking…** and Home **Checking the lights**; **Lights on** and
+  **Lights off** appear once the controller has answered, about 5 to 10
+  seconds later and without reloading the page. If it couldn't be asked, they
+  read **Lights on, not confirmed** and **The lights should be on**.
+  When the lights don't answer, the page says **Lights on? Not confirmed**
+  once a second try has failed too.
+- **Off or a pattern on Home during Music zones or My pattern** ends the
+  show and goes over your home network. It went only through Trimlight's
+  cloud before.
+- **The log and Activity say "Sent: lights on"** for what was only sent.
 
 **4.45.40: evidence when the controller refuses "on", and typing that survives a redraw**
 - **When the controller says its lights are off after "on"**, the header
@@ -4163,20 +4190,33 @@ added to the account later shows up with an empty row.
    disagrees about whether the lights are on, the app asks the controller
    itself (4.5.1: only then, so the controller isn't read all night).
    **Each on and off is checked (4.45.33).** The controller doesn't answer
-   an on or off, so about 5 seconds after one the app asks it what it has.
+   an on or off, so 5 seconds after one the app asks it what it has.
    The log then says *confirmed its lights are on*. If it says something
-   else, the same command is sent again and it is asked again (11 seconds
-   after the first), then once more; if it still hasn't changed 20 seconds
-   after the first, or it doesn't answer at all, the on or off is sent
+   else, the same command is sent again 7 seconds after that answer and it
+   is asked again 5 seconds later, then once more; if it still hasn't
+   changed after about 30 seconds, or it doesn't answer at all, the on or
+   off is sent
    through Trimlight's cloud as well, and it is asked a last time 10
    seconds later. When the lights came on late this way, the pattern is
-   sent again too. If nothing worked, Home says **A controller says
+   sent again too, once the controller says they are on. If nothing worked, Home says **A controller says
    otherwise** and Activity has the line. That is one short read for each
    on or off, not a read all night. Nothing is asked or sent during a
    music show of any kind (4.45.34: Music zones too; 4.45.37: a show the
    schedule starts, and a paused schedule), and Home then says nothing
    about it. If the controller couldn't be asked for another reason, Home
    says **Not confirmed by the controller**.
+   **An on or off goes at least 7 seconds after the controller's last
+   answer, and a question at least 5 seconds after an on or off
+   (4.45.41)**, because a controller can lose one that comes
+   too close to the other. A press right after a question waits for it.
+   **"On" is sent again after a pattern shown live (4.45.41)**, because a
+   controller can drop an "on" that a live pattern follows at once, and
+   ignores a pattern sent while its lights are off. So it is "on", the
+   pattern about 2 seconds later, then "on"; with the lights already on,
+   the pattern and then "on". The pattern is sent again 8 and 16 seconds
+   later only if the controller then says its lights are on. A pattern
+   saved on the controller still goes after "on", by its number. So does
+   a pattern the schedule fades in from dark (Schedule › Fades).
    **When a controller keeps refusing (4.45.35).** After a round that
    ended with **A controller says otherwise**, the app still puts the
    lights back every five minutes and asks the controller each time, but

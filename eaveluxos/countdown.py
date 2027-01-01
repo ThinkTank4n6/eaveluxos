@@ -113,7 +113,7 @@ def step_effect(c: dict, phase: str, i: int, n: int, gamma=None) -> Effect:
         payload = {"category": 1, "mode": mode_index("Firework"), "speed": 200, "brightness": 255,
                    "pixels": _pixels([g(x) for x in CELEBRATE_COLORS], each=3)}
         label = f"{c['name']}!"
-    return Effect("_countdown", label, "custom", payload=payload)
+    return Effect("_countdown", label, "custom", payload=payload, quick=phase == "final")
 
 
 def plan(c: dict, m: datetime, now: datetime):
@@ -125,8 +125,8 @@ def plan(c: dict, m: datetime, now: datetime):
     if left > build_s:
         return None
     if left > FINAL:
-        n = (build_s - FINAL) // STEP or 1
-        i = min(n - 1, int((build_s - left) // STEP))
+        n = build_s // STEP         # 4.45.41: one more, 20 seconds long (the lights were off for 17 of them)
+        i = int((build_s - left) // STEP)
         return "build", i, n, min(STEP - (build_s - left) % STEP, left - FINAL)
     if left > 0:
         k = int(left) + (0 if left == int(left) else 1)       # 10..1
@@ -156,8 +156,9 @@ class Countdowns:
 
     def _loop(self):
         while not self.stop.is_set():
+            began = time.monotonic()
             try:
-                wait = self.step()
+                wait = self.step() - (time.monotonic() - began)     # (sending takes time: an "on" about 3 seconds)
             except Exception:
                 log.exception("Countdowns failed")
                 wait = 5.0
@@ -185,7 +186,7 @@ class Countdowns:
                 key = (m.isoformat(), "hold")
                 if self.shown.get(c["id"]) != key:      # the last build-up step holds to the moment
                     self.shown[c["id"]] = key
-                    last = (c["build"] * 60 - FINAL) // STEP or 1
+                    last = c["build"] * 60 // STEP
                     eff = step_effect(c, "build", last - 1, last, self.h.get("gamma", lambda: None)())
                     self.h["show"](eff, int(rest + 1) + FINAL, c["name"])
                 soonest = min(soonest, rest)
@@ -208,9 +209,10 @@ class Countdowns:
         def run():
             try:
                 for i in range(6):
-                    if not self.h["show"](step_effect(c, "build", i, 6, g), 6, label):
+                    # (the last one longer: a color within 5 seconds of an "on" can undo it)
+                    if not self.h["show"](step_effect(c, "build", i, 6, g), 6 if i < 5 else 12, label):
                         return
-                    sleep(2)
+                    sleep(2 if i < 5 else 6)
                 for k in range(5, 0, -1):
                     self.h["show"](step_effect(c, "final", k, FINAL, g), 5, label)
                     sleep(1)
@@ -218,7 +220,7 @@ class Countdowns:
             except Exception:
                 log.exception("Trying the countdown failed")
         threading.Thread(target=run, name="countdown-try", daemon=True).start()
-        return {"ok": True, "seconds": 32}
+        return {"ok": True, "seconds": 36}
 
     def preview(self, c: dict, now: datetime) -> dict:
         """What the page shows for a countdown."""

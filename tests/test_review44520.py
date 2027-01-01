@@ -85,7 +85,7 @@ class Scheduler(ServerBase):
             self.assertEqual(again, c.change_gen)
             self.assertFalse(c.override["on"])
         src = (HERE.parent / "eaveluxos" / "controller.py").read_text(encoding="utf-8")
-        self.assertIn("mine = self.manual(True, obj=e, expires_min=10, unless_newer_than=mine)", src)
+        self.assertIn("mine = self.manual(True, obj=e, expires_min=10, unless_newer_than=mine,", src)
 
     def test_3_between_controllers_an_older_order_stops(self):
         c = self.c

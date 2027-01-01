@@ -52,6 +52,8 @@ class AfterTheShow(Base):
         while self.ctl.switch != 1 and time.monotonic() < end:
             time.sleep(0.02)
         self.assertEqual(self.ctl.switch, 1)
+        while L.SUB_MUSIC not in self.sent(0)[-1:] and time.monotonic() < end:     # (its settings follow "on")
+            time.sleep(0.02)
 
     def off_again(self):
         end = time.monotonic() + 5

@@ -88,7 +88,8 @@ class Screens(ServerBase):
         bars = pg.evaluate("[...document.querySelectorAll('.calday')].map(d => [...d.querySelectorAll('.bar')].map(b => b.textContent))")
         named = [b for day in bars for b in day if b]
         self.assertTrue(named, "a run is named")
-        self.assertLessEqual(len(named), 6, "at most once a week row for one rule")
+        # (counted for each rule: on Jan 1 Christmas season's last day is there as well)
+        self.assertLessEqual(max(map(named.count, named)), 6, "at most once a week row for one rule")
         self.assertEqual(self.errs, [])
 
     def test_who_wins_tonight_has_a_summary(self):
