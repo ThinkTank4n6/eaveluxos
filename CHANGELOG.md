@@ -2,7 +2,7 @@
 
 ## 4.45.41: room between a question and "on" or "off", "on" last, and a page that waits for the controller
 
-**Fixed (fifth test version; to be tried on the owner's controller before
+**Fixed (sixth test version; to be tried on the owner's controller before
 release): "on" and "off" lost next to a question.** The first test version
 of 4.45.41, tried on Dec 30 at 6:21 PM, didn't cure it: Flyers lit on the
 first press in 4 rounds of 10, and one Off was enough in only 2. Its network
@@ -22,18 +22,32 @@ Why the controller does this isn't known. What changes:
 
 - **At least 5 seconds between a question and an on or off, either way**,
   for a press, the schedule, the retries and Trimlight's cloud as the last
-  resort. A press right after a question can wait up to 5 seconds. A
+  resort (7 seconds after an answer since the sixth test version). A press
+  right after a question waits for it. A
   waiting question lets a press go first, and a newer press ends the wait.
 - **It is asked 5 seconds after each on or off** (2 in the first test
-  version), and sent again 5 seconds after an answer that disagrees.
+  version), and sent again 7 seconds after an answer that disagrees.
 - **Fewer questions.** The pattern sent again at 8 seconds uses the answer
   from the 5 second check, and each answer also updates what the app knows
   of the patterns saved on the controller, so a press seldom has to ask.
 - **"Checking" stays until the retry has had its chance.** "Lights on? Not
   confirmed" came up as the retry was on its way, and asked for a second
   press.
-- The bottom of the page and the log say **test version 5**, as every test
+- The bottom of the page and the log say **test version 6**, as every test
   version is 4.45.41. The builder refuses to make a release that still says so.
+
+**Changed in the sixth test version.** The owner tried the fifth on Jan 1,
+2027, 1:23 to 2:00 PM. "On", three music shows and a countdown worked. "Off"
+had to be pressed again in 5 rounds of 9:
+
+- **5 seconds after an answer was too soon.** In all the captures together,
+  an on or off sent 5.4 to 5.8 seconds after an answer was refused 19 times
+  of 29, and one sent 6.4 to 10 seconds after it 0 times of 21. The retries
+  always went at 5.5. They, and a press, now wait 7 seconds after an answer.
+  The wait before a question stays 5.
+- The refusals after a music show (Dec 31) were at 5.6 seconds as well, so
+  "on" no longer goes through the cloud first after a show (added in the
+  fourth).
 
 **Changed in the fifth test version.** The owner's New Year's Eve countdown,
 on the third (the fourth wasn't tried), showed four things:
@@ -70,7 +84,7 @@ on and off took the first time it was sent. Two things were left:
   both times, but the app turned to it only after about a minute. The first
   "on" after a music show now goes through the cloud as soon as the
   controller says it is still off, and over the home network again if the
-  cloud can't be reached. Why the controller refuses then isn't known.
+  cloud can't be reached. (Taken out again in the sixth.)
 - **The last pattern stayed for 23 seconds after a late "on"** (the owner's
   camera, 12:27:01 to 12:27:24 PM). The right one was sent again 8 seconds
   after the controller said on; that is now 8 seconds after the "on" that

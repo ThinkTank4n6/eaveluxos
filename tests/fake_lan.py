@@ -45,6 +45,7 @@ class FakeController:
         self.deaf_power = 0              # takes in this many on/off commands and does nothing (Chris's, Dec 19-24)
         self.live_undoes_on = False      # 4.45.41: a live pattern right after "on" puts it off again (Chris's, Dec 30),
         self.needs_gap = 0.0             # 4.45.41: a question this close to an on/off, either side, loses it (Dec 30)
+        self.needs_longer = 0.0          # and this much longer before an on/off (Jan 1, 2027)
         self._read_at = self._power_at = -1e9
         self._before = 1
         self._lost = None
@@ -200,7 +201,7 @@ class FakeController:
             with self.lock:
                 self.powers.append((time.monotonic(), body[3]))
                 self.power_after.append(len(self.previews))
-                if time.monotonic() - self._read_at < self.needs_gap:
+                if time.monotonic() - self._read_at < self.needs_gap + self.needs_longer:
                     return
                 self._power_at, self._before = time.monotonic(), self.switch
                 # test version 4 of 4.45.41: "on", the pattern, "on" is one press; both are lost or neither

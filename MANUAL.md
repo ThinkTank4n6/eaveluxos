@@ -136,8 +136,9 @@ settings.*
   go off 17 seconds before the last 10; and the last seconds are on time.
 - **"On" and "off" keep clear of the app's own questions.** A controller
   can lose an on or off that comes right before or after the app asks it
-  what it has. At least 5 seconds now go between the two, so a press can
-  take up to 5 seconds to reach the lights.
+  what it has. An on or off now goes at least 7 seconds after the
+  controller's last answer, and nothing is asked for 5 seconds after one. So
+  a press soon after another can take up to 8 seconds to reach the lights.
 - **The page says what the controller says.** After a press, the header
   reads **Checking…** and Home **Checking the lights**; **Lights on** and
   **Lights off** appear once the controller has answered, about 5 to 10
@@ -4191,13 +4192,12 @@ added to the account later shows up with an empty row.
    **Each on and off is checked (4.45.33).** The controller doesn't answer
    an on or off, so 5 seconds after one the app asks it what it has.
    The log then says *confirmed its lights are on*. If it says something
-   else, the same command is sent again 5 seconds after that answer and it
+   else, the same command is sent again 7 seconds after that answer and it
    is asked again 5 seconds later, then once more; if it still hasn't
-   changed after about 25 seconds, or it doesn't answer at all, the on or
+   changed after about 30 seconds, or it doesn't answer at all, the on or
    off is sent
    through Trimlight's cloud as well, and it is asked a last time 10
-   seconds later. After a music show, "on" goes through the cloud after the
-   first answer that says off (4.45.41). When the lights came on late this way, the pattern is
+   seconds later. When the lights came on late this way, the pattern is
    sent again too, once the controller says they are on. If nothing worked, Home says **A controller says
    otherwise** and Activity has the line. That is one short read for each
    on or off, not a read all night. Nothing is asked or sent during a
@@ -4205,8 +4205,9 @@ added to the account later shows up with an empty row.
    schedule starts, and a paused schedule), and Home then says nothing
    about it. If the controller couldn't be asked for another reason, Home
    says **Not confirmed by the controller**.
-   **At least 5 seconds go between a question and an on or off
-   (4.45.41)**, either way, because a controller can lose one that comes
+   **An on or off goes at least 7 seconds after the controller's last
+   answer, and a question at least 5 seconds after an on or off
+   (4.45.41)**, because a controller can lose one that comes
    too close to the other. A press right after a question waits for it.
    **"On" is sent again after a pattern shown live (4.45.41)**, because a
    controller can drop an "on" that a live pattern follows at once, and

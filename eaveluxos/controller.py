@@ -51,8 +51,8 @@ LAN_WATCH_EVERY = 600
 # it has: this many seconds after the command, and again after each time the
 # command had to be sent again. Still wrong at the last one: the command goes
 # through Trimlight's cloud as well, and it is asked once more after that.
-# 4.45.41: 5 seconds after each one sent, and what is sent again goes 5
-# seconds after the answer (lanlink.GAP). Sooner either way, the question
+# 4.45.41: 5 seconds after each one sent, and what is sent again goes 7
+# seconds after the answer (lanlink.LONGER). Sooner either way, the question
 # itself kept Chris's controller from taking it (Dec 30).
 CONFIRM_AT = (5.0, 10.0, 15.0)
 CONFIRM_AFTER_CLOUD = 10.0
@@ -217,10 +217,6 @@ class Controller:
         # 4.45.39: controllers a music show may have left in music mode, each
         # with whether a pattern has been tried on it since (_leave_music)
         self.after_music: dict[str, bool] = {}
-        # 4.45.41: controllers that haven't said "on" since a music show. Chris's
-        # refused "on" over the home network 4 times of 5 then (Dec 31), and
-        # took it through Trimlight's cloud both times: see _confirm_act.
-        self.since_show: set = set()
         self.end_show = None                  # 4.45.39 (server): ends a show from this computer still winding down
         self.holiday_noted = None             # the day the morning holiday note was written (3.19)
         self.music_skipped = None             # key of a show night stopped early (don't restart it)
@@ -799,8 +795,6 @@ class Controller:
         quiet = bool((self.switch_check.get(dev) or {}).get("quiet"))
         if sw == state:
             self._confirm_mark(dev, pg, state="confirmed", says=sw, sent=sent)
-            if state == 1:
-                self.since_show.discard(dev)
             refused = self.confirm_failed.pop(dev, None)
             if refused is not None:
                 log.warning("%s now says its lights are %s. It had refused since %s.", name, word,
@@ -825,10 +819,6 @@ class Controller:
             if state == 1:
                 self._came_on_late(dev, name, pg)
             return
-        if after_cloud and sw is not None and state == 1 and dev in self.since_show:
-            # after a music show the cloud went first: now as at any other time
-            self.since_show.discard(dev)
-            step, after_cloud = 0, False
         if after_cloud:
             self._confirm_mark(dev, pg, state="unknown" if sw is None else "failed", says=sw, sent=sent)
             if sw is None:
@@ -886,7 +876,7 @@ class Controller:
             return
         lan, name, word = self.lan, self._dev_name(dev), SWITCH_WORD[state]
         last = step == len(CONFIRM_AT) - 1
-        if sw is not None and not last and not (state == 1 and dev in self.since_show):
+        if sw is not None and not last:
             # It answered, and has something else: the same command once more.
             with self.apply_lock.turn(SCHEDULE, "the on/off check"):
                 if self._confirm_stale(dev, pg) or self._confirm_show(dev):
@@ -923,13 +913,6 @@ class Controller:
                 self._cloud_switch(dev, state)
                 self.cloud_switch[dev] = state
             except TrimlightError as e:
-                if sw is not None and not last and state == 1 and dev in self.since_show:
-                    # no internet: over the home network again, as at any other time
-                    self.since_show.discard(dev)
-                    tm = lan.timer(0, self._confirm_run, args=(dev, state, step, sent, pg, (sw,)))
-                    tm.daemon = True
-                    tm.start()
-                    return
                 self._confirm_mark(dev, pg, state="failed", says=sw, sent=sent)
                 self.note(f"{name} {said} after \"{word}\" was sent over the home network, and Trimlight's cloud "
                           f"couldn't be told either ({e}).", logging.WARNING)
@@ -1777,7 +1760,6 @@ class Controller:
                     self._confirm_dropped(d)
                 if t.reason == "music":
                     self.after_music.update((d["deviceId"], False) for d in self.devices)      # 4.45.39: see _leave_music
-                    self.since_show.update(d["deviceId"] for d in self.devices)
                 with self.lock:
                     if self.apply_gen == gen:
                         self.applied_key = t.key

@@ -320,7 +320,7 @@ class SecondLook(base.Base):
 class OnPatternOn(base.Base):
     """Test version 4 (Chris, Dec 31, 12:12 to 12:31 PM, Wireshark): his
     controller ignored each pattern sent while its lights were off, and came
-    on in the last one it had for 9 seconds; and after music from this
+    on in the last one it had for 9 seconds. After music from this
     computer it refused "on" over the home network in 2 rounds of 3, and took
     it through Trimlight's cloud."""
 
@@ -402,34 +402,13 @@ class OnPatternOn(base.Base):
         self.assertEqual(self.ctl.switch, 0)
         self.assertEqual(self.ctl.powers[-1][1], 0)
 
-    def show(self):
-        """A show of the Music button's, begun and ended; then Off."""
-        self.c.start_music(None)
-        self.settle()
-        self.c.stop_music()
-        self.c.manual(False)
-        self.settle()
-        self.ctl.switch = 0
-        self.F.STATE["log"].clear()
-
-    def test_after_a_show_the_cloud_at_the_first_refusal(self):
-        self.show()
-        self.ctl.deaf_power = 9
-        self.set(True)
-        n = len(self.ctl.powers)
-        self.step()
-        self.assertEqual((self.cloud_switches(), len(self.ctl.powers) - n), ([1], 0))
-        self.ctl.deaf_power, self.ctl.switch = 0, 1             # it took that one
-        said = self.step()[1]
-        self.assertTrue(any("sending it 1 time over the home network and once through" in r for r in said), said)
-        self.assertNotIn(DEV, self.c.since_show)
-
     def test_the_right_pattern_follows_the_clouds_on(self):
         """Dec 31, 12:27:01 PM: the last pattern for 23 seconds after it."""
-        self.show()
         self.ctl.deaf_power = 9
         self.set(True)
-        self.step()
+        for _ in range(3):
+            self.step()
+        self.assertEqual(self.cloud_switches(), [1])
         self.ctl.deaf_power, self.ctl.switch = 0, 1
         lan = self.c.lan
         L._last[(lan.host(DEV), "power")] = time.monotonic() - 10        # (the check comes 10 seconds after it)
@@ -437,28 +416,6 @@ class OnPatternOn(base.Base):
             self.step()
         waits = [k.args[0] for k in timer.call_args_list if k.args[1] != self.c._confirm_well]
         self.assertLess(min(waits), 0.1, "sent now, not 8 seconds after the answer")
-
-    def test_and_over_the_home_network_when_the_cloud_is_down(self):
-        self.show()
-        self.ctl.deaf_power = 1
-        self.set(True)
-        with mock.patch.object(self.c.api, "set_switch", side_effect=C.TrimlightError("down")):
-            self.step()
-            t = self.later.q[-1]
-            t.fn(*t.args)
-        self.assertEqual(self.ctl.switch, 1)
-
-    def test_the_cloud_didnt_help(self):
-        """After a show, and it says off after the cloud too: over the home network."""
-        self.show()
-        self.ctl.deaf_power = 1
-        self.set(True)
-        self.step()
-        self.assertEqual((self.cloud_switches(), self.ctl.switch), ([1], 0))
-        self.step()
-        self.assertEqual(self.ctl.switch, 1)
-        self.step()
-        self.assertEqual(self.c.switch_check[DEV]["state"], "confirmed")
 
     def test_the_pattern_between_them_fails(self):
         """It goes through the cloud, and "on" still goes after it."""
@@ -483,16 +440,13 @@ class OnPatternOn(base.Base):
         self.set(True)
         self.assertEqual(self.order(n), ["switch", "live", "switch"])
 
-    def test_at_any_other_time_the_home_network_again(self):
-        self.show()
-        self.set(True)
-        self.step()                                     # confirmed: the show is behind it
-        self.set(False)
-        self.ctl.deaf_power = 1
-        self.F.STATE["log"].clear()
-        self.set(True)
-        self.step()
-        self.assertEqual((self.cloud_switches(), self.ctl.switch), ([], 1))
+    def test_longer_after_an_answer_than_before_a_question(self):
+        """Jan 1, 2027: "off" 5.5 seconds after an answer, refused 15 times of 18."""
+        with mock.patch.object(L, "GAP", 5.0), mock.patch.object(L, "LONGER", 2.0):
+            L.note("h", "read")
+            L.note("h", "power")
+            self.assertAlmostEqual(L.gap_left("h", "power"), 7.0, delta=0.1)
+            self.assertAlmostEqual(L.gap_left("h", "read"), 5.0, delta=0.1)
 
     def test_a_pages_answer_is_enough_for_the_check(self):
         lan = self.c.lan

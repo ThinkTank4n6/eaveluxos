@@ -123,6 +123,11 @@ DUMPS_KEPT = 5
 # took 7 times of 7. A question 2.7 seconds after an "off" seems to undo it
 # too; one 5 seconds after never did. So this long between the two, either way.
 GAP = 5.0
+# Sixth test version (Chris, Jan 1, 2027: Off pressed again and again). In all
+# seven captures: an on or off that came 5.5 to 5.8 seconds after an answer was
+# refused 19 times of 29, each retry among them, and one 6.4 to 10 seconds
+# after it never, 0 of 21. So after an answer, this much longer.
+LONGER = 2.0
 ON_TAKES = 1.4                          # seconds from "on" to connecting for its live pattern (about 2 in all, as on Dec 30)
 _last = {}                              # (address, "read", "power" or "patterns" (changed by this app)) -> when
 
@@ -134,7 +139,7 @@ def note(host: str, kind: str):
 def gap_left(host: str, kind: str) -> float:
     """Seconds until a question ("read") or an on/off ("power") may go."""
     at = _last.get((host, "power" if kind == "read" else "read"))
-    return 0.0 if at is None else max(0.0, GAP - (time.monotonic() - at))
+    return 0.0 if at is None else max(0.0, GAP + (LONGER if kind == "power" else 0.0) - (time.monotonic() - at))
 
 
 def take(io, host: str, kind: str | None, timeout: float) -> bool:
